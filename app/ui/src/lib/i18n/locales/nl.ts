@@ -978,6 +978,20 @@ const nl: Catalog = {
     community_other_files: 'Andere bestanden',
     community_commands: 'Commando’s van {file}',
     community_empty: '{file} heeft geen commando dat de app kan lezen.',
+    readyware_tab: 'ReadyWare',
+    readyware_steps:
+      'Zoek in je browser in Remote Finder, kies de juiste afstandsbediening en download „HarmonyNG batch .json”. Importeer het bestand daarna hier.',
+    readyware_search: 'Merk, model of apparaattype',
+    readyware_open: 'ReadyWare openen',
+    readyware_file: 'JSON importeren',
+    readyware_commands: 'Opdrachten van {file}',
+    readyware_skipped: {
+      one: '{count} opdracht is overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
+      other:
+        '{count} opdrachten zijn overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
+    },
+    readyware_not_json: 'Kies een HarmonyNG-JSON-export kleiner dan 4 MB.',
+    readyware_none: 'Het bestand bevat geen infraroodopdrachten.',
     community_kind_keycode: 'Harmony-keycode',
     community_kind_raw: 'Ruwe tijden',
     community_kind_pronto: 'Pronto-hex',

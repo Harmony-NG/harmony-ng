@@ -48,7 +48,7 @@ export function needsCommands(device: Device): boolean {
 }
 
 /** The infrared creators, a tab each; the address may name the one to open. */
-export const IR_VIEWS = ['learn', 'paste', 'archive', 'community'] as const;
+export const IR_VIEWS = ['learn', 'paste', 'archive', 'community', 'readyware'] as const;
 export type IrView = (typeof IR_VIEWS)[number];
 
 /** The infrared creator an address names, else the first. */

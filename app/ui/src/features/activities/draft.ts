@@ -126,6 +126,7 @@ export function inputCommands(device: Device): string[] {
   const fromInputs = readInputs(device)
     .map((entry) => entry.command)
     .filter((cmd) => {
+      if (cmd === '') return false;
       const key = cmd.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);

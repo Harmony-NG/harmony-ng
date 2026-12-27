@@ -972,6 +972,13 @@ Returns running version, commit hash, build date, architecture, and whether an u
   again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
   there is room (for example with the data on a USB stick). An update that would not fit anyway
   removes nothing.
+  **32 MB Hubs** (less than 48000 KB of `MemTotal`): the package and the
+  kernel image do not fit in RAM together. The kernel image is fetched and checked, dropped, and
+  fetched and checked again once the programs are installed. When the second fetch fails, the
+  kernel and the root file system stay the old ones, and the update is `failed` and offered again.
+  The programs and the web UI are fetched file by file; of `hub_ota.tar.gz` only the scripts and
+  the CA bundle are unpacked. A release that does not list the single programs (a development
+  build) and a crossing (2.5) still use the whole package.
   **Going back by itself** (`/data/harmony/update_trial.sh`): an installed update is on trial until
   `hub_daemon` answers `/health`, `hub_rf` answers on its local port and `hub_btstack` runs, all for
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the

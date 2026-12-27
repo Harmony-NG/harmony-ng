@@ -1138,12 +1138,24 @@ class Installer:
             # the root partition holds this image: only the rescue scripts are staged (a different
             # image staged earlier is removed by stage(), prepare_staged counted it as stale)
             self.rootfs_staged = True
-        need = (32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128) + self.plan_packages()
+        rootfs_need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
+        pkg_need = self.plan_packages()
+        need = rootfs_need + pkg_need
         free = self.room_kb("/cache/kernel6")
         if free < need:
-            raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
-                              if free >= 0 else "Error: the free space of /cache could not be measured")
-                             + ". Nothing was changed.")
+            if free >= 0:
+                root_desc = ("the rescue scripts (32 KB)" if self.rootfs_staged
+                             else f"the root file system image ({rootfs_need} KB)")
+                what = (f"{root_desc} and kernel packages ({pkg_need} KB) need {need} KB"
+                        if pkg_need else f"{root_desc} {'need' if self.rootfs_staged else 'needs'} {need} KB")
+                hint = "\nRemove plugins, custom icons, or /cache/icons.tar.gz and run this again."
+                if self.hub.run("[ -s /cache/kernel6/usb-storage ] && echo 1; true").strip() == "1":
+                    hint = ("\nThe Hub's data are on a USB stick, /cache is on the flash: removing plugins or "
+                            "other files from /data does not help. Remove /cache/icons.tar.gz, or driver "
+                            "packages no device needs (in the web UI), and run this again.")
+                raise SystemExit(
+                    f"Error: /cache has {free} KB free, {what}. Nothing was changed.{hint}")
+            raise SystemExit("Error: the free space of /cache could not be measured. Nothing was changed.")
         print("=== Stopping Harmony-NG ===")
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")

@@ -711,6 +711,30 @@ class RunAgain(unittest.TestCase):
         self.assertIn("Nothing was changed", str(ctx.exception))
         self.assertFalse([c for c in hub.cmds if "killall" in c], "services left running")
 
+    def test_update_room_message(self):
+        """What needs the room, and only files on the flash named as removable (#1247)"""
+        for staged, free, stick, what in (
+                (False, "100", False, "the root file system image (3128 KB) needs 3128 KB"),
+                (False, "100", True, "the root file system image (3128 KB) needs 3128 KB"),
+                (True, "10", False, "the rescue scripts (32 KB) need 32 KB")):
+            with self.subTest(staged=staged, stick=stick):
+                hub = self.hub(self.md5 if staged else "", free=free)
+                real = hub.run
+
+                def run(remote, check=True, timeout=600, real=real, stick=stick):
+                    if remote.startswith("[ -s /cache/kernel6/usb-storage ]"):
+                        return "1\n" if stick else ""
+                    return real(remote, check, timeout)
+                hub.run = run
+                inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+                with self.assertRaises(SystemExit) as ctx:
+                    inst.update()
+                msg = str(ctx.exception)
+                self.assertIn(f"/cache has {free} KB free, {what}. Nothing was changed.", msg)
+                self.assertIn("/cache/icons.tar.gz", msg)
+                self.assertEqual("USB stick" in msg, stick)
+                self.assertEqual("Remove plugins, custom icons" in msg, not stick)
+
     def test_busybox_push_failure_is_not_fatal(self):
         hub = self.hub(self.md5, free="5000")
         for s in ik.RESCUE_SCRIPTS:

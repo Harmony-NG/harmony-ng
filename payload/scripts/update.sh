@@ -464,6 +464,7 @@ changed() {
 switch_files() {
   _sw_finish=/data/harmony/finish_install.sh
   [ -f "$_sw_finish" ] || _sw_finish="$TMPDIR/pkg/scripts/finish_install.sh"
+  [ -f "$_sw_finish" ] || _sw_finish="$TMPDIR/fb/scripts/finish_install.sh"
   if [ ! -f "$_sw_finish" ]; then
     echo "[-] /data/harmony/finish_install.sh is missing: install this version from a PC (build/deploy_hub.py). The installed programs were not changed."
     return 1
@@ -683,6 +684,18 @@ plugin_runs() {
     tr '\000' '\n' 2>/dev/null < "$_pe" | grep -qx "HARMONY_PLUGIN_ID=$1" && return 0
   done
   return 1
+}
+
+# ram_total_kb: the RAM in KB from /proc/meminfo (0 when not known)
+ram_total_kb() {
+  _rt=$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo 2>/dev/null)
+  echo "${_rt:-0}"
+}
+
+# low_ram: 0 on a Hub with 32 MB (about 28 MB for the system)
+low_ram() {
+  _rt=$(ram_total_kb)
+  [ "$_rt" -gt 0 ] && [ "$_rt" -lt 48000 ]
 }
 
 # ram_free_kb: the KB the system can still give (MemAvailable; MemFree plus Cached on a kernel
@@ -1647,8 +1660,9 @@ cleanup_stale() {
 # signature check, room in /cache, and the root file system copied to
 # /cache/kernel6/rootfs.sqfs.new. Any failure there stops the update with nothing changed, so it
 # can run again (the version is not recorded). The copy leaves the RAM with only the kernel image
-# (at most 1.875 MB) while the package installs; apply_locked removes rootfs.sqfs.new when the
-# update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install,
+# (at most 1.875 MB) while the package installs; on a 32 MB Hub (low_ram) not even that: the checked
+# image is dropped, and apply_kernel6 fetches and checks it again. apply_locked removes
+# rootfs.sqfs.new when the update fails, rc.sh at the next boot after a power cut. apply_kernel6, after the install,
 # stages the root file system (/cache/kernel6/rootfs.sqfs: the kernel's init writes it at the
 # next boot, before it mounts it, build/kernel6/init.c), then writes the kernel. Staged first: a failure leaves the old kernel
 # with the old root file system.
@@ -1657,6 +1671,8 @@ cleanup_stale() {
 K6=0
 kernel6_fetch() {
   K6=0
+  K6_KERNEL=harmony-hub-flash.uImage
+  K6_KERNEL_DEFERRED=0
   K6_DEFER_KB=0
   KPKG_KB=0
   KPKG_NEW=""
@@ -1683,6 +1699,12 @@ kernel6_fetch() {
     if ! verify_files "kernel6/$_f=$TMPDIR/$_f"; then
       echo "[-] kernel6/$_f does not match the signed manifest. Nothing was changed."
       return 1
+    fi
+    if [ "$_f" = "$K6_KERNEL" ] && low_ram; then
+      # On a 32 MB Hub, free the verified kernel image from tmpfs so the OTA download has room;
+      # apply_kernel6() fetches and verifies it again once the package is installed (#1215).
+      rm -f "$TMPDIR/$_f"
+      K6_KERNEL_DEFERRED=1
     fi
   done
   # the kernel module packages this Hub cannot do without, of the new system's kernel build: their
@@ -1925,8 +1947,9 @@ kernel_retry_early() {
 
 # apply_kernel6: 0 when the system was updated and needs a reboot, 1 when there was nothing to
 # write (K6=0), 2 when the kernel partition is incomplete (kernel6_incomplete), 3 when the kernel
-# was not written and the old system stays whole (the root file system not staged, or both tries
-# of flash-image ended before anything was erased: its exit code 3; kernel6_not_written). With 2
+# was not written and the old system stays whole (a 32 MB Hub could not fetch the kernel image
+# again, the root file system not staged, or both tries of flash-image ended before anything was
+# erased: its exit code 3; kernel6_not_written). With 2
 # and 3 the update fails; the restarted (new) hub_daemon records the new version, and either mark
 # lets the same version be applied again and keeps the update offered. A written kernel removes
 # both.
@@ -1975,6 +1998,21 @@ apply_kernel6() {
   # flash since kernel6_fetch). Before the root file system is staged, so that little time passes
   # between that and the written kernel.
   kpkg_bring_optional "$K6_PF"
+  # the kernel image a 32 MB Hub did not keep in RAM, before the stage or a root file system still
+  # waiting for the restart is touched: without it, both stay as they are
+  if [ "${K6_KERNEL_DEFERRED:-0}" = 1 ]; then
+    echo "[*] Fetching the kernel image again..."
+    if ! download_retry "${REPO}/kernel6/${K6_KERNEL}?_=${TIMESTAMP}" "$TMPDIR/$K6_KERNEL" 35 3 signed ||
+       ! verify_files "kernel6/$K6_KERNEL=$TMPDIR/$K6_KERNEL"; then
+      rm -f /cache/kernel6/rootfs.sqfs.new
+      # a crossing only staged its programs: apply_locked removes them
+      _kp="the new programs are installed"
+      [ -n "$STAGE" ] && _kp="the new programs were not installed"
+      kernel6_not_written "[-] kernel6/$K6_KERNEL could not be fetched again: $_kp, the kernel and the root file system are still the old ones (the Hub can be restarted). Run the update again."
+      return $?
+    fi
+    K6_KERNEL_DEFERRED=0
+  fi
   # hub_rf and hub_btstack stop below: not in the middle of an activity switch. Waited for here,
   # so that no root file system stands staged beside the old kernel meanwhile.
   wait_activity_switch
@@ -2173,9 +2211,20 @@ do_apply() {
   fi
 
   # 2. Attempt unified RAM bundle update (hub_ota.tar.gz)
+  # On a 32 MB Hub, unpacking hub_ota.tar.gz alongside the archive in tmpfs can exhaust RAM and
+  # trigger a watchdog reset (#1215). Skip the monolithic bundle (unless crossing platforms) so
+  # the modular download path below installs smaller files directly.
   OTA_BUNDLE_OK=0
-  echo "[*] Checking for unified Hub package (hub_ota.tar.gz)..."
-  if download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed; then
+  _use_bundle=1
+  if [ -z "$STAGE" ] && low_ram &&
+     grep -q '"bin/mips/hub_daemon"' "$TMPDIR/manifest.json"; then
+    echo "[*] Low-RAM Hub ($(ram_total_kb) KB total, $(ram_free_kb) KB free): using modular download instead of unified bundle."
+    _use_bundle=0
+  fi
+  if [ "$_use_bundle" = 1 ]; then
+    echo "[*] Checking for unified Hub package (hub_ota.tar.gz)..."
+  fi
+  if [ "$_use_bundle" = 1 ] && download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed; then
     echo "[+] Downloaded unified OTA package to RAM ($TMPDIR/hub_ota.tar.gz)."
 
     # The package must match the SHA-256 in the signed manifest
@@ -2307,8 +2356,21 @@ do_apply() {
     return 1
   fi
   if [ "$OTA_BUNDLE_OK" != "1" ]; then
-    echo "[*] Falling back to modular asset download..."
+    [ "$_use_bundle" = 0 ] || echo "[*] Falling back to modular asset download..."
     FB_FILES=""
+    FB_PKG="$TMPDIR/fb"
+    mkdir -p "$FB_PKG/bin" 2>/dev/null
+    # the scripts and the CA bundle are in the package only: unpacked alone, then the package goes
+    if [ "$_use_bundle" = 0 ]; then
+      if ! download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed ||
+         ! verify_files "hub_ota.tar.gz=$TMPDIR/hub_ota.tar.gz" ||
+         ! $TAR -xzf "$TMPDIR/hub_ota.tar.gz" -C "$FB_PKG" scripts config 2>/dev/null; then
+        rm -rf "$TMPDIR" 2>/dev/null
+        echo "[-] The scripts of the release (hub_ota.tar.gz) are missing or do not match the signed manifest. Nothing was changed: run the update again."
+        return 1
+      fi
+      rm -f "$TMPDIR/hub_ota.tar.gz"
+    fi
     if download_retry "${REPO}/www.tar.gz?_=${TIMESTAMP}" "$TMPDIR/www.tar.gz" 30 3 signed; then
       FB_FILES="$FB_FILES www.tar.gz=$TMPDIR/www.tar.gz"
     fi
@@ -2347,8 +2409,6 @@ do_apply() {
     fi
     # The same room check as the package (install_room_check), on the downloads laid out as a
     # package in RAM: the web UI is unpacked over the old one here, nothing removed first
-    FB_PKG="$TMPDIR/fb"
-    mkdir -p "$FB_PKG/bin" 2>/dev/null
     for b in $FB_BINS; do
       ln "$TMPDIR/$b" "$FB_PKG/bin/$b" 2>/dev/null || cp "$TMPDIR/$b" "$FB_PKG/bin/$b"
     done
@@ -2371,13 +2431,27 @@ do_apply() {
     # Prune redundant/bloated binaries to ensure flash space
     rm -f /cache/bin/hub_portal /cache/bin/hub_dhcpd /cache/bin/hub_sntp 2>/dev/null || true
     for b in $FB_BINS; do
-      link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG" && continue
+      if link_kept "$TMPDIR/$b" "/data/harmony/bin/$b" "$FB_PKG"; then
+        rm -f "$TMPDIR/$b" "$FB_PKG/bin/$b" 2>/dev/null || true
+        continue
+      fi
       if ! pend_file "$TMPDIR/$b" "/data/harmony/bin/$b" 755; then
         rm -rf "$TMPDIR" 2>/dev/null
         echo "[-] Software update stopped: a file could not be written to flash. The installed programs were not changed: free space and run the update again."
         return 1
       fi
+      rm -f "$TMPDIR/$b" "$FB_PKG/bin/$b" 2>/dev/null || true
     done
+    rm -rf "$FB_PKG/bin" 2>/dev/null || true
+    # (scripts and CA bundle: the programs and the library are written here)
+    if [ -d "$FB_PKG/scripts" ]; then
+      mv "$FB_PKG/lib" "$TMPDIR/fb_lib" 2>/dev/null
+      if ! install_bundle "$FB_PKG"; then
+        rm -rf "$TMPDIR" 2>/dev/null
+        echo "[-] Software update stopped: a file could not be written to flash. The installed programs were not changed: free space and run the update again."
+        return 1
+      fi
+    fi
     if [ -n "$FB_LIB" ]; then
       mkdir -p "$HUB_LIB" 2>/dev/null
       if ! pend_file "$TMPDIR/libbearssl.so.0" "$HUB_LIB/libbearssl.so.0" 755; then
@@ -2385,6 +2459,8 @@ do_apply() {
         echo "[-] Software update stopped: a file could not be written to flash. The installed programs were not changed: free space and run the update again."
         return 1
       fi
+      rm -f "$TMPDIR/libbearssl.so.0" "$FB_PKG/lib/libbearssl.so.0" 2>/dev/null || true
+      rm -rf "$FB_PKG/lib" 2>/dev/null || true
     fi
     if [ -f "$TMPDIR/www.tar.gz" ]; then
       mkdir -p /cache/www 2>/dev/null
@@ -2395,6 +2471,7 @@ do_apply() {
       mkdir -p "$FB_PKG/www" 2>/dev/null
       FB_WWW_OK=0
       if $TAR -xzf "$TMPDIR/www.tar.gz" -C "$FB_PKG/www" 2>/dev/null; then
+        rm -f "$TMPDIR/www.tar.gz" 2>/dev/null || true
         (cd "$FB_PKG/www" && find . -type f) | sed 's#^\./##' > "$TMPDIR/www.names"
         {
           grep -vxE '(app/)?index\.html(\.gz)?' "$TMPDIR/www.names"

@@ -1810,7 +1810,6 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     static uint64_t s_last_press_ms = 0;
     static char s_last_press_dev[64] = {0};
     static char s_last_press_cmd[64] = {0};
-    static int s_last_press_waiting = 0;
 
     struct timespec ts;
     /* when the request came in, before it waits for a send in progress */
@@ -1829,63 +1828,62 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * is no pulse of a remote either: dropped, it would count as sent (g_macro_step, seq_step) */
     int ha_valued = is_ha && ha_cmd.has_value;
     int is_step = g_macro_step || (g_ha_ctx && g_ha_ctx->seq_step);
-    if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !is_step) {
-        /* If a non-live press of the same command is still waiting in the gap queue, wait for its
-         * send outcome before applying the 90 ms duplicate check (a 503 refusal clears it). */
-        while (!g_live_remote_key && s_last_press_waiting &&
-               s_last_press_ms > 0 &&
-               strcmp(s_last_press_dev, actual_dev_id) == 0 &&
-               strcmp(s_last_press_cmd, debounce_cmd) == 0) {
-            pthread_cond_wait(&s_gap_cond, &s_hw_cmd_lock);
-        }
-        if (s_last_press_ms > 0 &&
-            strcmp(s_last_press_dev, actual_dev_id) == 0 &&
-            strcmp(s_last_press_cmd, debounce_cmd) == 0) {
-            uint64_t elapsed = (arrival_ms > s_last_press_ms) ? (arrival_ms - s_last_press_ms) : 0;
-            if (elapsed < 90) {
-                pthread_mutex_unlock(&s_hw_cmd_lock);
-                dcmd_drop();
-                return 0;
-            }
-        }
-        s_last_press_ms = arrival_ms;
-        snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", actual_dev_id);
-        snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", debounce_cmd);
-        s_last_press_waiting = !g_live_remote_key;
-    }
+    int is_pulse = (action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !is_step;
 
     /* The gaps between two commands are for sequences (activity steps, command lists, API
      * calls): a device may need time between two commands sent back to back by a program. A key
      * the user just pressed on a remote goes out at once: the user sets its pace. Every other
      * command waits its turn and its gap without s_hw_cmd_lock, so a remote key passes it. A hold
-     * or release has no gap but waits its turn too: it must not pass its own press. */
+     * or release has no gap but waits its turn too: it must not pass its own press.
+     * A press is recorded for the duplicate filter only when it goes out, below: while it waits it
+     * can still be refused, and its duplicate, or the same key on a remote, would be answered as
+     * sent. So the filter looks when the turn comes and again after each wait. */
+    int has_gap = !g_live_remote_key && action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT;
+    int same_press = 0, is_duplicate = 0;
+    uint64_t give_up_ms = 0;
     if (!g_live_remote_key) {
-        int has_gap = action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT;
-        uint64_t give_up_ms = 0;
         unsigned long my_ticket = s_gap_next_ticket++;
         while (my_ticket != s_gap_serving_ticket) pthread_cond_wait(&s_gap_cond, &s_hw_cmd_lock);
-        while (has_gap && s_last_cmd_time_ms > 0) {
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
-            uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
-            int req_delay = inter_key_delay;
-            if (strcmp(s_last_device_id, actual_dev_id) != 0) req_delay = inter_device_delay;
-            else if (strcmp(s_last_cmd_name, command) == 0) req_delay = hold_inter_key_delay;
-            if (req_delay <= 0 || elapsed >= (uint64_t)req_delay) break;
-            /* A command sent meanwhile starts the gap again, but a held key sends a beat every 140
-             * to 300 ms: two gaps at most, not until the user lets go */
-            if (give_up_ms == 0) give_up_ms = now_ms + 2 * (uint64_t)req_delay;
-            if (now_ms >= give_up_ms) break;
-            uint64_t wait_ms = (uint64_t)req_delay - elapsed;
-            if (wait_ms > give_up_ms - now_ms) wait_ms = give_up_ms - now_ms;
-            pthread_mutex_unlock(&s_hw_cmd_lock);
-            usleep((useconds_t)(wait_ms * 1000));
-            pthread_mutex_lock(&s_hw_cmd_lock);
-        }
-        /* the next one looks at the gap after this send: the lock is held until it is done */
-        if (s_last_press_waiting && s_last_press_ms == arrival_ms) s_last_press_waiting = 0;
+    }
+    for (;;) {
+        /* a remote key that passed this command can have come in later than it */
+        uint64_t apart = arrival_ms > s_last_press_ms ? arrival_ms - s_last_press_ms : s_last_press_ms - arrival_ms;
+        same_press = strcmp(s_last_press_dev, actual_dev_id) == 0 &&
+                     strcmp(s_last_press_cmd, debounce_cmd) == 0;
+        is_duplicate = is_pulse && same_press && s_last_press_ms > 0 && apart < 90;
+        if (is_duplicate || !has_gap || s_last_cmd_time_ms == 0) break;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+        uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
+        int req_delay = inter_key_delay;
+        if (strcmp(s_last_device_id, actual_dev_id) != 0) req_delay = inter_device_delay;
+        else if (strcmp(s_last_cmd_name, command) == 0) req_delay = hold_inter_key_delay;
+        if (req_delay <= 0 || elapsed >= (uint64_t)req_delay) break;
+        /* A command sent meanwhile starts the gap again, but a held key sends a beat every 140
+         * to 300 ms: two gaps at most, not until the user lets go */
+        if (give_up_ms == 0) give_up_ms = now_ms + 2 * (uint64_t)req_delay;
+        if (now_ms >= give_up_ms) break;
+        uint64_t wait_ms = (uint64_t)req_delay - elapsed;
+        if (wait_ms > give_up_ms - now_ms) wait_ms = give_up_ms - now_ms;
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        usleep((useconds_t)(wait_ms * 1000));
+        pthread_mutex_lock(&s_hw_cmd_lock);
+    }
+    if (!g_live_remote_key) {
+        /* the next one looks after this send: the lock is held until it is done */
         s_gap_serving_ticket++;
         pthread_cond_broadcast(&s_gap_cond);
+    }
+    if (is_duplicate) {
+        pthread_mutex_unlock(&s_hw_cmd_lock);
+        dcmd_drop();
+        return 0;
+    }
+    if (is_pulse) {
+        /* the same key on a remote passed this one: its later time stays */
+        if (!same_press || arrival_ms > s_last_press_ms) s_last_press_ms = arrival_ms;
+        snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", actual_dev_id);
+        snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", debounce_cmd);
     }
     /* the wait for a send in progress and the gap: a timed hold starts its time after them */
     clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -1997,7 +1995,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             else {
                 ret = s_bt_script_handler ? s_bt_script_handler(actual_dev_id, bdaddr, keycode_str + BT_SCRIPT_PREFIX_LEN) : -1;
                 /* not started: a retry within the duplicate filter's time gets the same answer */
-                if (ret != 0) s_last_press_ms = 0;
+                if (ret != 0 && s_last_press_ms == arrival_ms) s_last_press_ms = 0;
             }
         } else {
             /* another page or usage is sent by the command's name instead of dropped */

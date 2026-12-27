@@ -118,7 +118,26 @@ export function isInputCommand(command: DeviceCommand): boolean {
 }
 
 export function inputCommands(device: Device): string[] {
-  return device.commands.filter(isInputCommand).map((command) => commandOf(command).name);
+  const fromCommands = device.commands
+    .filter(isInputCommand)
+    .map((command) => commandOf(command).name);
+  const seen = new Set(fromCommands.map((name) => name.toLowerCase()));
+  const fromInputs: string[] = [];
+  if (Array.isArray(device.inputs)) {
+    for (const entry of device.inputs) {
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        typeof entry.command === 'string' &&
+        entry.command !== '' &&
+        !seen.has(entry.command.toLowerCase())
+      ) {
+        seen.add(entry.command.toLowerCase());
+        fromInputs.push(entry.command);
+      }
+    }
+  }
+  return [...fromCommands, ...fromInputs];
 }
 
 /** Of the activity's devices that have inputs, how many switch to one, under a condition or not. */

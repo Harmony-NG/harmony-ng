@@ -185,6 +185,23 @@ describe('inputs', () => {
     expect(isInputCommand('Input')).toBe(false);
   });
 
+  it('include commands listed in device.inputs even without the Input prefix (#1239)', () => {
+    const webos = {
+      id: '9',
+      name: 'LG TV',
+      type: 'plugin:lg-webos',
+      commands: ['PowerOn', 'HDMI 1', 'HDMI 2', 'Netflix', 'InputHdmi3'],
+      inputs: [
+        { name: 'HDMI 1', command: 'HDMI 1' },
+        { name: 'HDMI 2', command: 'HDMI 2' },
+        { name: 'HDMI 3', command: 'InputHdmi3' },
+        { name: 'Duplicate', command: 'hdmi 1' },
+        { name: 'No command', command: '' },
+      ],
+    };
+    expect(inputCommands(webos)).toEqual(['InputHdmi3', 'HDMI 1', 'HDMI 2']);
+  });
+
   it('change in place, keeping the delay and hold of the step', () => {
     const steps = [commandStep('2', 'Home'), { ...commandStep('3', 'InputHdmi1'), delay: 400 }];
 

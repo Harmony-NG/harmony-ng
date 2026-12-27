@@ -284,7 +284,7 @@ static void device_page_with_other_device(void) {
     int bound = 0;
     for (unsigned i = 0; ok && i < c.bind_count; i++) {
         const uint8_t *b = c.blob + c.bind_off + i * 6;
-        const uint8_t *x = ir_rcfg_nth(&c, c.ctx_off, b[1], 2);
+        const uint8_t *x = ir_rcfg_nth(&c, c.ctx_off, b[1], 0);
         const uint8_t *k = ir_rcfg_nth(&c, c.code_off, ir_rcfg_u16(b + 4), 1);
         if (b[0] == IR_RBIND_DEVCMD && x[0] == IR_RCTX_DEVICE && x[1] == 4 && !memcmp(x + 2, "1001", 4) &&
             ir_rcfg_u16(b + 2) == 0 && ir_rcfg_u16(k + 5) == 11 && !memcmp(k + 7, "G:TOSHIBA:3", 11))

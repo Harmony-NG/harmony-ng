@@ -222,6 +222,39 @@ static void combined_device_with_plugin(void) {
           "the IR command plays (%s)", sent_code());
     CHECK(play(1, "PlugCmd", RF_IR_ACT_TAP) != RF_IR_PLAY_OK,
           "the plugin command is not in the IR config");
+
+    /* Duplicate name across IR and plugin: only the IR command ID binds on the device page */
+    f = fopen(tmp, "w");
+    if (!f) { perror(tmp); exit(2); }
+    fprintf(f,
+        "{\"devices\":[{\"id\":\"1001\",\"name\":\"TV\",\"type\":\"Combined\","
+        "\"transports\":[\"ir\",\"plugin\"],\"plugin\":\"demo\",\"controlPort\":%d,"
+        "\"commands\":["
+        "{\"id\":\"c_1\",\"name\":\"PowerToggle\",\"transport\":\"ir\",\"keyCode\":\"G:TOSHIBA:1\"},"
+        "{\"id\":\"c_2\",\"name\":\"PowerToggle\",\"transport\":\"plugin\",\"keyCode\":\"G:TOSHIBA:2\"}"
+        "]}]}",
+        IR_PORT_REMOTE);
+    fclose(f);
+    if (rename(tmp, path) != 0) { perror(path); exit(2); }
+    rf_ir_push_after_config(1, 14);
+    CHECK(ir_rcfg_parse(s_held[1], s_held_len[1], &c) == 0 && c.code_count == 1 && c.bind_count == 1,
+          "duplicate name binds only the IR command id (codes=%u binds=%u)", (unsigned)c.code_count, (unsigned)c.bind_count);
+
+    /* 'ir' removed from transports: kept IR command must NOT be pushed */
+    f = fopen(tmp, "w");
+    if (!f) { perror(tmp); exit(2); }
+    fprintf(f,
+        "{\"devices\":[{\"id\":\"1001\",\"name\":\"TV\",\"type\":\"Combined\","
+        "\"transports\":[\"plugin\"],\"plugin\":\"demo\",\"controlPort\":%d,"
+        "\"commands\":["
+        "{\"id\":\"c_1\",\"name\":\"PowerOff\",\"transport\":\"ir\",\"keyCode\":\"G:TOSHIBA:1\"}"
+        "]}]}",
+        IR_PORT_REMOTE);
+    fclose(f);
+    if (rename(tmp, path) != 0) { perror(path); exit(2); }
+    rf_ir_push_after_config(1, 15);
+    CHECK(ir_rcfg_parse(s_held[1], s_held_len[1], &c) == 0 && c.code_count == 0,
+          "ir removed from transports: kept IR command is not pushed (codes=%u)", (unsigned)c.code_count);
 }
 
 int main(void) {

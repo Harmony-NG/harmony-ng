@@ -9,6 +9,7 @@
 #include "ir_tables.h"
 #include "ir_remote_config.h"
 #include "cmd_class.h"
+#include "device_cmd_find.h"
 #include "hw_action.h"
 
 #include <pthread.h>
@@ -125,19 +126,24 @@ static void codes_rebuild_locked(void) {
         uint8_t pmr = (cJSON_IsNumber(jpmr) && jpmr->valuedouble >= 0 && jpmr->valuedouble <= 20)
                       ? (uint8_t)jpmr->valuedouble : IR_RPMR_UNSET;
         int per_hold = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "repeatPerHold"));
-        const cJSON *transports = cJSON_GetObjectItemCaseSensitive(dev, "transports");
         cJSON *cmd = NULL;
         cJSON_ArrayForEach(cmd, cJSON_GetObjectItemCaseSensitive(dev, "commands")) {
             if (!cJSON_IsObject(cmd)) continue;
             if (!(effective_ports(dev, cmd) & IR_PORT_REMOTE)) continue;
-            /* a combined device: only its infrared commands */
-            const char *tr = jstr(cmd, "transport");
-            if (cJSON_IsArray(transports) && tr[0] && strcasecmp(tr, "ir") != 0) continue;
+            /* a combined device: only commands whose effective transport is IR and on its list */
+            if (device_is_combined(dev) && device_command_transport(dev, cmd) != DEV_TR_IR) continue;
             if (cJSON_GetObjectItemCaseSensitive(cmd, "steps")) continue; /* a macro */
             const char *kc = jstr(cmd, "keyCode");
             if (!kc[0]) kc = jstr(cmd, "raw");
             if (!code_is_ir(kc) || strlen(kc) > IR_RCFG_CODE_MAX) continue;
-            if (s_code_count >= IR_RCFG_MAX_CODES) break;
+            if (s_code_count >= IR_RCFG_MAX_CODES) {
+                static int s_limit_warned;
+                if (!s_limit_warned) {
+                    s_limit_warned = 1;
+                    printf("[!] rf_ir_push: IR code limit (%d) reached; extra codes omitted\n", IR_RCFG_MAX_CODES);
+                }
+                break;
+            }
             if (s_code_count == cap) {
                 int ncap = cap ? cap * 2 : 64;
                 ir_code_ref_t *n = realloc(s_codes, (size_t)ncap * sizeof(*n));
@@ -167,18 +173,51 @@ static void codes_rebuild_locked(void) {
         s_codes_sum = s_codes_sum * 31u + command_sum(s_codes[i].dev, s_codes[i].cmd, s_codes[i].cmd_id);
 }
 
-/* The index of a command in s_codes: by its id, else by its name; -1 when it is none of them */
+/* The index of a command in s_codes: when cmd_id is set, match by id only (a plugin/bt command
+ * with the same name as an IR command must not bind to the IR code); else by name. */
 static int code_find_locked(const char *dev, const char *cmd, const char *cmd_id) {
     if (!dev || !dev[0]) return -1;
     if (cmd_id && cmd_id[0]) {
         for (int i = 0; i < s_code_count; i++)
             if (strcmp(s_codes[i].dev, dev) == 0 && strcmp(s_codes[i].cmd_id, cmd_id) == 0) return i;
+        return -1;
     }
     if (cmd && cmd[0]) {
         for (int i = 0; i < s_code_count; i++)
             if (strcmp(s_codes[i].dev, dev) == 0 && strcmp(s_codes[i].cmd, cmd) == 0) return i;
     }
     return -1;
+}
+
+/* Resolve an item (screen button, favorite, hard key) through find_device_command() so combined
+ * devices with duplicate names across transports only bind when the chosen command is IR. */
+static int resolve_item_code_locked(const cJSON *known_dev, const char *dev_id, const char *cmd_name, const char *cmd_id, const char *transport) {
+    if (!dev_id || !dev_id[0]) return -1;
+    int need_lock = (known_dev == NULL);
+    if (need_lock) rf_devices_cache_lock();
+    const cJSON *dev = known_dev;
+    if (!dev) {
+        cJSON *root = rf_get_devices_cache();
+        cJSON *devs = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices");
+        cJSON *d = NULL;
+        cJSON_ArrayForEach(d, devs) {
+            char id[64];
+            jid(d, "id", id, sizeof(id));
+            if (strcmp(id, dev_id) == 0) { dev = d; break; }
+        }
+    }
+    int code = -1;
+    if (dev) {
+        int ambig = 0;
+        cJSON *c = find_device_command(dev, cmd_id, cmd_name, transport, NULL, 1, &ambig);
+        if (c && (!device_is_combined(dev) || device_command_transport(dev, c) == DEV_TR_IR)) {
+            char cid[32];
+            jid(c, "id", cid, sizeof(cid));
+            code = code_find_locked(dev_id, jstr(c, "name"), cid);
+        }
+    }
+    if (need_lock) rf_devices_cache_unlock();
+    return code;
 }
 
 /* ---- the config blob ---- */
@@ -273,12 +312,13 @@ static int plain_command(const cJSON *item) {
     return !tr[0] || strcasecmp(tr, "ir") == 0;
 }
 
-static int item_code_locked(const cJSON *item, const char *dev_fallback) {
+static int item_code_locked(const cJSON *known_dev, const cJSON *item, const char *dev_fallback) {
     if (!plain_command(item)) return -1;
     const char *dev = jstr(item, "deviceId");
     if (!dev[0]) dev = jstr(item, "targetDevice");
     if (!dev[0] && dev_fallback) dev = dev_fallback;
-    return code_find_locked(dev, jstr(item, "command"), jstr(item, "commandId"));
+    return resolve_item_code_locked(known_dev && dev_fallback && strcmp(dev, dev_fallback) == 0 ? known_dev : NULL,
+                                    dev, jstr(item, "command"), jstr(item, "commandId"), jstr(item, "transport"));
 }
 
 /* The hard key codes that name button (map_button_code(): several codes can share a name) */
@@ -341,7 +381,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
             int idx = 0;
             cJSON *item = NULL;
             cJSON_ArrayForEach(item, arr) {
-                int code = cJSON_IsObject(item) ? item_code_locked(item, NULL) : -1;
+                int code = cJSON_IsObject(item) ? item_code_locked(NULL, item, NULL) : -1;
                 if (code >= 0 && idx < 256)
                     bind_add(b, l ? IR_RBIND_FAVORITE : IR_RBIND_SCREEN, ctx_index(b, IR_RCTX_ACTIVITY, acts[i]),
                              (uint16_t)idx, code);
@@ -366,7 +406,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         cJSON *item = NULL;
         if (cJSON_IsArray(sb)) {
             cJSON_ArrayForEach(item, sb) {
-                int code = cJSON_IsObject(item) ? item_code_locked(item, dev_id) : -1;
+                int code = cJSON_IsObject(item) ? item_code_locked(dev, item, dev_id) : -1;
                 if (code >= 0 && idx < 256) bind_add(b, IR_RBIND_DEVCMD, ctx_index(b, IR_RCTX_DEVICE, dev_id), (uint16_t)idx, code);
                 idx++;
             }
@@ -391,7 +431,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         cJSON_ArrayForEach(d, bl) {
             if (!d->string || name_in(d->string, layer_keys, nlayer)) continue;
             if (strcmp(jstr(d, "kind"), "command") != 0 || !plain_command(d)) continue;
-            int code = code_find_locked(jstr(d, "deviceId"), jstr(d, "command"), jstr(d, "commandId"));
+            int code = resolve_item_code_locked(NULL, jstr(d, "deviceId"), jstr(d, "command"), jstr(d, "commandId"), jstr(d, "transport"));
             if (code < 0) continue;
             uint16_t kc[8];
             int nk = key_codes_for(d->string, kc, 8);

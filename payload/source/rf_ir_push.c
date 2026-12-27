@@ -111,6 +111,8 @@ static uint32_t command_sum(const char *dev, const char *cmd, const char *cmd_id
 
 /* s_codes from the devices; the same list for every slot */
 static void codes_rebuild_locked(void) {
+    static int s_limit_warned; /* one line each time the list goes over the limit */
+    int over = 0;
     codes_free_locked();
     rf_devices_cache_lock();
     cJSON *root = rf_get_devices_cache();
@@ -137,11 +139,7 @@ static void codes_rebuild_locked(void) {
             if (!kc[0]) kc = jstr(cmd, "raw");
             if (!code_is_ir(kc) || strlen(kc) > IR_RCFG_CODE_MAX) continue;
             if (s_code_count >= IR_RCFG_MAX_CODES) {
-                static int s_limit_warned;
-                if (!s_limit_warned) {
-                    s_limit_warned = 1;
-                    printf("[!] rf_ir_push: IR code limit (%d) reached; extra codes omitted\n", IR_RCFG_MAX_CODES);
-                }
+                over = 1;
                 break;
             }
             if (s_code_count == cap) {
@@ -168,6 +166,9 @@ static void codes_rebuild_locked(void) {
         }
     }
     rf_devices_cache_unlock();
+    if (over && !s_limit_warned)
+        printf("[!] rf_ir_push: IR code limit (%d) reached; extra codes omitted\n", IR_RCFG_MAX_CODES);
+    s_limit_warned = over;
     s_codes_sum = (uint32_t)s_code_count;
     for (int i = 0; i < s_code_count; i++)
         s_codes_sum = s_codes_sum * 31u + command_sum(s_codes[i].dev, s_codes[i].cmd, s_codes[i].cmd_id);
@@ -189,35 +190,31 @@ static int code_find_locked(const char *dev, const char *cmd, const char *cmd_id
     return -1;
 }
 
+/* The device list of the cache. rf_devices_cache_lock() held; a later call may reload the cache
+ * and free this list, so a loop over it keeps the pointer and does not call this again. */
+static const cJSON *devices_list_locked(void) {
+    const cJSON *root = rf_get_devices_cache();
+    return cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices");
+}
+
 /* Resolve an item (screen button, favorite, hard key) through find_device_command() so combined
- * devices with duplicate names across transports only bind when the chosen command is IR. */
-static int resolve_item_code_locked(const cJSON *known_dev, const char *dev_id, const char *cmd_name, const char *cmd_id, const char *transport) {
+ * devices with duplicate names across transports only bind when the chosen command is IR.
+ * devs: devices_list_locked(), its lock still held. */
+static int resolve_item_code_locked(const cJSON *devs, const char *dev_id, const char *cmd_name, const char *cmd_id, const char *transport) {
     if (!dev_id || !dev_id[0]) return -1;
-    int need_lock = (known_dev == NULL);
-    if (need_lock) rf_devices_cache_lock();
-    const cJSON *dev = known_dev;
-    if (!dev) {
-        cJSON *root = rf_get_devices_cache();
-        cJSON *devs = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "devices");
-        cJSON *d = NULL;
-        cJSON_ArrayForEach(d, devs) {
-            char id[64];
-            jid(d, "id", id, sizeof(id));
-            if (strcmp(id, dev_id) == 0) { dev = d; break; }
-        }
+    const cJSON *dev = NULL;
+    cJSON_ArrayForEach(dev, devs) {
+        char id[64];
+        jid(dev, "id", id, sizeof(id));
+        if (strcmp(id, dev_id) == 0) break;
     }
-    int code = -1;
-    if (dev) {
-        int ambig = 0;
-        cJSON *c = find_device_command(dev, cmd_id, cmd_name, transport, NULL, 1, &ambig);
-        if (c && (!device_is_combined(dev) || device_command_transport(dev, c) == DEV_TR_IR)) {
-            char cid[32];
-            jid(c, "id", cid, sizeof(cid));
-            code = code_find_locked(dev_id, jstr(c, "name"), cid);
-        }
-    }
-    if (need_lock) rf_devices_cache_unlock();
-    return code;
+    if (!dev) return -1;
+    int ambig = 0;
+    cJSON *c = find_device_command(dev, cmd_id, cmd_name, transport, NULL, 1, &ambig);
+    if (!c || (device_is_combined(dev) && device_command_transport(dev, c) != DEV_TR_IR)) return -1;
+    char cid[32];
+    jid(c, "id", cid, sizeof(cid));
+    return code_find_locked(dev_id, jstr(c, "name"), cid);
 }
 
 /* ---- the config blob ---- */
@@ -312,13 +309,12 @@ static int plain_command(const cJSON *item) {
     return !tr[0] || strcasecmp(tr, "ir") == 0;
 }
 
-static int item_code_locked(const cJSON *known_dev, const cJSON *item, const char *dev_fallback) {
+static int item_code_locked(const cJSON *devs, const cJSON *item, const char *dev_fallback) {
     if (!plain_command(item)) return -1;
     const char *dev = jstr(item, "deviceId");
     if (!dev[0]) dev = jstr(item, "targetDevice");
     if (!dev[0] && dev_fallback) dev = dev_fallback;
-    return resolve_item_code_locked(known_dev && dev_fallback && strcmp(dev, dev_fallback) == 0 ? known_dev : NULL,
-                                    dev, jstr(item, "command"), jstr(item, "commandId"), jstr(item, "transport"));
+    return resolve_item_code_locked(devs, dev, jstr(item, "command"), jstr(item, "commandId"), jstr(item, "transport"));
 }
 
 /* The hard key codes that name button (map_button_code(): several codes can share a name) */
@@ -370,6 +366,8 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
                 snprintf(layer_keys[nlayer++], sizeof(layer_keys[0]), "%s", k->string);
         }
     }
+    rf_devices_cache_lock();
+    const cJSON *devs = devices_list_locked();
     /* screen buttons and favorites */
     cJSON *mact = map ? cJSON_GetObjectItemCaseSensitive(map, "activities") : NULL;
     for (int i = 0; i < nacts; i++) {
@@ -381,7 +379,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
             int idx = 0;
             cJSON *item = NULL;
             cJSON_ArrayForEach(item, arr) {
-                int code = cJSON_IsObject(item) ? item_code_locked(NULL, item, NULL) : -1;
+                int code = cJSON_IsObject(item) ? item_code_locked(devs, item, NULL) : -1;
                 if (code >= 0 && idx < 256)
                     bind_add(b, l ? IR_RBIND_FAVORITE : IR_RBIND_SCREEN, ctx_index(b, IR_RCTX_ACTIVITY, acts[i]),
                              (uint16_t)idx, code);
@@ -392,10 +390,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
     /* device pages: the map's screen buttons of the device, else its commands in order
      * (enqueue_browsed_device_cmd() in rf_main.c) */
     cJSON *mdevs = map ? cJSON_GetObjectItemCaseSensitive(map, "devices") : NULL;
-    rf_devices_cache_lock();
-    cJSON *droot = rf_get_devices_cache();
-    cJSON *devs = cJSON_IsArray(droot) ? droot : cJSON_GetObjectItemCaseSensitive(droot, "devices");
-    cJSON *dev = NULL;
+    const cJSON *dev = NULL;
     cJSON_ArrayForEach(dev, devs) {
         char dev_id[64];
         jid(dev, "id", dev_id, sizeof(dev_id));
@@ -406,7 +401,7 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         cJSON *item = NULL;
         if (cJSON_IsArray(sb)) {
             cJSON_ArrayForEach(item, sb) {
-                int code = cJSON_IsObject(item) ? item_code_locked(dev, item, dev_id) : -1;
+                int code = cJSON_IsObject(item) ? item_code_locked(devs, item, dev_id) : -1;
                 if (code >= 0 && idx < 256) bind_add(b, IR_RBIND_DEVCMD, ctx_index(b, IR_RCTX_DEVICE, dev_id), (uint16_t)idx, code);
                 idx++;
             }
@@ -431,7 +426,10 @@ static void binds_build_locked(uint8_t slot, binds_t *b) {
         cJSON_ArrayForEach(d, bl) {
             if (!d->string || name_in(d->string, layer_keys, nlayer)) continue;
             if (strcmp(jstr(d, "kind"), "command") != 0 || !plain_command(d)) continue;
-            int code = resolve_item_code_locked(NULL, jstr(d, "deviceId"), jstr(d, "command"), jstr(d, "commandId"), jstr(d, "transport"));
+            rf_devices_cache_lock();
+            int code = resolve_item_code_locked(devices_list_locked(), jstr(d, "deviceId"), jstr(d, "command"),
+                                                jstr(d, "commandId"), jstr(d, "transport"));
+            rf_devices_cache_unlock();
             if (code < 0) continue;
             uint16_t kc[8];
             int nk = key_codes_for(d->string, kc, 8);

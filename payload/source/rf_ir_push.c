@@ -75,8 +75,10 @@ static int code_is_ir(const char *c) {
     return strlen(c) >= 20 && (strncmp(c, "0000 ", 5) == 0 || strncmp(c, "0100 ", 5) == 0);
 }
 
-/* A device whose commands go out as infrared: not a plugin, network, MQTT or Home Assistant one */
+/* A device whose commands go out as infrared: not a plugin, network, MQTT or Home Assistant one.
+ * A combined device may mix IR with other transports; codes_rebuild_locked() filters per command. */
 static int device_sends_ir(const cJSON *dev) {
+    if (cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(dev, "transports"))) return 1;
     const char *type = jstr(dev, "type");
     if (jstr(dev, "plugin")[0] || strncasecmp(type, "plugin:", 7) == 0) return 0;
     if (jstr(dev, "mqttTopic")[0]) return 0;

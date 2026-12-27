@@ -5979,6 +5979,20 @@ once (no job running, or with a `value`) is acked when the integration's result 
 names a `slider` or `select` command is refused (`400` "value required"). A single tap without
 a `value` while a job runs is queued behind it and acked at once (`"state": "queued"`).
 
+**Order.** The Hub sends the commands of its WebSocket, MQTT and Logitech clients one after the
+other, in the order they came: `send_command`, `ir_send`, `ir_raw`, `activity_key` and `favorite`. A
+command waits for its device's gap (`interDeviceDelay`, `interKeyDelay`) and is acked when it is
+out, so the acks of one client come in the order of its commands (that of a single tap to a
+`HomeAssistant` device comes with its result, which can be after later ones). While commands of a
+client wait, these actions of the same client wait behind them: `start_activity`,
+`restart_activity`, `stop_activity`, `power_off`, `device_power`, `device_state`, `sleep_timer`,
+the activity help actions, `activity_step_answer`, `bt_key`, `bt_text`, `bt_mouse`, `rf_wake`,
+`rf_sleep` and `sync`. Every other action is answered at once, so the answer to a `ping` or a
+`get_state` can come before the ack of a command sent earlier: match replies by `msgId`. Nobody
+else waits: events and the requests of other clients are not held up. The Hub reads up to 16
+commands of a WebSocket client ahead, or of the broker's clients together, and reads on when one is
+done. The commands of a client that disconnects still go out.
+
 #### 10.4 Start Activity
 ```json
 {
@@ -6058,9 +6072,12 @@ while off does nothing.
   "msgId": 6
 }
 ```
-`cancel_activity` also drops the command jobs of 10.3 (`commandsCancelled` = how many; a held
-command is released first). `cancel_commands` drops the jobs only, with the same reply; it needs
-the rights of `send_command`.
+`cancel_activity` also drops the command jobs of 10.3 and the commands that still wait for their
+turn (`commandsCancelled` = how many; a held command is released). A waiting command that is dropped
+gets the ack `409` "cancelled"; a waiting release still goes out, and so does the one command
+whose turn it already is (a macro it starts does not run). A waiting activity start, stop or
+restart, `device_power` and help request are dropped too. `cancel_commands` drops the jobs and the
+waiting commands only, with the same reply; it needs the rights of `send_command`.
 
 #### 10.6a Firmware Update Check, Status and Install
 `update_check` runs the check of `POST /api/update-check` (optional `repo`, `token`,
@@ -7670,7 +7687,7 @@ on the main loop blocks at all:
   command from there could not send (authentication off, MQTT without a broker login) is
   refused with `403` before anything is sent.
 - A macro (3.10) sent by itself (not as a step of a sequence, whose steps are the sequence's,
-  4.3) sends its steps later, from the main loop, with the way it was started: its
+  4.3) sends its steps later, with the way it was started: its
   route, broker login (read again at each step), `origin` and `slot`. So an `ha` step of a macro
   started from port 8088, or over MQTT without a broker login, is refused as the command itself
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`
@@ -7695,8 +7712,7 @@ on the main loop blocks at all:
   reference) fires on that device's commands, once their checks passed, as for any device.
 - Powering a `HomeAssistant` device by class, the engine takes a command Home Assistant still
   exports: a `power_on` with `exported: false` is passed over for an exported `power_toggle`.
-- Results are read by the main loop, which can be busy for seconds (a command list's gaps, a
-  test sequence, an MQTT job). A command's 2 s end only once the main loop has read the
+- Results are read by the main loop, which can be busy for a moment. A command's 2 s end only once the main loop has read the
   bridge's socket empty after them, and at the latest 2 s later: an answer that came in time and
   waited unread counts. So a sender can wait up to 4 s when the main loop was busy.
 - The table of 32 entries holds every sent command, waited for or not; a full table drops the

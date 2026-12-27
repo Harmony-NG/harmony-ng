@@ -1845,22 +1845,30 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* The gaps between two commands are for sequences (activity steps, command lists, API
      * calls): a device may need time between two commands sent back to back by a program. A key
-     * the user just pressed on a remote goes out at once: the user sets its pace. */
-    if (!g_live_remote_key && action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT && s_last_cmd_time_ms > 0) {
-        uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
-        int req_delay = 0;
-        if (strcmp(s_last_device_id, actual_dev_id) != 0) {
-            req_delay = inter_device_delay;
-        } else {
-            if (strcmp(s_last_cmd_name, command) == 0) {
-                req_delay = hold_inter_key_delay;
+     * the user just pressed on a remote goes out at once: the user sets its pace. Wait without
+     * holding s_hw_cmd_lock so a live remote key does not wait behind a client's gap, then
+     * re-acquire and re-check before sending. */
+    if (!g_live_remote_key && action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT) {
+        for (;;) {
+            if (s_last_cmd_time_ms == 0) break;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+            uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
+            int req_delay = 0;
+            if (strcmp(s_last_device_id, actual_dev_id) != 0) {
+                req_delay = inter_device_delay;
             } else {
-                req_delay = inter_key_delay;
+                if (strcmp(s_last_cmd_name, command) == 0) {
+                    req_delay = hold_inter_key_delay;
+                } else {
+                    req_delay = inter_key_delay;
+                }
             }
-        }
-        if (req_delay > 0 && elapsed < (uint64_t)req_delay) {
+            if (req_delay <= 0 || elapsed >= (uint64_t)req_delay) break;
             uint64_t wait_ms = (uint64_t)req_delay - elapsed;
+            pthread_mutex_unlock(&s_hw_cmd_lock);
             usleep((useconds_t)(wait_ms * 1000));
+            pthread_mutex_lock(&s_hw_cmd_lock);
         }
     }
     /* the wait for a send in progress and the gap: a timed hold starts its time after them */

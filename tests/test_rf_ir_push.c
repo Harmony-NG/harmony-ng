@@ -198,11 +198,38 @@ static void activities_dropped(void) {
     CHECK(s_dropped, "they are dropped once it is done");
 }
 
+static void combined_device_with_plugin(void) {
+    printf("[-] Combined device with plugin: only IR command is pushed\n");
+    const char *path = "/data/harmony/config/devices.json", *tmp = "/data/harmony/config/devices.json.tmp";
+    FILE *f = fopen(tmp, "w");
+    if (!f) { perror(tmp); exit(2); }
+    fprintf(f,
+        "{\"devices\":[{\"id\":\"1001\",\"name\":\"TV\",\"type\":\"Combined\","
+        "\"transports\":[\"ir\",\"plugin\"],\"plugin\":\"demo\",\"controlPort\":%d,"
+        "\"commands\":["
+        "{\"name\":\"PowerOff\",\"transport\":\"ir\",\"keyCode\":\"G:TOSHIBA:1\"},"
+        "{\"name\":\"PlugCmd\",\"transport\":\"plugin\",\"keyCode\":\"G:TOSHIBA:2\"}"
+        "]}]}",
+        IR_PORT_REMOTE);
+    fclose(f);
+    if (rename(tmp, path) != 0) { perror(path); exit(2); }
+
+    rf_ir_push_after_config(1, 13);
+    ir_rcfg_t c;
+    CHECK(ir_rcfg_parse(s_held[1], s_held_len[1], &c) == 0 && c.code_count == 1,
+          "only the IR command is pushed (code_count=%u)", (unsigned)c.code_count);
+    CHECK(play(1, "PowerOff", RF_IR_ACT_TAP) == RF_IR_PLAY_OK && !strcmp(sent_code(), "G:TOSHIBA:1"),
+          "the IR command plays (%s)", sent_code());
+    CHECK(play(1, "PlugCmd", RF_IR_ACT_TAP) != RF_IR_PLAY_OK,
+          "the plugin command is not in the IR config");
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     two_remotes();
     one_remote();
     activities_dropped();
+    combined_device_with_plugin();
     if (s_failures) {
         printf("[!] test_rf_ir_push: %d failure(s)\n", s_failures);
         return 1;

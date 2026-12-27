@@ -214,6 +214,20 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(self.devices["Soundbar"].get("pressMinRepeats"), 0)
         self.assertNotIn("pressMinRepeats", self.devices["Player"])
 
+    def test_manual_switch_keeps_its_toggle_for_manual_use(self):
+        switch = {"Device": {"Id-": 123, "Name": "Switch", "Transport": 1},
+                  "Commands": [ir("PowerToggle"), ir("Input1")],
+                  "DeviceFeatures": [{"__type": "PowerFeature", "PowerTypeId": 3,
+                                      "IsPowerAlwaysOn": False, "PowerToggleActions": press("PowerToggle")}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "DeviceList.json"
+            path.write_text(json.dumps({"DevicesWithFeatures": [switch]}))
+            device = mig.migrate_stock_devices(str(path))["devices"][0]
+        self.assertTrue(device["isPowerAlwaysOn"])
+        self.assertIn("PowerToggle", [c["name"] for c in device["commands"]])
+        self.assertFalse(self.devices["Soundbar"]["isPowerAlwaysOn"])  # type 2 uses its toggle
+        self.assertFalse(self.devices["TV"]["isPowerAlwaysOn"])
+
     def test_power_feature(self):
         tv = self.devices["TV"]
         self.assertEqual(tv["powerOnDelay"], 5000)

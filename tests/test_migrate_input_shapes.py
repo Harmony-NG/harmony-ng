@@ -110,6 +110,28 @@ class MigrateInputShapes(unittest.TestCase):
                       "(Source, InputAv)", warnings)
         self.assertEqual(len(warnings), 6, warnings)
 
+    def test_stock_input_delay_actions(self):
+        actions = [{"IRCommandName": "InputHdmi3", "Order": 0},
+                   {"__type": "IRDelayAction", "Order": 2, "Delay": 500},
+                   {"IRCommandName": "Select", "Order": 1},
+                   {"IRCommandName": "Exit", "Order": 3},
+                   {"__type": "IRDelayAction", "Order": 4, "Delay": 500},
+                   {"IRCommandName": "InputHdmi3", "Order": 5}]
+        item = {"Device": {"Id-": 123}, "DeviceFeatures": [
+            {"__type": "InputFeature", "InputType": 1, "InputDelay": 300,
+             "Inputs": [{"InputName": "HDMI 3", "Actions": actions}]}]}
+        cmds = [{"name": n} for n in ("InputHdmi3", "Select", "Exit")]
+        mig.stock_device_inputs(item, cmds, "TV", [])
+        steps = cmds[-1]["macroSteps"]
+        self.assertEqual([s["delay"] for s in steps if s["type"] == "delay"], [300, 500, 500])
+
+        path = self.base / "DeviceList.json"
+        write_json(path, {"DevicesWithFeatures": [item]})
+        inputs = mig.load_stock_device_inputs(str(path))
+        activity = {"Roles": [{"DeviceId-": 123, "SelectedInput": {"Name": "HDMI 3"}}]}
+        direct = mig.stock_input_steps(activity, inputs, [])
+        self.assertEqual([s["delay"] for s in direct], [300, 500, 500, 300])
+
     def test_stock_inputs_of_several_commands_become_macros(self):
         """A fixed stock sequence becomes a device macro the input names (docs/API.md 3.2): an
         Onkyo's FM and AM (InputTuner, then the band), with the stock waits between the commands

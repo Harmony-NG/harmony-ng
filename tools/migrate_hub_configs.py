@@ -437,10 +437,16 @@ def _stock_feature(item: Dict[str, Any], ftype: str) -> Dict[str, Any]:
     return {}
 
 
-def _stock_action_steps(actions: Any) -> List[Dict[str, Any]]:
+def _stock_action_steps(actions: Any, *, input_delays: bool = False) -> List[Dict[str, Any]]:
     """Convert stock IRPressAction lists (power, input) into harmony-ng Command steps."""
     steps: List[Dict[str, Any]] = []
     for a in sorted([x for x in actions or [] if isinstance(x, dict)], key=lambda x: _int(x.get("Order"), 0)):
+        if input_delays and a.get("__type") == "IRDelayAction":
+            # NG stores the wait on the preceding command, in milliseconds.
+            delay = _int(a.get("Delay"), 0)
+            if steps and delay > 0:
+                steps[-1]["delay"] += delay
+            continue
         cname = a.get("IRCommandName") or a.get("CommandName") or ""
         if not cname:
             continue
@@ -526,7 +532,7 @@ def _stock_input_is_walk(names: List[str]) -> bool:
 
 def _stock_input_macro_steps(steps: List[Dict[str, Any]], stored: List[str], delay: int) -> List[Dict[str, Any]]:
     """The macroSteps of a stock input's actions: each command, and between two commands the wait
-    stock had after the first (its Duration, else the device's InputDelay, else 300 ms), as the
+    stock had after the first (Duration plus explicit delays, else InputDelay or 300 ms), as the
     input's activity steps waited"""
     out: List[Dict[str, Any]] = []
     for i, (st, name) in enumerate(zip(steps, stored)):
@@ -587,7 +593,7 @@ def stock_device_inputs(item: Dict[str, Any], commands: List[Dict[str, Any]], de
         iname = str(inp.get("InputName") or "").strip()
         if not iname:
             continue
-        steps = _stock_action_steps(inp.get("Actions"))
+        steps = _stock_action_steps(inp.get("Actions"), input_delays=True)
         names = [st["command"] for st in steps]
         distinct = {_fold(n) for n in names}
         key = "\x00".join(_fold(n) for n in names)
@@ -955,7 +961,7 @@ def load_stock_device_inputs(device_list_path: Optional[str]) -> Dict[str, Dict[
         for inp in feat.get("Inputs") or []:
             iname = str(inp.get("InputName") or "").strip()
             if iname and iname.lower() not in inputs:
-                inputs[iname.lower()] = _stock_action_steps(inp.get("Actions"))
+                inputs[iname.lower()] = _stock_action_steps(inp.get("Actions"), input_delays=True)
         out[did] = {"delay": _int(feat.get("InputDelay"), 0), "type": feat.get("InputType"), "inputs": inputs,
                     "name": d.get("Name") or did}
     return out

@@ -70,6 +70,8 @@ void ui_press_tick(uint64_t now_ms);
 /* A tap lifting before the delay: show its press now so the release ink can fade it.
  * Returns whether a frame is needed. */
 bool ui_press_show_for_tap(void);
+/* The action replaced the controls without changing screen_place(). */
+void ui_press_drop_tap(void);
 bool ui_press_was_drawn(void);
 bool ui_pressed(int x, int y, int w, int h);
 /* Overlay renderers already hold their own locks, so skip modal checks. */

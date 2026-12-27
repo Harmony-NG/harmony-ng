@@ -71,6 +71,10 @@ void ui_press_tick(uint64_t now_ms) {
     g_screen_dirty = true;
 }
 
+void ui_press_drop_tap(void) {
+    s_tap = false;
+}
+
 bool ui_press_show_for_tap(void) {
     if (!s_press || s_press_shown) return false;
     s_press_shown = true;

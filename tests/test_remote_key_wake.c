@@ -784,6 +784,30 @@ int main(void) {
     usleep(250000);
     g_charging_page_until_ms = 0;
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
+    /* A quick tap sends the screen command before drawing the pressed button. */
+    memset(&g_rf_buttons[0], 0, sizeof(g_rf_buttons[0]));
+    snprintf(g_rf_buttons[0].context_id, sizeof(g_rf_buttons[0].context_id), "%s", "40001");
+    snprintf(g_rf_buttons[0].label, sizeof(g_rf_buttons[0].label), "%s", "Mute");
+    g_rf_buttons[0].context_type = RF_CTYPE_SCREEN_BTN;
+    g_rf_buttons[0].action_type = 1;
+    g_rf_button_count = 1;
+    g_has_hub_config = true;
+    g_current_view = VIEW_DEVICES;
+    g_screen_dirty = true;
+    usleep(250000);
+    m = mark();
+    touch_event(EV_ABS, ABS_X, 60);
+    touch_event(EV_ABS, ABS_Y, 60);
+    touch_event(EV_KEY, 330, 1);
+    touch_event(EV_SYN, 0, 0);
+    usleep(30000);
+    touch_event(EV_KEY, 330, 0);
+    touch_event(EV_SYN, 0, 0);
+    wait_for("render", m, 1000);
+    CHECK(first("command", m) >= 0 && first("render", m) > first("command", m),
+          "a quick tap sends before the first frame");
+    usleep(250000);
+
     CHECK(gestures_open(), "the gesture screen opens while an activity runs");
     m = mark();
     touch_event(EV_ABS, ABS_X, 120);

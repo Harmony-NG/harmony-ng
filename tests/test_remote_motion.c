@@ -576,7 +576,8 @@ static void quick_tap(void) {
     assert(ui_press_show_for_tap());
     ui_press_cancel();
     g_touch_is_down = false;
-    g_current_view = VIEW_DEVICES;
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
     render_frame();
     assert(!ui_press_was_drawn());
     render_frame();
@@ -590,6 +591,22 @@ static void quick_tap(void) {
     now += UI_TAP_PRESS_MS;
     render_frame();
     assert(!ui_press_was_drawn() && !memcmp(g_backbuffer, b, FB_SIZE));
+
+    /* Continue replaces the choices without changing the settings page. */
+    g_settings_subview = SETTINGS_VIEW_FACTORY_RESET;
+    g_factory_reset_stage = 0;
+    g_touch_down_y = SETTINGS_BOTTOM_Y + SETTINGS_ACTION_H / 2;
+    g_touch_is_down = true;
+    ui_press_begin();
+    assert(ui_press_show_for_tap());
+    ui_press_cancel();
+    g_touch_is_down = false;
+    execute_settings_action(1);
+    assert(g_factory_reset_stage == 1);
+    render_frame();
+    assert(!ui_press_was_drawn());
+    g_factory_reset_stage = 0;
+    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
     g_current_view = VIEW_ACTIVITIES;
     transition_reset();
 }
@@ -612,7 +629,7 @@ static void presses(void) {
     assert(!ui_pressed(12, 38, 100, 48) && !g_screen_dirty && ui_press_wait_ms(now + 60) == UI_PRESS_DELAY_MS - 60);
     ui_press_cancel(); /* the swipe moved on first: nothing was shown, so no frame is asked for */
     assert(!g_screen_dirty && ui_press_wait_ms(now) == -1 && !ui_press_show_for_tap());
-    /* a quick tap lifting before the delay shows its press at once, for the release ink */
+    /* a quick tap queues its press for the frame after the action */
     ui_press_begin();
     assert(ui_press_show_for_tap() && g_screen_dirty && ui_pressed(12, 38, 100, 48));
     assert(!ui_press_show_for_tap() && ui_press_wait_ms(now) == -1);

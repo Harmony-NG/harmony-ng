@@ -440,6 +440,7 @@ void execute_settings_action(int idx) {
             settings_go_back();
         } else if (idx == 1) {
             if (g_factory_reset_stage == 0) {
+                ui_press_drop_tap();
                 g_factory_reset_stage = 1;
                 g_selected_sub_item = 0;
             } else {

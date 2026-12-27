@@ -598,6 +598,7 @@ int remote_plugin_app_launch(const char *id, int entry, const char *args, bool f
 
 static void stop_locked(void) {
     if (s_app.phase == APP_NONE || s_app.phase == APP_STOPPING) return;
+    ui_press_drop_tap();
     s_app.stop_asked = true;
     s_app.phase = APP_STOPPING;
     s_app.stop_ms = get_monotonic_ms();
@@ -1061,6 +1062,7 @@ int remote_plugin_app_count(void) {
 }
 
 void ui_apps_open(void) {
+    ui_press_drop_tap();
     s_pick.n = scan_apps(s_pick.apps, APP_LIST_MAX);
     s_pick.sel = 0;
     s_pick.open = true;
@@ -1068,6 +1070,7 @@ void ui_apps_open(void) {
 }
 
 void ui_apps_close(void) {
+    ui_press_drop_tap();
     s_pick.open = false;
     g_screen_dirty = true;
 }

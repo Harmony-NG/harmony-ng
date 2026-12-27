@@ -1,3 +1,4 @@
+import { readInputs } from '../devices/settings/device-inputs';
 import { POWER_OFF_ID, type ActivitySaveRequest } from '../../lib/services/activities';
 import { commandIndex, commandOf, POWER_NAMES, type PowerAction } from '../../lib/services/devices';
 import type { Activity, ActivityStep, Device } from '../../lib/services/types';
@@ -122,21 +123,14 @@ export function inputCommands(device: Device): string[] {
     .filter(isInputCommand)
     .map((command) => commandOf(command).name);
   const seen = new Set(fromCommands.map((name) => name.toLowerCase()));
-  const fromInputs: string[] = [];
-  if (Array.isArray(device.inputs)) {
-    for (const entry of device.inputs) {
-      if (
-        entry &&
-        typeof entry === 'object' &&
-        typeof entry.command === 'string' &&
-        entry.command !== '' &&
-        !seen.has(entry.command.toLowerCase())
-      ) {
-        seen.add(entry.command.toLowerCase());
-        fromInputs.push(entry.command);
-      }
-    }
-  }
+  const fromInputs = readInputs(device)
+    .map((entry) => entry.command)
+    .filter((cmd) => {
+      const key = cmd.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   return [...fromCommands, ...fromInputs];
 }
 
@@ -244,10 +238,17 @@ export function proposedInput(
   const all = inputCommands(device);
   const inputs = all.filter((name) => !valueMissing(commandStep(device.id, name), device, devices));
   if (all.length === 1) return inputs[0] ?? null;
+  const names = new Map(
+    readInputs(device).map(({ name, command }) => [command.toLowerCase(), name]),
+  );
   const sources = [...others].sort((a, b) => Number(isDisplay(a)) - Number(isDisplay(b)));
   for (const other of sources) {
     const words = sourceWords(other);
-    const match = inputs.find((input) => words.includes(word(input.slice('input'.length))));
+    const match = inputs.find((input) =>
+      [names.get(input.toLowerCase()) ?? '', input.replace(/^input/i, '')].some((text) =>
+        words.includes(word(text)),
+      ),
+    );
     if (match) return match;
   }
   return null;

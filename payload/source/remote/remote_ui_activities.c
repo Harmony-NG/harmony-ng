@@ -739,6 +739,9 @@ void render_switching_view(void) {
     ui_progress(180, elapsed >= total ? -1 : progress, RGB_TEAL);
     const char *detail = count && steps[step].name[0] ? steps[step].name :
                          tr(off ? STR_PLEASE_WAIT : STR_CONFIGURING_DEVICES);
+    /* remote_rf.c names these two steps in English, as it compares them with the Hub's names */
+    if (strcmp(detail, "Stop old act") == 0) detail = tr(STR_STEP_STOP_OLD_ACT);
+    else if (strcmp(detail, "Activity switched") == 0) detail = tr(STR_STEP_ACTIVITY_SWITCHED);
     ui_label(12, 192, 216, 48, detail, &g_font_main, RGB_TEAL, true);
     char timing[64], part[24] = "";
     if (count > 0) snprintf(part, sizeof(part), "%d / %d    ", step + 1, count);

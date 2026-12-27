@@ -1810,6 +1810,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     static uint64_t s_last_press_ms = 0;
     static char s_last_press_dev[64] = {0};
     static char s_last_press_cmd[64] = {0};
+    static int s_last_press_waiting = 0;
 
     struct timespec ts;
     /* when the request came in, before it waits for a send in progress */
@@ -1829,6 +1830,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     int ha_valued = is_ha && ha_cmd.has_value;
     int is_step = g_macro_step || (g_ha_ctx && g_ha_ctx->seq_step);
     if ((action == HW_BTN_ACTION_TAP || action == HW_BTN_ACTION_PRESS) && !ha_valued && !is_step) {
+        /* If a non-live press of the same command is still waiting in the gap queue, wait for its
+         * send outcome before applying the 90 ms duplicate check (a 503 refusal clears it). */
+        while (!g_live_remote_key && s_last_press_waiting &&
+               s_last_press_ms > 0 &&
+               strcmp(s_last_press_dev, actual_dev_id) == 0 &&
+               strcmp(s_last_press_cmd, debounce_cmd) == 0) {
+            pthread_cond_wait(&s_gap_cond, &s_hw_cmd_lock);
+        }
         if (s_last_press_ms > 0 &&
             strcmp(s_last_press_dev, actual_dev_id) == 0 &&
             strcmp(s_last_press_cmd, debounce_cmd) == 0) {
@@ -1842,6 +1851,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_last_press_ms = arrival_ms;
         snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", actual_dev_id);
         snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", debounce_cmd);
+        s_last_press_waiting = !g_live_remote_key;
     }
 
     /* The gaps between two commands are for sequences (activity steps, command lists, API
@@ -1873,6 +1883,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             pthread_mutex_lock(&s_hw_cmd_lock);
         }
         /* the next one looks at the gap after this send: the lock is held until it is done */
+        if (s_last_press_waiting && s_last_press_ms == arrival_ms) s_last_press_waiting = 0;
         s_gap_serving_ticket++;
         pthread_cond_broadcast(&s_gap_cond);
     }

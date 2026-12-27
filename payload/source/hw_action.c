@@ -1800,6 +1800,9 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     if (j_hikd && cJSON_IsNumber(j_hikd) && j_hikd->valueint >= 0) hold_inter_key_delay = j_hikd->valueint;
 
     static pthread_mutex_t s_hw_cmd_lock = PTHREAD_MUTEX_INITIALIZER;
+    static pthread_cond_t s_gap_cond = PTHREAD_COND_INITIALIZER;
+    static unsigned long s_gap_next_ticket = 0;
+    static unsigned long s_gap_serving_ticket = 0;
     static uint64_t s_last_cmd_time_ms = 0;
     static char s_last_device_id[64] = {0};
     static char s_last_cmd_name[64] = {0};
@@ -1813,11 +1816,47 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t arrival_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
     pthread_mutex_lock(&s_hw_cmd_lock);
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
     const char *actual_dev_id = target_id_str[0] ? target_id_str : target;
     const char *cmd_id_key = cJSON_GetStringValue(target_cmd ? cJSON_GetObjectItemCaseSensitive(target_cmd, "id") : NULL);
     const char *debounce_cmd = (cmd_id_key && cmd_id_key[0]) ? cmd_id_key : command;
+
+    /* The gaps between two commands are for sequences (activity steps, command lists, API
+     * calls): a device may need time between two commands sent back to back by a program. A key
+     * the user just pressed on a remote goes out at once: the user sets its pace. Non-live
+     * commands take a FIFO ticket and wait without holding s_hw_cmd_lock so a live remote key
+     * does not wait behind a client's gap while non-live callers keep arrival order (and the
+     * 90 ms duplicate check below sees the same state as when the lock was held). */
+    if (!g_live_remote_key && action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT) {
+        unsigned long my_ticket = s_gap_next_ticket++;
+        while (my_ticket != s_gap_serving_ticket) {
+            pthread_cond_wait(&s_gap_cond, &s_hw_cmd_lock);
+        }
+        for (;;) {
+            if (s_last_cmd_time_ms == 0) break;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            uint64_t now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
+            uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
+            int req_delay = 0;
+            if (strcmp(s_last_device_id, actual_dev_id) != 0) {
+                req_delay = inter_device_delay;
+            } else {
+                if (strcmp(s_last_cmd_name, command) == 0) {
+                    req_delay = hold_inter_key_delay;
+                } else {
+                    req_delay = inter_key_delay;
+                }
+            }
+            if (req_delay <= 0 || elapsed >= (uint64_t)req_delay) break;
+            uint64_t wait_ms = (uint64_t)req_delay - elapsed;
+            pthread_mutex_unlock(&s_hw_cmd_lock);
+            usleep((useconds_t)(wait_ms * 1000));
+            pthread_mutex_lock(&s_hw_cmd_lock);
+        }
+        /* Advance while still holding s_hw_cmd_lock so the next non-live waiter cannot enter
+         * until this send finishes and updates s_last_cmd_time_ms / s_last_press_ms. */
+        s_gap_serving_ticket++;
+        pthread_cond_broadcast(&s_gap_cond);
+    }
 
     /* 90ms debounce rejection: drop rapid duplicate press/tap pulses on the same button. The
      * window runs from the arrival of the previous accepted press or tap: it used to run from
@@ -1841,35 +1880,6 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         s_last_press_ms = arrival_ms;
         snprintf(s_last_press_dev, sizeof(s_last_press_dev), "%s", actual_dev_id);
         snprintf(s_last_press_cmd, sizeof(s_last_press_cmd), "%s", debounce_cmd);
-    }
-
-    /* The gaps between two commands are for sequences (activity steps, command lists, API
-     * calls): a device may need time between two commands sent back to back by a program. A key
-     * the user just pressed on a remote goes out at once: the user sets its pace. Wait without
-     * holding s_hw_cmd_lock so a live remote key does not wait behind a client's gap, then
-     * re-acquire and re-check before sending. */
-    if (!g_live_remote_key && action != HW_BTN_ACTION_RELEASE && action != HW_BTN_ACTION_REPEAT) {
-        for (;;) {
-            if (s_last_cmd_time_ms == 0) break;
-            clock_gettime(CLOCK_MONOTONIC, &ts);
-            now_ms = (uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL;
-            uint64_t elapsed = (now_ms > s_last_cmd_time_ms) ? (now_ms - s_last_cmd_time_ms) : 0;
-            int req_delay = 0;
-            if (strcmp(s_last_device_id, actual_dev_id) != 0) {
-                req_delay = inter_device_delay;
-            } else {
-                if (strcmp(s_last_cmd_name, command) == 0) {
-                    req_delay = hold_inter_key_delay;
-                } else {
-                    req_delay = inter_key_delay;
-                }
-            }
-            if (req_delay <= 0 || elapsed >= (uint64_t)req_delay) break;
-            uint64_t wait_ms = (uint64_t)req_delay - elapsed;
-            pthread_mutex_unlock(&s_hw_cmd_lock);
-            usleep((useconds_t)(wait_ms * 1000));
-            pthread_mutex_lock(&s_hw_cmd_lock);
-        }
     }
     /* the wait for a send in progress and the gap: a timed hold starts its time after them */
     clock_gettime(CLOCK_MONOTONIC, &ts);

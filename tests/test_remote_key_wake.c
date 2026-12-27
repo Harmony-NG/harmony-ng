@@ -804,7 +804,7 @@ int main(void) {
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
     wait_for("render", m, 1000);
-    CHECK(first("command", m) >= 0 && first("render", m) > first("command", m),
+    CHECK(first("btn-tap", m) >= 0 && first("render", m) > first("btn-tap", m),
           "a quick tap sends before the first frame");
     usleep(250000);
 

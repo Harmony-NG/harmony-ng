@@ -2676,6 +2676,8 @@ const nb: Catalog = {
     problem_step_command_missing: '{sequence}, trinn {step}: velg en kommando.',
     problem_step_command_unknown:
       '{sequence}, trinn {step}: {device} har ingen kommando {command}.',
+    problem_step_value_missing:
+      '{sequence}, trinn {step}: {command} på {device} har ingen verdi ennå, så huben sender ingenting. Velg en i trinnet.',
     problem_step_device_outside:
       '{sequence}, trinn {step}: {device} er ikke en av aktivitetens enheter, så huben slår den ikke på.',
     problem_step_unconfirmed:

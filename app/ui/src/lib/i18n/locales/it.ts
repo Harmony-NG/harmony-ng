@@ -2691,6 +2691,8 @@ const it: Catalog = {
       '{sequence}, passo {step}: il suo dispositivo non è più sull’Hub ({command}).',
     problem_step_command_missing: '{sequence}, passo {step}: scegli un comando.',
     problem_step_command_unknown: '{sequence}, passo {step}: {device} non ha il comando {command}.',
+    problem_step_value_missing:
+      '{sequence}, passo {step}: {command} di {device} non ha ancora un valore, quindi l’Hub non invia nulla. Scegline uno nel passo.',
     problem_step_device_outside:
       '{sequence}, passo {step}: {device} non è tra i dispositivi dell’attività, quindi l’Hub non lo accende.',
     problem_step_unconfirmed:

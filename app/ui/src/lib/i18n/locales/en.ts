@@ -2640,6 +2640,8 @@ const en = {
       '{sequence}, step {step}: its device is no longer on the Hub ({command}).',
     problem_step_command_missing: '{sequence}, step {step}: choose a command.',
     problem_step_command_unknown: '{sequence}, step {step}: {device} has no command {command}.',
+    problem_step_value_missing:
+      '{sequence}, step {step}: {command} of {device} has no value yet, so the Hub sends nothing. Choose one in the step.',
     problem_step_device_outside:
       '{sequence}, step {step}: {device} is not one of the activity’s devices, so the Hub does not turn it on.',
     problem_step_unconfirmed:

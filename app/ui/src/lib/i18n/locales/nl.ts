@@ -2713,6 +2713,8 @@ const nl: Catalog = {
     problem_step_command_missing: '{sequence}, stap {step}: kies een commando.',
     problem_step_command_unknown:
       '{sequence}, stap {step}: {device} heeft geen commando {command}.',
+    problem_step_value_missing:
+      '{sequence}, stap {step}: {command} van {device} heeft nog geen waarde, dus de Hub verstuurt niets. Kies er een in de stap.',
     problem_step_device_outside:
       '{sequence}, stap {step}: {device} hoort niet bij de apparaten van de activiteit, dus de Hub zet het niet aan.',
     problem_step_unconfirmed:

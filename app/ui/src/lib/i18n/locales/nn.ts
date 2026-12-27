@@ -2683,6 +2683,8 @@ const nn: Catalog = {
       '{sequence}, steg {step}: eininga finst ikkje lenger på huben ({command}).',
     problem_step_command_missing: '{sequence}, steg {step}: vel ein kommando.',
     problem_step_command_unknown: '{sequence}, steg {step}: {device} har ingen kommando {command}.',
+    problem_step_value_missing:
+      '{sequence}, steg {step}: {command} på {device} har ingen verdi enno, så huben sender ingenting. Vel ein i steget.',
     problem_step_device_outside:
       '{sequence}, steg {step}: {device} er ikkje ei av einingane i aktiviteten, så huben slår ho ikkje på.',
     problem_step_unconfirmed:

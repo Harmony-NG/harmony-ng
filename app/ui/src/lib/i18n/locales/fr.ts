@@ -2718,6 +2718,8 @@ const fr: Catalog = {
     problem_step_command_missing: '{sequence}, étape {step} : choisissez une commande.',
     problem_step_command_unknown:
       '{sequence}, étape {step} : {device} n’a pas de commande {command}.',
+    problem_step_value_missing:
+      '{sequence}, étape {step} : {command} de {device} n’a pas encore de valeur, le Hub n’envoie donc rien. Choisissez-en une dans l’étape.',
     problem_step_device_outside:
       '{sequence}, étape {step} : {device} ne fait pas partie des appareils de l’activité, le Hub ne l’allume donc pas.',
     problem_step_unconfirmed:

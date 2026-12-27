@@ -405,9 +405,11 @@ sent with that device's "It's off".
   not know the state after it closed the Bluetooth link itself. A condition with groups in groups
   shows as one line of text and is kept; its lists can be edited, and so can an `If` step that came
   in a branch. The Inputs step proposes no input for a device that has one under a condition: there
-  and in Review it reads "Only under a condition". A sequence with a condition cannot be tested
-  live, and the transition preview shows a condition as one line. An older Hub, or one whose
-  capabilities are not read yet, shows the step as a line that can be moved and deleted.
+  and in Review it reads "Only under a condition". Nor does it propose a command that needs a value
+  (a Home Assistant source list): Review warns of every step whose command has no value yet. A
+  sequence with a condition cannot be tested live, and the transition preview shows a condition as
+  one line. An older Hub, or one whose capabilities are not read yet, shows the step as a line that
+  can be moved and deleted.
 - **Buttons editor:** three tabs, On-screen (ordered list, add, reorder), Hard keys (list by
   group, each row "key → device · command", with a hold action where supported), Gestures
   (where the remote supports them). Per-remote differences are shown per row ("Elite differs").

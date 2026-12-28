@@ -660,6 +660,7 @@ static unsigned key_class(int code) {
 }
 
 static void send_key_locked(int code, int value) {
+    if (code == 412) code = 158; /* the remotes' Back button: apps know KEY_BACK */
     uint16_t rf = linux_to_harmony_rf_key(code);
     uint8_t k[6] = { HNG_UI_KEY, (uint8_t)value, (uint8_t)(code & 0xFF), (uint8_t)(code >> 8),
                      (uint8_t)(rf & 0xFF), (uint8_t)(rf >> 8) };

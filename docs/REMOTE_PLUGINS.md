@@ -219,7 +219,8 @@ and Back, Light Off and Plug On to go back (the keys these roles fall back to wi
   code, press, repeat, release). Every other key goes to the Hub as always (volume works during a
   game), also one that is a navigation key of the activity (it does not step the page behind).
   Back, or the activity's Back navigation key, leaves an app that does not take it; the
-  Activities and Devices keys always leave.
+  Activities and Devices keys always leave. The remotes' Back button (Linux code 412) counts as
+  `back`, not `channel`, and reaches the app as 158.
   A key held when the app starts is not sent to it; the press that leaves it is not sent on.
   Touch: an app that lists `touch` gets the lifts; in front, no tap reaches the screen under it.
 - **Screen off.** `PAUSE`, then `SIGSTOP`; on wake `SIGCONT` and `RESUME` (draw a frame). An app

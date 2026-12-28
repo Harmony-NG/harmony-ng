@@ -276,11 +276,25 @@ An **app theme** is a data-only plugin (`"platform": "any"`) whose archive conta
 
 - `base` is `"dark"` or `"light"`: the built-in theme the tokens go over. A token the theme leaves out keeps the base theme's value.
 - `tokens`: 1 to 96 CSS custom properties. A name is `--` and lower case letters, digits and hyphens; a value is at most 64 characters of letters, digits, spaces and `# % . , ( ) / -`, with no function but `rgb()`, `rgba()`, `hsl()` and `hsla()`, and a `#` only as a whole hex colour of 3, 4, 6 or 8 digits (`#12345` is refused at install). So a theme cannot load a file, reach another property or break out of its value. The app applies only the tokens it lets a theme set (`APP_THEME_TOKENS` in `app/ui/src/lib/design/app-theme.ts`: the colour tokens and `--radius-chip`, `--radius-key`, `--radius-card`, `--radius-sheet` of `tokens.css`) and ignores the others, so a theme made for a later app still works. It also leaves out a value the browser does not take for the token (`CSS.supports`: a colour, or a length for a radius), which then keeps the base theme's value: a wrong value would otherwise make every rule that uses the token invalid.
-- Readability is the author's part: the Hub and the app do not check contrast. Keep these pairs readable (at least 4.5:1 for text, 3:1 for the focus ring and borders; docs/UI_DESIGN.md 3.1 has the ratios of the built-in themes): `--text` and `--text-variant` on `--canvas` and `--card`, `--on-primary` on `--primary`, `--on-primary-container` on `--primary-container`, `--on-power-container` on `--power-container`, `--on-inverse` on `--inverse`, and `--primary` (the focus ring) against `--canvas`.
+- Readability is the author's part: the Hub does not check contrast, and the app checks it only when a theme is [imported from a file](#try-a-theme-without-the-hub). Keep these pairs readable (at least 4.5:1 for text, 3:1 for the focus ring and borders; docs/UI_DESIGN.md 3.1 has the ratios of the built-in themes): `--text` and `--text-variant` on `--canvas` and `--card`, `--on-primary` on `--primary`, `--on-primary-container` on `--primary-container`, `--on-power-container` on `--power-container`, `--on-inverse` on `--inverse`, and `--primary` (the focus ring) against `--canvas`.
 - No `entrypoint`, `files`, `dev_files`, `needs`, `events`, `requires_libs`, `device_definition`, `remote_definition` or `output_definition`. App themes install from an archive, not the dev-install URL path.
 - Nothing runs: an enabled theme reports `kind: "app-theme"` and `running: true` with no `pid` in `GET /api/plugins`. Stopping or disabling it takes it out of the app's list.
 - `GET /api/plugins/app-themes` lists the enabled, valid themes for every signed-in user, not only admins (`{"ok": true, "themes": [{"id", "name", "version", "base", "tokens"}]}`). The Hub checks each manifest again for this list, so one changed by hand after the install is left out.
 - The app offers them under **Settings → App → Theme**, after the built-in themes. The choice is kept on each device (`plugin:<id>`), as the built-in themes are. When the Hub does not list the chosen theme (uninstalled, disabled, or only for the moment of an update), the app shows System but keeps the choice: the theme comes back as soon as the Hub lists it again. The page shows it meanwhile as a theme that is not available; choosing System or another theme ends that.
+
+##### Try a theme without the Hub
+
+**Settings → App → Theme → Import a theme** takes a theme from a JSON file: the plugin's `manifest.json`, or only its `app_theme` with a `name`:
+
+```json
+{
+  "name": "Ocean",
+  "base": "dark",
+  "tokens": { "--canvas": "#06141f", "--card": "#0d2433", "--primary": "#3cc8f0", "--on-primary": "#002233" }
+}
+```
+
+The theme stays on that device, beside the others, until it is replaced by another file or removed. The rules above apply (at most 96 tokens, the same values, unknown tokens ignored), in a file of at most 64 KiB, but a value the app cannot use refuses the file and names the token. Before the theme is applied, the app checks the contrast of the colours it draws on each other, with the base theme's value for a token left out: below 4.5:1 for text or 3:1 for borders, it lists what is hard to read and asks.
 
 #### Config Field Types
 

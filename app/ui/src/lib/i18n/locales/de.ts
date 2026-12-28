@@ -2272,6 +2272,14 @@ const de: Catalog = {
     command_missing: 'Das Gerät hat keinen Befehl mit diesem Namen.',
     invalid: 'Korrigieren Sie zuerst die Eingänge.',
   },
+  device_links: {
+    title: 'Verknüpfte Geräte',
+    help: 'Verknüpfe Geräte, die zusammenarbeiten, etwa einen Fernseher und seine Soundbar. Ihre Plugins können dann den Zustand des jeweils anderen nutzen. Eine Verknüpfung schaltet nie ein Gerät ein oder aus.',
+    add: 'Gerät verknüpfen',
+    remove: 'Entfernen',
+    pick_title: 'Mit {name} verknüpfen',
+    none: 'Es gibt kein anderes Gerät.',
+  },
   device_settings: {
     details: 'Details',
     name: 'Name',

@@ -2225,6 +2225,14 @@ const nb: Catalog = {
     command_missing: 'Enheten har ingen kommando med det navnet.',
     invalid: 'Rett opp inngangene først.',
   },
+  device_links: {
+    title: 'Koblede enheter',
+    help: 'Koble sammen enheter som virker sammen, for eksempel en TV og lydplanken dens. Utvidelsene deres kan da bruke hverandres tilstand. En kobling slår aldri en enhet på eller av.',
+    add: 'Koble til en enhet',
+    remove: 'Fjern',
+    pick_title: 'Koble til {name}',
+    none: 'Det finnes ingen annen enhet.',
+  },
   device_settings: {
     details: 'Detaljer',
     name: 'Navn',

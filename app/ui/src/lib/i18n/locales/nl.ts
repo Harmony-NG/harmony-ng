@@ -2251,6 +2251,14 @@ const nl: Catalog = {
     command_missing: 'Het apparaat heeft geen commando met die naam.',
     invalid: 'Corrigeer eerst de ingangen.',
   },
+  device_links: {
+    title: 'Gekoppelde apparaten',
+    help: 'Koppel apparaten die samenwerken, zoals een tv en zijn soundbar. Hun plug-ins kunnen dan elkaars status gebruiken. Een koppeling zet nooit een apparaat aan of uit.',
+    add: 'Apparaat koppelen',
+    remove: 'Verwijderen',
+    pick_title: 'Koppelen aan {name}',
+    none: 'Er is geen ander apparaat.',
+  },
   device_settings: {
     details: 'Details',
     name: 'Naam',

@@ -2230,6 +2230,14 @@ const nn: Catalog = {
     command_missing: 'Eininga har ingen kommando med det namnet.',
     invalid: 'Rett opp inngangane først.',
   },
+  device_links: {
+    title: 'Kopla einingar',
+    help: 'Kopla saman einingar som verkar saman, til dømes ein TV og lydplanken hans. Utvidingane deira kan då bruke tilstanden til kvarandre. Ei kopling slår aldri ei eining på eller av.',
+    add: 'Kople til ei eining',
+    remove: 'Fjern',
+    pick_title: 'Kople til {name}',
+    none: 'Det finst inga anna eining.',
+  },
   device_settings: {
     details: 'Detaljar',
     name: 'Namn',

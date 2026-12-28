@@ -2199,6 +2199,14 @@ const en = {
     command_missing: 'The device has no command of that name.',
     invalid: 'Correct the inputs first.',
   },
+  device_links: {
+    title: 'Linked devices',
+    help: 'Link devices that work together, such as a TV and its soundbar. Their plugins can then use the state of each other. A link never turns a device on or off.',
+    add: 'Link a device',
+    remove: 'Remove',
+    pick_title: 'Link to {name}',
+    none: 'There is no other device.',
+  },
   device_settings: {
     details: 'Details',
     name: 'Name',

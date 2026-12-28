@@ -45,6 +45,7 @@
   import PowerSection from './PowerSection.svelte';
   import StateSection from './StateSection.svelte';
   import InputsSection from './InputsSection.svelte';
+  import LinkedDevicesSection from './LinkedDevicesSection.svelte';
   import { hubInputError } from './device-inputs';
 
   /**
@@ -239,6 +240,9 @@
       </section>
 
       <StateSection device={base} {kinds} bind:form />
+      {#if hub.snapshot?.hub.capabilities.includes('linked_devices')}
+        <LinkedDevicesSection device={base} devices={inventory.devices ?? []} bind:form />
+      {/if}
       <InputsSection
         device={base}
         {kinds}

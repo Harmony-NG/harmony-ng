@@ -447,7 +447,10 @@ sent with that device's "It's off".
   creators: `learn`, `paste`, `archive`, `community`): it stays open from one command to the next,
   and a "Done" bar at the bottom leaves it.
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
-  source, key repeat. A list page with a Save bar (section 10.2).
+  source, linked devices, key repeat. A list page with a Save bar (section 10.2). Linked devices
+  (`docs/API.md` 3.12) lists the devices this one works together with, each with Remove; "Link a
+  device" opens a sheet to tick them. A line says that a link only shares the state and never
+  switches anything.
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
   any time), capture monitor.
 

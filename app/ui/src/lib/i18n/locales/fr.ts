@@ -2257,6 +2257,14 @@ const fr: Catalog = {
     command_missing: 'L’appareil n’a pas de commande de ce nom.',
     invalid: 'Corrigez d’abord les entrées.',
   },
+  device_links: {
+    title: 'Appareils liés',
+    help: 'Liez les appareils qui fonctionnent ensemble, comme un téléviseur et sa barre de son. Leurs plugins peuvent alors utiliser l’état de l’autre. Un lien n’allume et n’éteint jamais un appareil.',
+    add: 'Lier un appareil',
+    remove: 'Retirer',
+    pick_title: 'Lier à {name}',
+    none: 'Il n’y a pas d’autre appareil.',
+  },
   device_settings: {
     details: 'Détails',
     name: 'Nom',

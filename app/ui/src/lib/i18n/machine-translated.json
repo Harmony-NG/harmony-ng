@@ -3144,7 +3144,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "es": [
     "b25.typing",
@@ -6292,7 +6298,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "fr": [
     "b25.typing",
@@ -9441,7 +9453,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "it": [
     "b25.typing",
@@ -12589,7 +12607,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "nl": [
     "b25.typing",
@@ -15738,7 +15762,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "nb": [
     "b25.typing",
@@ -18982,7 +19012,13 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ],
   "nn": [
     "b25.typing",
@@ -22226,6 +22262,12 @@
     "activity_editor.problem_condition_never_known",
     "activity_editor.problem_condition_unknown_missing",
     "activity_editor.problem_condition_empty",
-    "activity_editor.problem_condition_power"
+    "activity_editor.problem_condition_power",
+    "device_links.title",
+    "device_links.help",
+    "device_links.add",
+    "device_links.remove",
+    "device_links.pick_title",
+    "device_links.none"
   ]
 }

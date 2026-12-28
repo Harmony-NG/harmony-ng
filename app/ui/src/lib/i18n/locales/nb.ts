@@ -2232,6 +2232,8 @@ const nb: Catalog = {
     remove: 'Fjern',
     pick_title: 'Koble til {name}',
     none: 'Det finnes ingen annen enhet.',
+    full: '{name} har {max} koblinger, det meste en enhet kan ha. Fjern et kryss for å koble til en annen enhet.',
+    other_full: 'Har allerede {max} koblinger.',
   },
   device_settings: {
     details: 'Detaljer',

@@ -2279,6 +2279,8 @@ const de: Catalog = {
     remove: 'Entfernen',
     pick_title: 'Mit {name} verknüpfen',
     none: 'Es gibt kein anderes Gerät.',
+    full: '{name} hat {max} Verknüpfungen, mehr kann ein Gerät nicht haben. Entferne ein Häkchen, um ein anderes Gerät zu verknüpfen.',
+    other_full: 'Hat schon {max} Verknüpfungen.',
   },
   device_settings: {
     details: 'Details',

@@ -2264,6 +2264,8 @@ const fr: Catalog = {
     remove: 'Retirer',
     pick_title: 'Lier à {name}',
     none: 'Il n’y a pas d’autre appareil.',
+    full: '{name} a {max} liens, le maximum pour un appareil. Décochez-en un pour lier un autre appareil.',
+    other_full: 'A déjà {max} liens.',
   },
   device_settings: {
     details: 'Détails',

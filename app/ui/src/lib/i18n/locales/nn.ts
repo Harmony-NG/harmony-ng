@@ -2237,6 +2237,8 @@ const nn: Catalog = {
     remove: 'Fjern',
     pick_title: 'Kople til {name}',
     none: 'Det finst inga anna eining.',
+    full: '{name} har {max} koplingar, det meste ei eining kan ha. Fjern eit kryss for å kople til ei anna eining.',
+    other_full: 'Har allereie {max} koplingar.',
   },
   device_settings: {
     details: 'Detaljar',

@@ -2258,6 +2258,8 @@ const nl: Catalog = {
     remove: 'Verwijderen',
     pick_title: 'Koppelen aan {name}',
     none: 'Er is geen ander apparaat.',
+    full: '{name} heeft {max} koppelingen, het maximum voor een apparaat. Vink er een uit om een ander apparaat te koppelen.',
+    other_full: 'Heeft al {max} koppelingen.',
   },
   device_settings: {
     details: 'Details',

@@ -2206,6 +2206,8 @@ const en = {
     remove: 'Remove',
     pick_title: 'Link to {name}',
     none: 'There is no other device.',
+    full: '{name} has {max} links, the most a device can have. Untick one to link another device.',
+    other_full: 'Already has {max} links.',
   },
   device_settings: {
     details: 'Details',

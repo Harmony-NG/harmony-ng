@@ -449,8 +449,8 @@ sent with that device's "It's off".
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
   source, linked devices, key repeat. A list page with a Save bar (section 10.2). Linked devices
   (`docs/API.md` 3.12) lists the devices this one works together with, each with Remove; "Link a
-  device" opens a sheet to tick them. A line says that a link only shares the state and never
-  switches anything.
+  device" opens a sheet to tick them, which says why one cannot be ticked: it has 16 links, or this
+  device has. A line says that a link only shares the state and never switches anything.
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
   any time), capture monitor.
 

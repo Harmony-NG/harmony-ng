@@ -2239,6 +2239,8 @@ const it: Catalog = {
     remove: 'Rimuovi',
     pick_title: 'Collega a {name}',
     none: 'Non ci sono altri dispositivi.',
+    full: '{name} ha {max} collegamenti, il massimo per un dispositivo. Deselezionane uno per collegare un altro dispositivo.',
+    other_full: 'Ha già {max} collegamenti.',
   },
   device_settings: {
     details: 'Dettagli',

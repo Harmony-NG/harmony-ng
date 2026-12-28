@@ -11,7 +11,9 @@ What it does depends on what the Hub runs:
                           removes the stock-era Harmony-NG binaries and the copies of stock
                           programs older releases made non-executable (neither runs on 6.18)
                           and, when the data partition is still short of room, the other files a
-                          deploy puts back (web UI, icons), stages the root file system image
+                          deploy puts back (web UI, icons) and last the stock package
+                          /pkg/moosehead, which Harmony-NG does not use (it stays in the
+                          backup's data.bin), stages the root file system image
                           in the data partition (the rescue BusyBox too when it fits, else after
                           the first boot), empties /cache but its BusyBox (the 6.18 system makes
                           a new one; the kernel image is staged there), writes the 6.18 kernel
@@ -97,9 +99,10 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
                  "*) rm -rf \"$f\" ;; esac; done; true")
 # ... and only when the data partition is still short of room
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
-# Stock Hub Extender (Z-Wave/ZigBee) package in the stock data partition (~2.5 MB on flash on some
-# 3.x Hubs, #1134). Unused by Harmony-NG and Linux 6.18. Only removed when /data is still short of
-# room after the full backup has been saved.
+# Stock Moosehead package (Hub Extender, and the IR controller of the Pro 2400) in the stock data
+# partition (~2.5 MB on flash on some 3.x Hubs, #1134). Harmony-NG reads nothing from it, on the Pro
+# neither: ir_i2s.c talks to the controller over USB. Only removed when /data is still short of room
+# after the full backup has been saved.
 STOCK_UNUSED_PKG = ("/pkg/moosehead",)
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
@@ -665,9 +668,9 @@ class Installer:
 
     def make_room(self, data_top: str, need_kb: int, prefix: str, always: tuple[str, ...],
                   if_short: tuple[str, ...], first: str = "") -> None:
-        """Runs first (a shell command) and removes always, then what a deploy puts back (if_short)
-        until the data partition has need_kb free. prefix: where /data is seen from here (''
-        through the running root). Nothing is removed when the free space cannot be measured."""
+        """Runs first (a shell command) and removes always, then if_short (what a deploy
+        puts back, the unused stock package) until the data partition has need_kb free. prefix:
+        where /data is seen from here ('' through the running root). Nothing is removed when the free space cannot be measured."""
         if self.free_kb(data_top) < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was "
                              "removed or staged.")
@@ -679,7 +682,8 @@ class Installer:
         for p in if_short:
             if self.room_kb(data_top) >= need_kb:
                 break
-            note = ("unused stock Hub Extender package; saved in the backup"
+            note = ("stock Moosehead package (Hub Extender / Pro 2400 IR controller), not used by Harmony-NG; "
+                    "saved in the backup"
                     if p in STOCK_UNUSED_PKG else "the deploy puts it back")
             print(f"  removing {p} for room ({note})")
             self.hub.run(f"rm -rf '{prefix}{p}'; true")
@@ -689,8 +693,8 @@ class Installer:
         kernel = ("the kernel partition is incomplete from an earlier run: do not restart the Hub"
                   if removed and self.hub.run("[ -e /tmp/harmony_kernel_incomplete ] && echo y; true",
                                               check=False).strip() == "y" else "the kernel was not touched")
-        how = (f" Harmony-NG is stopped and files a deploy puts back were removed already ({kernel}): free room "
-               "over SSH (for example in /data/harmony/plugins or the custom icons) or deploy the release you "
+        how = (" Harmony-NG is stopped and files that a deploy puts back or that Harmony-NG does not use were "
+               f"removed already ({kernel}): free room over SSH (for example in /data/harmony/plugins or the custom icons) or deploy the release you "
                "had before, then run this again." if removed else
                " Remove plugins or custom icons (or move them to a USB stick) and run this again.")
         if free < 0:
@@ -883,8 +887,8 @@ class Installer:
             keep = (f" The backup for tools/rollback_kernel6.py is {self.backup_dir}: keep it (a run after a "
                     "restart backs up the Hub as it is now)." if self.backup_dir else "")
             raise SystemExit(f"Error: flash-image wrote nothing (exit {rc}): the old kernel is whole.{keep} The Hub "
-                             "may be restarted (files removed for room come back with a deploy). The staged files "
-                             "stay (the next run uses them). Run this tool again.")
+                             "may be restarted (the Harmony-NG files removed for room come back with a deploy). The "
+                             "staged files stay (the next run uses them). Run this tool again.")
         self.hub.run(": > /tmp/harmony_kernel_incomplete; true", check=False)
         raise SystemExit(f"Error: flash-image failed (exit {rc or 'unknown'}): the kernel partition may be "
                          "incomplete. Do not restart or unplug the Hub: run this tool again now. If the Hub "

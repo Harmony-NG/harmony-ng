@@ -2587,7 +2587,12 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     activity waits for it before its own steps; only when a command goes out and the device
     state does not show the device on already (below);
   - off: the close of the device's Bluetooth link (`disconnect_host`, 6.4) when it has a
-    Bluetooth host, as an activity's power off closes it. It goes out also for a device without
+    Bluetooth host, as an activity's power off closes it. It comes last when a power command goes
+    over Bluetooth (a macro with such a command or a Bluetooth script too). Else it comes first, and
+    when the link is open the power commands wait 5 s after it: the device ends the connection
+    itself, and one that goes to sleep before that may not connect again. In an activity the power
+    commands of the other devices go out meanwhile, and these follow after the switch (`sending`).
+    It goes out also for a device without
     power commands, with `isPowerAlwaysOn`, or whose power toggle was left out as
     `already_off`: such a power off can have that one step, and then answers `started`.
   The activity rules that only make sense between two activities (devices both use, power steps

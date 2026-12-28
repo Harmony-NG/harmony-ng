@@ -11,6 +11,7 @@ _Static_assert(sizeof(((orch_step_t *)0)->value) == STEP_VALUE_MAX, "orch_step_t
 #include "cJSON.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "bt_script.h"
 #include "device_state.h"
 
 #include <stdio.h>
@@ -126,23 +127,43 @@ static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, 
     (*count)++;
 }
 
-/* 1 when any step in steps[from..to) goes over Bluetooth (either STEP_ACT_BTHID or a device command
- * whose transport resolves to Bluetooth). Used to close a device's Bluetooth link *before* a
- * non-Bluetooth power-off command (e.g. IR/network) so the close does not race device suspend (#1268). */
+/* A device ends the connection itself after the Hub closed the HID channel. It took 4 to 5 s in every
+ * close that was measured (#1268), and a box that goes to sleep before that does not connect again. */
+#define BT_LINK_CLOSE_MS 5000
+
+/* The command goes over Bluetooth: a key, a saved script, or a macro with one of them in it */
+static int command_uses_bt(const char *dev, const char *id, const char *name, const char *transport, const char *plugin,
+                           int in_macro) {
+    id = id[0] ? id : NULL;
+    name = name[0] ? name : NULL;
+    transport = transport[0] ? transport : NULL;
+    plugin = plugin[0] ? plugin : NULL;
+    if (hw_device_command_is_bt_ref(dev, 0, id, name, transport, plugin)) return 1;
+    cJSON *cmd = hw_device_command_copy_ref(dev, 0, id, name, transport, plugin);
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "keyCode"));
+    if (!code || !code[0]) code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "raw"));
+    int bt = code && strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    int n = bt || in_macro ? 0 : hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);
+    cJSON_Delete(cmd);
+    for (int k = 0; k < n && !bt; k++)
+        bt = !ms[k].is_delay && command_uses_bt(dev, ms[k].command_id, ms[k].command, ms[k].transport, ms[k].plugin, 1);
+    return bt;
+}
+
+/* 1 when a step in steps[from..to) goes over Bluetooth: the link has to stay open for it */
 static int power_steps_use_bt(const orch_step_t *steps, size_t from, size_t to) {
     for (size_t k = from; k < to; k++) {
         if (steps[k].type == STEP_ACT_BTHID) return 1;
         if (steps[k].type == STEP_ACT_DEVICE_CMD &&
-            hw_device_command_is_bt_ref(steps[k].device_id, 0,
-                                        steps[k].command_id[0] ? steps[k].command_id : NULL,
-                                        steps[k].command_name[0] ? steps[k].command_name : NULL,
-                                        steps[k].transport[0] ? steps[k].transport : NULL,
-                                        steps[k].plugin[0] ? steps[k].plugin : NULL))
+            command_uses_bt(steps[k].device_id, steps[k].command_id, steps[k].command_name, steps[k].transport,
+                            steps[k].plugin, 0))
             return 1;
     }
     return 0;
 }
 
+/* The close of the link in front of the power off at steps[at] (#1268) */
 static int prepend_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, size_t at,
                                  const struct ir_device *dev, uint32_t *t_sim) {
     if (!has_room(*count, max)) return 0;
@@ -943,8 +964,8 @@ static void mark_sequence_step(const struct ir_inventory *inv, orch_step_t *s, i
               dir ? s->delay_ms + s->hold_ms + (dev->power_on_delay > 0 ? (uint32_t)dev->power_on_delay : 0) : 0);
 }
 
-/* The steps from..*count that power dev off wait for the end of its warm-up: they become steps of the
- * tail, with their gaps (target_time_ms: the warm-up's end, from the plan's begin, until
+/* The steps from..*count that power dev off wait for the end of its warm-up, or for its Bluetooth link
+ * to close: they become steps of the tail, with their gaps (target_time_ms: that end, from the plan's begin, until
  * held_steps_place()). 0: they stay: no room, or their power command is confirmed. */
 static int hold_power_off(orch_step_t *steps, size_t from, size_t *count, uint32_t rest, orch_bg_step_t *bg,
                           size_t *bg_count, size_t max_bg) {
@@ -1385,11 +1406,12 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     }
                 }
                 if (!dev) continue;
-                /* Stock firmware closes a Bluetooth device's link right after its power-off
-                 * commands (also when the device stays powered or the stop sequence powered it
-                 * off): the next start then has to connect again, and the new connection is what
-                 * wakes a host such as an Android TV. A link left open while the host falls
-                 * asleep swallows the next start's power-on key. */
+                /* The link of a Bluetooth device is closed at its power off (also when the device
+                 * stays powered or the stop sequence powered it off): after power-off commands that
+                 * go over Bluetooth, as stock firmware does, else before them (#1268). The next start
+                 * then has to connect again, and the new connection is what wakes a host such as an
+                 * Android TV. A link left open while the host falls asleep swallows the next start's
+                 * power-on key. */
                 char bt_host[32];
                 int bt_disconnect = hw_device_bt_host(dev->id, bt_host, sizeof(bt_host));
                 int defer_bt = bt_disconnect && entering_targets_device(entering_act, dev->id) &&
@@ -1430,9 +1452,20 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     t_sim = t_first;
                 if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
                 else if (bt_disconnect) {
-                    if (main_count > first && !power_steps_use_bt(main_steps, first, main_count))
-                        prepend_bt_disconnect(main_steps, &main_count, max_main, first, dev, &t_sim);
-                    else
+                    if (main_count > first && !power_steps_use_bt(main_steps, first, main_count)) {
+                        /* an open link: the power off waits until the device has closed it too, on the
+                         * tail, so that the other devices go on; one that cannot wait there holds them up */
+                        if (prepend_bt_disconnect(main_steps, &main_count, max_main, first, dev, &t_sim) &&
+                            device_state_link(bt_host) == 1) {
+                            const uint32_t closed = t_first + BT_LINK_CLOSE_MS;
+                            if (hold_power_off(main_steps, first + 1, &main_count, closed, bg_steps, &bg_count, max_bg)) {
+                                t_sim = t_first + main_steps[first].delay_ms;
+                            } else {
+                                t_sim += BT_LINK_CLOSE_MS - main_steps[first].delay_ms;
+                                main_steps[first].delay_ms = BT_LINK_CLOSE_MS;
+                            }
+                        }
+                    } else
                         append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                 }
             }
@@ -1834,7 +1867,10 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
      * (#1268), and after a Bluetooth power off as before */
     if (!on && bt_disconnect) {
         if (count > 0 && !power_steps_use_bt(steps, 0, count)) {
-            if (prepend_bt_disconnect(steps, &count, max, 0, dev, &t_sim)) info->power_steps++;
+            if (prepend_bt_disconnect(steps, &count, max, 0, dev, &t_sim)) {
+                info->power_steps++;
+                if (device_state_link(bt_host) == 1) steps[0].delay_ms = BT_LINK_CLOSE_MS;
+            }
         } else {
             append_bt_disconnect(steps, &count, max, dev, &t_sim);
         }

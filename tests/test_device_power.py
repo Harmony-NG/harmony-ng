@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from hub_harness import HubHarness, SAMPLE_CONFIG, source_address_for  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 from key_pipe_reader import KeyPipeReader  # noqa: E402
+from test_bt_ack import FakeBtstack  # noqa: E402
 
 PORT = 9351
 # a whole Pronto code (the sample TV's PowerOn), so the dry-run sender takes every IR command
@@ -1816,10 +1817,75 @@ def deferred_bt_checks():
         shutil.rmtree(d, ignore_errors=True)
 
 
+def bt_close_checks():
+    print("[-] the Bluetooth link closed around a power off (#1268)")
+    d = tempfile.mkdtemp(prefix="bt_close_")
+    log_path = os.path.join(d, "hub.log")
+    reply, cmd = os.path.join(d, "reply.sock"), os.path.join(d, "btstack.sock")
+    IR = "F9470P0123S0456P0123S0702"  # a placeholder
+    hosts = {i: "AA:BB:CC:DD:EE:0%d" % i for i in (1, 2, 3, 4)}
+    key = {"name": "Sleep", "transport": "bt", "keyCode": "HID:0C:0032"}
+    off = {1: [{"name": "PowerOff", "transport": "ir", "raw": IR}],
+           2: [{"name": "PowerOff", "transport": "macro", "macroSteps": [{"command": "Sleep"}]}, key],
+           3: [{"name": "PowerOff", "transport": "bt", "keyCode": "BT:SCRIPT:down"}],
+           4: [key, {"name": "PowerOff", "transport": "bt", "keyCode": "HID:0C:0030"}]}
+    devs = [{"id": str(i), "name": "Box%d" % i, "type": "Combined", "transports": ["ir", "bt"], "bdaddr": hosts[i],
+             "powerOnDelay": 0, "commands": off[i]} for i in off]
+    devs.append({"id": "5", "name": "Tv", "type": "Television", "powerOnDelay": 0,
+                 "commands": [{"name": "PowerOff", "raw": IR}]})
+    acts = [{"id": "4%s" % ids, "name": "A" + ids, "type": "Custom", "order": 1, "deviceIds": list(ids),
+             "startSequence": [], "stopSequence": []} for ids in ("15", "2", "3", "4")]
+    json.dump({"devices": devs}, open(os.path.join(d, "devices.json"), "w"))
+    json.dump({"activities": acts}, open(os.path.join(d, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(d, "settings.json"))
+    fake = FakeBtstack(cmd, reply)
+    link, box, tv = "Power off Box1: close the Bluetooth link", "Power off Box1", "Power off Tv"
+    try:
+        with HubHarness(port=PORT + 5, config_dir=d, log_path=log_path, args=["--bt-reply-socket", reply],
+                        env={"HARMONY_TEST_BTSTACK_SOCK": cmd}) as hub:
+            # no link known: the close first, nothing to wait for
+            st, r = power(hub, "1", "off", dry=True)
+            check(descs(r) == [link, box] and r.get("durationMs") < 2000, "infrared: the close, then the power off", r)
+            fake.hello(os.getpid(), [(a, True, "-", int(time.monotonic() * 1000)) for a in hosts.values()])
+            time.sleep(0.3)
+            st, r = power(hub, "1", "off", dry=True)
+            check(descs(r) == [link, box] and r["steps"][0].get("delayMs") == 5000,
+                  "an open link: 5 s between them", r)
+            for i, what in ((2, "a macro with a Bluetooth key"), (3, "a Bluetooth script"), (4, "a Bluetooth key")):
+                st, r = power(hub, str(i), "off", dry=True)
+                got = descs(r) or []
+                check(len(got) == 2 and got[-1] == "Power off Box%d: close the Bluetooth link" % i,
+                      "%s: the close after it" % what, got)
+                hub.http_post("/api/activity", {"activity": "4%d" % i})
+                check(wait_quiet(hub), "in an activity with it")
+                st, r = hub.http_post("/api/activity", {"activity": "-1", "dry_run": True})
+                got = [x for x in descs(r) or [] if "Box%d" % i in x]
+                check(len(got) == 2 and got[-1] == "Power off Box%d: close the Bluetooth link" % i,
+                      "%s in an activity: the close after it" % what, got)
+            # the TV of the same activity does not wait
+            hub.http_post("/api/activity", {"activity": "415"})
+            check(wait_quiet(hub), "in an activity with Box1 and a TV")
+            mark, t0 = log_len(log_path), time.monotonic()
+            hub.http_post("/api/activity", {"activity": "-1"})
+            at = {}
+            while len(at) < 3 and time.monotonic() - t0 < 12:
+                for ln in log_since(log_path, mark).splitlines():
+                    for name in (link, box, tv):
+                        if ": %s (type=" % name in ln:
+                            at.setdefault(name, time.monotonic() - t0)
+                time.sleep(0.05)
+            check(len(at) == 3 and at[link] < 2 and at[tv] < 2 and 4.7 <= at[box] - at[link] < 7,
+                  "the TV goes off at once, Box1 5 s after the close of its link", at)
+            check(wait_quiet(hub), "and the switch ends")
+    finally:
+        fake.close()
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def main():
-    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles,deferred_bt runs only those parts
+    # DEVICE_POWER_PARTS=main,rules,review,review2,utf8,ha,roles,deferred_bt,bt_close runs only those parts
     # (for quick reruns); default: all
-    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles,deferred_bt").split(",") if x]
+    parts = [x for x in os.environ.get("DEVICE_POWER_PARTS", "main,rules,review,review2,utf8,ha,roles,deferred_bt,bt_close").split(",") if x]
     if "main" in parts:
         main_checks()
     if "rules" in parts:
@@ -1836,6 +1902,8 @@ def main():
         role_checks()
     if "deferred_bt" in parts:
         deferred_bt_checks()
+    if "bt_close" in parts:
+        bt_close_checks()
     if failures:
         print("device power: %d FAILED" % len(failures))
         for f in failures:

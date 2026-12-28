@@ -302,9 +302,11 @@ call against its own record of that app on that remote (`/data/harmony/remote_pl
 installed through the Hub, permissions accepted by an admin, and the call's permission among
 them. What the remote says about itself does not count. An app the Hub does not know (installed
 over USB) gets `hub.info` and `hub.services` only. Each app gets 10 calls at once, then one call
-every 250 ms (code 429). While the Hub cannot tell which remote asks, because its radio is busy, every
-call gets code 503 (`the Hub is busy with the remote: try again`), not 403. Every service is a row of one table; nothing passes REST calls through,
-so an app cannot reach users, tokens, network settings or updates.
+every 250 ms (code 429). While the Hub cannot tell which remote asks, because its radio is busy,
+every call to a known service gets code 503 (`the Hub is busy with the remote: try again`), not
+403. Nothing was done: the app can ask again after a moment. Every service is a row of one table;
+nothing passes REST calls through, so an app cannot reach users, tokens, network settings or
+updates.
 
 | Service | Permission | Args | Result |
 |---|---|---|---|

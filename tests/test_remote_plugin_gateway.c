@@ -31,7 +31,9 @@ static char s_published[256];
 static cJSON *s_bt_in;
 
 static bool s_rf_busy; /* hub_rf does not answer */
+static int s_rf_asked;
 bool remote_plugins_slot_key(int slot, char *out, size_t sz) {
+    s_rf_asked++;
     if (s_rf_busy) return false;
     snprintf(out, sz, "unit%d", slot);
     return true;
@@ -281,6 +283,16 @@ static void test_rate_limit(void) {
     }
     CHECK(ok == GW_BURST);
     CHECK(limited == 3);
+    /* the limit counts before hub_rf is asked: an app that tries again while the radio is busy cannot
+     * hold the gateway's thread for each try */
+    app(true, "");
+    memset(s_keys, 0, sizeof(s_keys));
+    s_rf_busy = true;
+    for (int i = 0; i < GW_BURST; i++) CHECK(call("{\"id\":1,\"call\":\"hub.info\"}") == 503);
+    int asked = s_rf_asked;
+    CHECK(call("{\"id\":1,\"call\":\"hub.info\"}") == 429);
+    CHECK(s_rf_asked == asked);
+    s_rf_busy = false;
 }
 
 static void test_storage(void) {

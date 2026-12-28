@@ -422,6 +422,19 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
+static bool has_word_token(const char *s, const char *word) {
+    size_t wlen = strlen(word);
+    if (!s || !wlen) return false;
+    const char *p = s;
+    while ((p = strstr(p, word)) != NULL) {
+        bool left_ok = (p == s) || !isalnum((unsigned char)p[-1]);
+        bool right_ok = !isalnum((unsigned char)p[wlen]);
+        if (left_ok && right_ok) return true;
+        p += 1;
+    }
+    return false;
+}
+
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -474,7 +487,7 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (has_word_token(low, "ff") || has_word_token(low, "ffwd") || strstr(low, "fastforward") || strstr(low, "fast forward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");

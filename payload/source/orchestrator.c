@@ -521,13 +521,21 @@ static orch_tail_state_t tail_state(const orch_bg_step_t *b, uint64_t now) {
 }
 
 /* A Switched marker is reached at now: the tail steps anchored on it (1: the stop's, 4: the
- * start's) get their times */
+ * start's) get their times. The marker can come earlier than planned (a warm-up left out): the steps that
+ * wait for the close of a Bluetooth link then move back together, to its end. */
 static void tail_anchor(int anchor, uint64_t now) {
     pthread_mutex_lock(&g_bg_lock);
     for (size_t b = 0; b < g_bg_len; b++) {
         if (g_bg_queue[b].anchor_step != anchor) continue;
         g_bg_queue[b].plan_offset_ms = g_bg_queue[b].relative_offset_ms;
         g_bg_queue[b].target_time_ms = now + g_bg_queue[b].relative_offset_ms;
+        if (!g_bg_queue[b].not_before_ms) continue;
+        size_t first = 0; /* the device's first step */
+        while (strcmp(g_bg_queue[first].close_dev, g_bg_queue[b].close_dev) != 0) first++;
+        const uint64_t due = now + g_bg_queue[first].plan_offset_ms;
+        if (g_bg_queue[b].not_before_ms <= due) continue;
+        g_bg_queue[b].relative_offset_ms += (uint32_t)(g_bg_queue[b].not_before_ms - due);
+        g_bg_queue[b].target_time_ms += g_bg_queue[b].not_before_ms - due;
     }
     pthread_mutex_unlock(&g_bg_lock);
 }
@@ -1795,6 +1803,8 @@ static seen_t verify_look(const orch_step_t *step, const device_view_t *v, uint6
         else if (v->shown_input[0] || v->shown_power != 0) return SEEN_NOTHING;
         break;
     default:
+        /* a link the Hub closed before the command (#1268) says nothing about the command */
+        if (step->verify != STEP_VERIFY_ON && v->link && v->shown_power < 0 && v->read_ms <= (long long)sent_ms) return SEEN_NOTHING;
         if (v->power == (step->verify == STEP_VERIFY_ON)) return SEEN_IT;
         if (v->shown_power != (step->verify != STEP_VERIFY_ON)) return SEEN_NOTHING;
         break;
@@ -4306,6 +4316,12 @@ static void step_power_sent(const orch_step_t *step, unsigned token, uint32_t jo
     if (!step->power_dev[0]) return;
     uint64_t now = get_now_ms();
     int on = step->power_dir == ORCH_DIR_ON;
+    if (step->power_dir == ORCH_DIR_LINK) {
+        pthread_mutex_lock(&g_bg_lock);
+        for (size_t b = 0; b < g_bg_len; b++)
+            if (strcmp(g_bg_queue[b].close_dev, step->power_dev) == 0) g_bg_queue[b].not_before_ms = now + g_bg_queue[b].close_ms;
+        pthread_mutex_unlock(&g_bg_lock);
+    }
     if (step->power_dir != ORCH_DIR_LINK) {
         size_t i = power_cmd_find(step->power_dev);
         if (i == g_power_cmd_n) { /* a device that is not listed takes a new place, or the oldest one's */

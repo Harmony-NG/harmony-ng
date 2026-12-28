@@ -2590,9 +2590,16 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
     Bluetooth host, as an activity's power off closes it. It comes last when a power command goes
     over Bluetooth (a macro with such a command or a Bluetooth script too). Else it comes first, and
     when the link is open the power commands wait 5 s after it: the device ends the connection
-    itself, and one that goes to sleep before that may not connect again. In an activity the power
+    itself, and one that goes to sleep before that may not connect again. When the Hub closed the link
+    less than 5 s ago, they wait for the rest of the 5 s. In an activity the power
     commands of the other devices go out meanwhile, and these follow after the switch (`sending`).
-    It goes out also for a device without
+    Exception: power commands that something confirms (over HTTP, Home Assistant or a plugin) or that
+    are a macro. They go out before the switch, after those of the other devices, and hold up the
+    steps of the next activity: all their links are closed first, then there is one wait of 5 s.
+    A power command in an activity's own stop sequence, or for a device that the next start sequence
+    uses, keeps its place, and the link is closed after it: there, put a `Disconnect` step with a
+    delay of 5 s before the command.
+    The close goes out also for a device without
     power commands, with `isPowerAlwaysOn`, or whose power toggle was left out as
     `already_off`: such a power off can have that one step, and then answers `started`.
   The activity rules that only make sense between two activities (devices both use, power steps
@@ -2921,7 +2928,9 @@ Saves activity configuration with start and stop sequence steps.
         open that long;
       - the source gives no value, cannot see the device, or its value is from before the command or can
         be: nobody knows, so nothing is made up: the result is the transport's (`sent`
-        or `acked`) with the reason "device state unknown", and the sequence goes on. The same at once,
+        or `acked`) with the reason "device state unknown", and the sequence goes on. So it is for `off`
+        on a `bt_link` device whose link was closed before the command, as the Hub does for a power off
+        that does not go over Bluetooth (4.4b). The same at once,
         "no state source", for a device that has lost its state source since the step was saved.
 
       A command that fails or is `skipped` (a Bluetooth host that is not connected) has failed as for an

@@ -947,6 +947,19 @@ static void test_verified(void) {
         check(count(up ? "frame 1 verified" : "frame 1 failed (no Bluetooth link) error=-1") == 1,
               up ? "up: verified" : "down: failed");
     }
+    for (int late = 0; late < 2; late++) {
+        begin(late ? "a power off, then the link goes down" : "a power off after the Hub closed the link (#1268)", "-1");
+        s = verified(STEP_VERIFY_OFF, late ? 4000 : 200, STEP_ON_FAIL_RETRY, ORCH_RETRY_YES);
+        snprintf(s->command_name, sizeof(s->command_name), "PowerOff");
+        s->power_dir = ORCH_DIR_OFF;
+        dev_says_at("tv", late ? 1 : -1, "", stub_now_ms() - 5000, 1);
+        go("A");
+        wait_for("frame 1 waiting", 1000);
+        if (late) dev_says_at("tv", -1, "", stub_now_ms() + 1, 1);
+        wait_for(NULL, 5000);
+        check(count(late ? "frame 1 verified" : "frame 1 sent (device state unknown)") == 1,
+              late ? "verified" : "nobody knows, and it is not sent again");
+    }
     begin("a link that was up before the wake key", "-1");
     verified(STEP_VERIFY_LINK, 4000, NONE, 0);
     dev_says_at("tv", 1, "", 1, 1);

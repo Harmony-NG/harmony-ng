@@ -146,6 +146,12 @@ typedef struct {
     uint32_t relative_offset_ms;
     uint32_t plan_offset_ms; /* the offset it had when its tail got its times: later shifts do not count */
     int anchor_step; /* 1 = Step 1 stop switched, 4 = Step 4 start switched */
+    /* a power off that waits until its device has closed its Bluetooth link: the device, and how long after
+     * the link step its first step goes out at the earliest; not_before_ms: that time, once the link step
+     * went out */
+    char close_dev[32];
+    uint32_t close_ms;
+    uint64_t not_before_ms;
     int executed;
     uint64_t began_ms; /* its command first began to go out */
 } orch_bg_step_t;
@@ -189,7 +195,8 @@ typedef struct {
     size_t step_count;    /* 0: nothing to send */
     uint32_t warmup_ms;   /* the device's own warm-up at the end of the steps, 0 when none */
     size_t power_steps;   /* the first steps that are the device's power commands and their waits
-                           * (before the warm-up and the close of the Bluetooth link) */
+                           * (before the warm-up and a close of the Bluetooth link that comes last;
+                           * one that comes first counts, #1268) */
     int toggles;          /* one of them is a power toggle, or a macro with one in it */
     int discrete;         /* one of them is a discrete power command that way */
     int state_other;      /* the device state, one that counts, says the device is the other way */

@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -46,6 +47,7 @@
 #include "remote_plugin.h"
 #include "remote_plugin_app.h"
 #include "remote_state.h"
+#include "remote_fb.h"
 #include "remote_ui.h"
 
 #ifndef TEST_ROOT
@@ -265,6 +267,16 @@ static int app_main(void) {
         for (ssize_t i = 0; i < n && i < 8; i++) o += snprintf(line + o, sizeof(line) - (size_t)o, " %02x", m[i]);
         app_log(line);
         if (m[0] == HNG_UI_STOP) return 0;
+        if (args && strcmp(args, "frames") == 0 && m[0] == HNG_UI_TOUCH && m[1] == HNG_TOUCH_DOWN) {
+            /* the touch's x: the buffer to draw in and present, without waiting for HNG_UI_FRAME_DONE */
+            static uint16_t *px;
+            if (!px) px = mmap(NULL, HNG_CANVAS_BYTES, PROT_READ | PROT_WRITE, MAP_SHARED, HNG_CANVAS_FD, 0);
+            if (px != MAP_FAILED && m[2] < HNG_CANVAS_BUFFERS) {
+                px[(size_t)m[2] * HNG_SCREEN_W * HNG_SCREEN_H] = (uint16_t)(0x100 + m[2]);
+                uint8_t f[2] = { HNG_APP_FRAME, m[2] };
+                send(HNG_APP_FD, f, 2, MSG_NOSIGNAL);
+            }
+        }
     }
 }
 
@@ -350,6 +362,57 @@ static uid_t s_child_uid_seen(void) {
     int ok = fscanf(f, "%u", &u);
     fclose(f);
     return ok == 1 ? (uid_t)u : (uid_t)-1;
+}
+
+/* ---------------------------------------------------------------- canvas frames */
+
+/* All the app sent so far is read, and all it got is in its log: the key comes after it */
+static void settle(void) {
+    static int n;
+    char want[32];
+    int code = n++ % 2 ? KEY_LEFT : KEY_UP;
+    snprintf(want, sizeof(want), "msg 82 00 %02x", code);
+    for (int v = HNG_KEY_PRESS; v >= HNG_KEY_RELEASE; v--) remote_plugin_app_key(code, v);
+    RUN_UNTIL(has(want), 2000);
+    RUN_UNTIL(false, 100);
+}
+
+/* Two frames before the next draw (#1256): every buffer comes back, once */
+static void test_frames(void) {
+    clear_events();
+    CHECK(remote_plugin_app_launch("game", 0, "frames", true) == 0, "an app that presents without waiting starts");
+    RUN_UNTIL(has("msg 81"), 3000);
+    remote_plugin_app_touch(HNG_TOUCH_DOWN, 0, 0);
+    remote_plugin_app_touch(HNG_TOUCH_DOWN, 1, 0);
+    settle();
+    CHECK(has("msg 88 00") && !has("msg 88 01"), "a frame replaced before it was drawn: its buffer comes back, the new one's not yet");
+    clear_events();
+    remote_plugin_app_draw();
+    settle();
+    CHECK(g_backbuffer[0] == 0x101 && has("msg 88 01") && !has("msg 88 00"), "the newest frame is drawn, then its buffer comes back");
+    clear_events();
+    remote_plugin_app_draw();
+    settle();
+    CHECK(!has("msg 88"), "the same frame drawn again gives nothing back twice");
+    clear_events();
+    remote_plugin_app_touch(HNG_TOUCH_DOWN, 0, 0);
+    settle();
+    CHECK(!has("msg 88"), "the next frame: nothing comes back before it is drawn");
+    remote_plugin_app_draw();
+    settle();
+    CHECK(g_backbuffer[0] == 0x100 && has("msg 88 00") && !has("msg 88 01"), "and only its buffer after");
+    clear_events();
+    remote_plugin_app_touch(HNG_TOUCH_DOWN, 0, 0);
+    remote_plugin_app_touch(HNG_TOUCH_DOWN, 0, 0);
+    settle();
+    CHECK(!has("msg 88"), "the same buffer presented twice: not given back before it is drawn");
+    remote_plugin_app_draw();
+    settle();
+    CHECK(has("msg 88 00"), "and given back after");
+    CHECK(remote_plugin_app_stop_id("game") == 0, "stopped");
+    RUN_UNTIL(!remote_plugin_app_running("game"), 4000);
+    clear_events();
+    s_nsent = 0;
 }
 
 int main(void) {
@@ -475,6 +538,8 @@ int main(void) {
     CHECK(remote_plugin_app_launch("game", 0, "exit", true) == 0, "an app that will say exit starts");
     RUN_UNTIL(!remote_plugin_app_running("game"), 4000);
     CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_STOPPED, "it is stopped, not crashed");
+
+    test_frames();
 
     /* a child that left the app's process group ends with the app */
     unlink(TEST_ROOT "/escaped.pid");

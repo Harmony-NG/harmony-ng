@@ -266,11 +266,13 @@ void remote_plugin_app_forget(const char *id) {
     }
 }
 
-static void send_ui(const uint8_t *msg, size_t len) {
-    if (s_app.fd < 0) return;
+/* True when the message is in the app's queue */
+static bool send_ui(const uint8_t *msg, size_t len) {
+    if (s_app.fd < 0) return false;
     /* never wait on the app: a full queue drops the message */
-    if (send(s_app.fd, msg, len, MSG_DONTWAIT | MSG_NOSIGNAL) < 0 && errno != EAGAIN)
-        printf("[-] Remote app %s: send failed (%s)\n", s_app.id, strerror(errno));
+    if (send(s_app.fd, msg, len, MSG_DONTWAIT | MSG_NOSIGNAL) >= 0) return true;
+    if (errno != EAGAIN) printf("[-] Remote app %s: send failed (%s)\n", s_app.id, strerror(errno));
+    return false;
 }
 
 static void send_ui_type(uint8_t type) { send_ui(&type, 1); }
@@ -759,8 +761,7 @@ void remote_plugin_app_draw(void) {
         memcpy(g_backbuffer, src, sizeof(uint16_t) * HNG_SCREEN_W * HNG_SCREEN_H);
         if (!s_app.ready_sent) {
             uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
-            send_ui(done, sizeof(done));
-            s_app.ready_sent = true;
+            s_app.ready_sent = send_ui(done, sizeof(done));
         }
     } else {
         /* no frame or view yet (starting): the app's name on a plain screen */
@@ -909,7 +910,7 @@ static void read_app_locked(void) {
                 break;
             case HNG_APP_FRAME:
                 if (n >= 2 && msg[1] < HNG_CANVAS_BUFFERS && s_app.canvas) {
-                    if (s_app.ready >= 0 && !s_app.ready_sent) {
+                    if (s_app.ready >= 0 && s_app.ready != msg[1] && !s_app.ready_sent) {
                         uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
                         send_ui(done, sizeof(done));
                     }

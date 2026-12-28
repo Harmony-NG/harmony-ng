@@ -78,7 +78,7 @@ cJSON *device_state_entries(const char *device) {
     snprintf(s_ds_want, sizeof(s_ds_want), "%s", device ? device : "");
     cJSON *arr = cJSON_CreateArray();
     cJSON *e = cJSON_CreateObject();
-    cJSON_AddStringToObject(e, "id", device ? device : "5");
+    cJSON_AddStringToObject(e, "device", device ? device : "5");
     cJSON_AddStringToObject(e, "power", "on");
     cJSON_AddItemToArray(arr, e);
     return arr;
@@ -260,11 +260,15 @@ static void test_devices_state(void) {
     app(true, "devices.read");
     CHECK(call("{\"id\":1,\"call\":\"devices.state\",\"args\":{\"deviceId\":\"5\"}}") == 200);
     CHECK(s_ds_had_arg && strcmp(s_ds_want, "5") == 0);
-    CHECK(strstr(s_sent, "\"devices\":[{\"id\":\"5\",\"power\":\"on\"}]"));
+    CHECK(strstr(s_sent, "\"devices\":[{\"device\":\"5\",\"power\":\"on\"}]"));
     CHECK(call("{\"id\":1,\"call\":\"devices.state\",\"args\":{\"deviceId\":7}}") == 200);
     CHECK(s_ds_had_arg && strcmp(s_ds_want, "7") == 0);
     CHECK(call("{\"id\":1,\"call\":\"devices.state\"}") == 200);
     CHECK(!s_ds_had_arg);
+    CHECK(call("{\"id\":1,\"call\":\"devices.state\",\"args\":{\"deviceId\":\"\"}}") == 400);
+    CHECK(call("{\"id\":1,\"call\":\"devices.state\",\"args\":{\"deviceId\":[\"5\"]}}") == 400);
+    app(true, "devices");
+    CHECK(call("{\"id\":1,\"call\":\"devices.state\",\"args\":{\"deviceId\":\"5\"}}") == 403);
 }
 
 static void test_rf_own_slot(void) {

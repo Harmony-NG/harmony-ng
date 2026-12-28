@@ -372,6 +372,9 @@ static int svc_devices_state(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, si
     } else if (cJSON_IsNumber(jid)) {
         snprintf(idbuf, sizeof(idbuf), "%ld", (long)jid->valuedouble);
         want = idbuf;
+    } else if (jid) {
+        snprintf(e, es, "args.deviceId: a device id");
+        return 400;
     }
     cJSON *arr = device_state_entries(want);
     *r = cJSON_CreateObject();

@@ -3653,7 +3653,8 @@ line that is no TEXT, KEY or WAIT step"`; WebSocket `send_command` answers the s
     form `F<carrier>P...S...` of 5.2a) given here is sent as that keycode.
 - **`live`** (optional, default `false`): `true` marks a person's press (a remote view, a
   Bluetooth remote). It is sent like a key from a remote: without the gaps between commands
-  (`interKeyDelay`, `interDeviceDelay`), and for an HTTP or TCP device it is dropped when it
+  (`interKeyDelay`, `interDeviceDelay`). It does not wait for an infrared code on air, unless it
+  is an infrared command itself. For an HTTP or TCP device it is dropped when it
   waited too long in the send queue, and may take the place of a live key over 1 s old when the
   queue is full (3.9). Leave it out for automations: their commands wait their turn and go out.
 - **`origin`**, **`slot`**, **`button`** (optional): who sent the command, for the `device_command`
@@ -7696,7 +7697,8 @@ on the main loop blocks at all:
 - The same order and gaps as any other command: the 90 ms duplicate filter (a tap or press
   refused with `503` before it went out does not count as the first), `interKeyDelay` and
   `interDeviceDelay` for senders that are not live, and one send at a time, so the commands of a
-  device reach the bridge in the order they were sent.
+  device reach the bridge in the order they were sent. Only a live one does not wait for an
+  infrared code on air.
 - `hold` of a command whose class is not `step` sends nothing, and so does a `hold` with no held
   key (no `press` before it, or after the `release`). A held key the bridge never answers sends
   no tick until its entry's 2 s are over. A tick goes when 250 ms have passed since the last

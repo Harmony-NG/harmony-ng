@@ -126,6 +126,41 @@ static void append_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, 
     (*count)++;
 }
 
+/* 1 when any step in steps[from..to) goes over Bluetooth (either STEP_ACT_BTHID or a device command
+ * whose transport resolves to Bluetooth). Used to close a device's Bluetooth link *before* a
+ * non-Bluetooth power-off command (e.g. IR/network) so the close does not race device suspend (#1268). */
+static int power_steps_use_bt(const orch_step_t *steps, size_t from, size_t to) {
+    for (size_t k = from; k < to; k++) {
+        if (steps[k].type == STEP_ACT_BTHID) return 1;
+        if (steps[k].type == STEP_ACT_DEVICE_CMD &&
+            hw_device_command_is_bt_ref(steps[k].device_id, 0,
+                                        steps[k].command_id[0] ? steps[k].command_id : NULL,
+                                        steps[k].command_name[0] ? steps[k].command_name : NULL,
+                                        steps[k].transport[0] ? steps[k].transport : NULL,
+                                        steps[k].plugin[0] ? steps[k].plugin : NULL))
+            return 1;
+    }
+    return 0;
+}
+
+static int prepend_bt_disconnect(orch_step_t *steps, size_t *count, size_t max, size_t at,
+                                 const struct ir_device *dev, uint32_t *t_sim) {
+    if (!has_room(*count, max)) return 0;
+    if (at < *count) memmove(&steps[at + 1], &steps[at], (*count - at) * sizeof(orch_step_t));
+    orch_step_t *s = &steps[at];
+    memset(s, 0, sizeof(*s));
+    s->type = STEP_ACT_BTHID;
+    snprintf(s->device_id, sizeof(s->device_id), "%s", dev->id);
+    snprintf(s->command_name, sizeof(s->command_name), "DISCONNECT");
+    s->delay_ms = 100;
+    snprintf(s->description, sizeof(s->description), "Power off %s: close the Bluetooth link", dev->name);
+    snprintf(s->power_dev, sizeof(s->power_dev), "%s", dev->id);
+    s->power_dir = ORCH_DIR_LINK;
+    *t_sim += s->delay_ms;
+    (*count)++;
+    return 1;
+}
+
 static const struct ir_device *inv_device(const struct ir_inventory *inv, const char *id) {
     for (int j = 0; inv && j < inv->device_count; j++)
         if (strcmp(inv->devices[j].id, id) == 0) return &inv->devices[j];
@@ -1394,7 +1429,12 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     hold_power_off(main_steps, first, &main_count, rest, bg_steps, &bg_count, max_bg))
                     t_sim = t_first;
                 if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
-                else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                else if (bt_disconnect) {
+                    if (main_count > first && !power_steps_use_bt(main_steps, first, main_count))
+                        prepend_bt_disconnect(main_steps, &main_count, max_main, first, dev, &t_sim);
+                    else
+                        append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
+                }
             }
         }
     }
@@ -1790,8 +1830,15 @@ static int build_device_power_inv(const struct ir_inventory *ir_inv, const char 
             count++;
         }
     }
-    /* the link close after the power off, as an activity closes it (orch_build_steps section 2) */
-    if (!on && bt_disconnect) append_bt_disconnect(steps, &count, max, dev, &t_sim);
+    /* the link close goes before a non-Bluetooth power off so it does not arrive during suspend
+     * (#1268), and after a Bluetooth power off as before */
+    if (!on && bt_disconnect) {
+        if (count > 0 && !power_steps_use_bt(steps, 0, count)) {
+            if (prepend_bt_disconnect(steps, &count, max, 0, dev, &t_sim)) info->power_steps++;
+        } else {
+            append_bt_disconnect(steps, &count, max, dev, &t_sim);
+        }
+    }
     uint32_t total = 0;
     for (size_t i = 0; i < count; i++) {
         /* built here, not by orch_build_steps(): their texts reach the plan and the button events too */

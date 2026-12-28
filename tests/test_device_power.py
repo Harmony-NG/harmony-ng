@@ -900,8 +900,9 @@ def rules_checks():
                   d2.count("Power on Long: InputA") == 126, "126 commands, then the warm-up", [len(d2), d2[-2:]])
             st, r = power(hub, "24", "off", dry=True)
             d2 = descs(r) or []
-            check(st == 200 and len(d2) == 127 and d2[-1] == "Power off Long: close the Bluetooth link",
-                  "126 commands, then the close of the Bluetooth link", [len(d2), d2[-2:]])
+            check(st == 200 and len(d2) == 127 and d2[0] == "Power off Long: close the Bluetooth link" and
+                  d2.count("Power off Long: InputA") == 126,
+                  "the close of the Bluetooth link, then 126 non-BT commands", [len(d2), d2[:2]])
 
             print("[-] a power command that is a macro: its steps are the job's (docs/API.md 4.4b)")
             mark = log_len(log_path)

@@ -738,8 +738,11 @@ static void handle(int slot, const char *plugin, const char *msg) {
     } else if (!rate_ok(slot, plugin)) {
         code = 429;
         snprintf(err, sizeof(err), "too many calls: slow down");
+    } else if (!record_key_for(slot, c.key, sizeof(c.key))) {
+        code = 503; /* not a refusal: nothing is known about the app until hub_rf says which remote this is */
+        snprintf(err, sizeof(err), "the Hub is busy with the remote: try again");
     } else {
-        if (record_key_for(slot, c.key, sizeof(c.key))) c.entry = remote_plugins_record_entry(c.key, plugin);
+        c.entry = remote_plugins_record_entry(c.key, plugin);
         if (!permitted(&c, s->permission)) {
             code = 403;
             if (!c.entry) snprintf(err, sizeof(err), "install the app through the Hub to use %s", s->name);

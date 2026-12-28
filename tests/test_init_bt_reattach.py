@@ -298,7 +298,7 @@ echo "$((t + 30)).00 0.00" > "{root}/proc/uptime"
         calls = self.calls.read_text().splitlines()
         for pulse in ("pulse 300", "pulse 360"):
             at = calls.index(pulse)
-            self.assertIn("killall -9 hub_btstack hub_rf hciattach", calls[:at])
+            self.assertIn("killall -9 hub_btstack hub_rf hciattach bccmd", calls[:at])
             after = calls[at + 1:]
             self.assertLess(after.index("bccmd -t bcsp -b 115200 psload -r " + self.root.as_posix() + "/tmp/pskeys.psr"),
                             after.index("hciattach ttyS0 bcsp"))

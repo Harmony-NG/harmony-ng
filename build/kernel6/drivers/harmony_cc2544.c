@@ -108,6 +108,12 @@ static int frame_len(u8 id)
 	return 0;
 }
 
+/* 0xff as the first byte, read after read: the chip hangs. Any other answer starts the count again. */
+static void count_first_byte(struct cc2544 *c, u8 id)
+{
+	c->bad_0xff = id == 0xff ? c->bad_0xff + 1 : 0;
+}
+
 static void queue_frame(struct cc2544 *c, const u8 *data, int len)
 {
 	unsigned long flags;
@@ -175,13 +181,10 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		spi_message_init_with_transfers(&m, t, n);
 		ret = spi_sync(c->spi, &m);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
-		if (!ret && !rx_len && rxb[0]) {
-			if (rxb[0] == 0xff)
-				c->bad_0xff++;
+		if (!ret)
+			count_first_byte(c, rxb[0]);
+		if (!ret && !rx_len && rxb[0])
 			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
-		} else if (!ret && rx_len > 0) {
-			c->bad_0xff = 0;
-		}
 		goto done;
 	}
 
@@ -200,13 +203,9 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		goto unlock;
 
 	rx_len = frame_len(rxb[0]);
-	if (!rx_len && rxb[0]) {
-		if (rxb[0] == 0xff)
-			c->bad_0xff++;
+	count_first_byte(c, rxb[0]);
+	if (!rx_len && rxb[0])
 		dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
-	} else if (rx_len > 0) {
-		c->bad_0xff = 0;
-	}
 	n = max(rx_len, tx_len);
 	if (n > 1) {
 		memset(t, 0, sizeof(c->t));
@@ -347,7 +346,8 @@ static ssize_t reset_show(struct device *dev, struct device_attribute *attr, cha
 }
 
 /* Pulse GPIO 15 (active low). NOTE: on Hub this line also resets the CSR8811 Bluetooth chip,
- * so userspace must coordinate stopping/restarting hub_btstack around writing "1" (#1146). */
+ * so userspace must stop hub_btstack and hciattach before writing "1" and attach the chip again
+ * after it (#1146). */
 static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
 			   const char *buf, size_t count)
 {
@@ -362,8 +362,9 @@ static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
 	if (!do_reset)
 		return count;
 
-	mutex_lock(&c->xfer_lock);
+	/* the interrupt first: disable_irq() waits for the thread, and the thread takes xfer_lock */
 	disable_irq(c->spi->irq);
+	mutex_lock(&c->xfer_lock);
 	gpiod_set_value_cansleep(c->reset, 1);
 	msleep(50);
 	gpiod_set_value_cansleep(c->reset, 0);
@@ -372,8 +373,8 @@ static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
 	c->q_head = c->q_tail = 0;
 	spin_unlock_irqrestore(&c->q_lock, flags);
 	WRITE_ONCE(c->bad_0xff, 0);
-	enable_irq(c->spi->irq);
 	mutex_unlock(&c->xfer_lock);
+	enable_irq(c->spi->irq);
 
 	dev_warn(dev, "CC2544/CSR8811 reset pulsed\n");
 	return count;

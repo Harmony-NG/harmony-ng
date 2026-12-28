@@ -706,10 +706,12 @@ cap_log() {
       _pid_rf=""
     else
       # Automatic recovery when CC2544 answers only 0xff (#1146): GPIO 15 is shared with CSR8811
-      # (Bluetooth), so stop both hub_btstack and hub_rf before pulsing the reset sysfs attr, then
-      # let sections 6.3 and 6.4 restart them cleanly. Bounded to 2 resets per boot, 60 s apart.
+      # (Bluetooth), so stop hub_btstack, hub_rf and hciattach before pulsing the reset sysfs attr.
+      # Then section 6.3 loads the chip's PSKEYs and attaches it again (it does so when hciattach is
+      # gone) and 6.4 starts hub_rf. Bounded to 2 resets per boot, 60 s apart, and not while a helper
+      # such as ps5-wake uses the Bluetooth chip (/tmp/hub_btstack.lock).
       _rf_rst=/sys/bus/spi/devices/spi0.1/reset
-      if [ -w "$_rf_rst" ] && [ "${_rf_resets:-0}" -lt 2 ]; then
+      if [ -w "$_rf_rst" ] && [ "${_rf_resets:-0}" -lt 2 ] && [ ! -f /tmp/hub_btstack.lock ]; then
         _rf_bad=$(cat "$_rf_rst" 2>/dev/null || echo 0)
         case "$_rf_bad" in ''|*[!0-9]*) _rf_bad=0 ;; esac
         if [ "$_rf_bad" -ge 10 ] && [ "$_now" -ge "${_rf_rst_after:-0}" ]; then
@@ -718,7 +720,7 @@ cap_log() {
           echo "$(date) CC2544 stuck (bad_0xff=$_rf_bad): coordinated GPIO 15 reset ($_rf_resets/2)..." >> "$LOG"
           killall -15 hub_btstack hub_rf 2>/dev/null || true
           sleep 1
-          killall -9 hub_btstack hub_rf 2>/dev/null || true
+          killall -9 hub_btstack hub_rf hciattach 2>/dev/null || true
           echo 1 > "$_rf_rst" 2>/dev/null || true
           _started_btstack=0; _delay_btstack=0; _backoff_btstack=5; _pid_btstack=""
           _started_rf=0; _delay_rf=0; _backoff_rf=5; _pid_rf=""

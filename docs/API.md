@@ -2341,9 +2341,10 @@ Switches to or starts the target activity sequence.
   `switchedDurationMs` and `trueEndMs` count them; after the `Switched` step each of them is a
   background step with its own `relativeOffsetMs`, and the steps after the macro move by its
   length. A cancel (4.5) stops them as any other step. A command step of the macro with
-  `stopOnError` that cannot be sent counts in `failedSteps` and the rest of that macro is not sent
-  (logged); the sequence goes on with its next step. A plugin's `"ok": false` reply is not waited
-  for here. The rules that look at a step's name (devices both activities use, the power steps a
+  `stopOnError` that cannot be sent, or that its plugin answers with `"ok": false`, counts in
+  `failedSteps` and the rest of that macro is not sent (logged); the sequence goes on with its next
+  step. The macro's next step waits for the plugin's reply, here up to 5 s (as an `"acked"` step, 4.6);
+  no reply in that time does not end the macro. The rules that look at a step's name (devices both activities use, the power steps a
   device-power job took over) look at the macro's own name; Help (4.11) leaves out a power toggle
   inside a macro, as any other, and asks about it.
   A step that the device state would leave out now (4.6b) is listed with `"notSent"` and the reason

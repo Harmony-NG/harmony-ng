@@ -211,6 +211,7 @@ static void begin(const char *title, const char *act) {
     pthread_mutex_unlock(&g_act_lock);
     queue_unlock();
     s_still_ms = 0;
+    s_plugin_req = "";
     rec_clear();
 }
 static orch_step_t *cmd(plan_t *p, const char *dev, const char *name, int complete, int on_fail, int retry) {
@@ -702,6 +703,50 @@ static void test_tail(void) {
     go("-1");
     wait_for(NULL, 5000);
     check_sends("send amp/Slow | send tv/PowerOff", "the tail is dropped");
+}
+
+/* A macro of Check (stopOnError), a wait and Key, then tv/Next: on the main track, or on the start's tail */
+static void macro_plan(int tail) {
+    plan_t *p = plan("-1", "A");
+    if (tail) main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+    orch_step_t *s[3];
+    static const char *const names[] = {"Check", "Key", "Next"};
+    for (int i = 0; i < 3; i++) {
+        s[i] = tail ? tail_step(p, 4, 100 * (uint32_t)i, "tv", names[i], 20) : cmd(p, "tv", names[i], NONE, NONE, 0);
+        if (i < 2) s[i]->macro_group = 7;
+    }
+    s[0]->macro_stop = 1;
+    if (!tail) main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
+}
+
+static void test_macro_stop(void) {
+    for (int tail = 0; tail < 2; tail++) {
+        begin(tail ? "a stopOnError step on a tail: refused" : "a stopOnError step: refused by its plugin", "-1");
+        macro_plan(tail);
+        s_plugin_req = "1";
+        on("Check", 0, 0, 250, "failed", "not needed");
+        go("A");
+        wait_for(NULL, 5000);
+        check_sends("send tv/Check | send tv/Next", "the rest of its macro is not sent, the sequence goes on");
+
+        begin("taken late", "-1");
+        macro_plan(tail);
+        s_plugin_req = "1";
+        on("Check", 0, 0, 400, "acked", NULL);
+        go("A");
+        wait_for(NULL, 5000);
+        check_sends("send tv/Check | send tv/Key | send tv/Next", "the macro goes on");
+        check(at("send tv/Key") >= 400, "after the reply");
+        check(!tail || at("send tv/Next") - at("send tv/Key") >= 95, "with its gaps");
+
+        begin("another transport", "-1");
+        macro_plan(tail);
+        on("Check", 0, 0, 400, "failed", "HTTP 500");
+        go("A");
+        wait_for(NULL, 5000);
+        check_sends("send tv/Check | send tv/Key | send tv/Next", "its answer is not looked at");
+        check(soon("send tv/Key", 400), "nor waited for");
+    }
 }
 
 static void test_job(void) {
@@ -1263,6 +1308,7 @@ int main(void) {
     test_replaced();
     test_requests();
     test_tail();
+    test_macro_stop();
     test_job();
     test_loaded();
     test_verified();

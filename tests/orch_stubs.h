@@ -148,6 +148,10 @@ static void rec_clear(void) {
     pthread_mutex_unlock(&s_rec_lock);
 }
 
+/* the request id a plugin's command had, "" for any other transport */
+static const char *s_plugin_req = "";
+void hw_plugin_last_req_id(char *out, size_t out_sz) { snprintf(out, out_sz, "%s", s_plugin_req); }
+
 /* "send tv/PowerOn", "press tv/Up", "release tv/Up" when it goes out (a repeat is not recorded) */
 int hw_device_command_send_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                const char *transport, const char *plugin_id, int action, int value) {

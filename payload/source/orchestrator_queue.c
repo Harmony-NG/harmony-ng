@@ -692,7 +692,7 @@ static int warm_power_on_step(const struct ir_inventory *inv, const struct activ
  * Between two commands of the macro the gap is the device's interKeyDelay, as the runner's
  * sends wait it; after the last one, the gap of the step the macro replaces. The steps of one
  * macro share a group: they go out as the runner's (g_macro_step), and a stopOnError step that
- * cannot be sent ends its macro (orchestrator.c). Macros sent by a key, the API or a command
+ * cannot be sent, or that its plugin refuses, ends its macro (orchestrator.c). Macros sent by a key, the API or a command
  * list still go to the runner. */
 
 static uint16_t s_macro_group;

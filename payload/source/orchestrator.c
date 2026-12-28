@@ -3,6 +3,7 @@
 #include "utf8_cut.h"
 #include "orchestrator_queue.h"
 #include "hw_action.h"
+#include "plugin_ipc.h"
 #include "ha_command.h"
 #include "step_value.h"
 #include "step_contract.h"
@@ -1440,7 +1441,7 @@ static int execute_step(const orch_step_t *step, const step_from_t *from, step_s
     hctx.value = step_val;
     hctx.step_token = from->token;
     hctx.hold_event = step->complete == STEP_COMPLETE_VERIFIED;
-    hctx.want_reply = step->complete == STEP_COMPLETE_ACKED || hctx.hold_event;
+    hctx.want_reply = step->complete == STEP_COMPLETE_ACKED || step->macro_stop || hctx.hold_event;
     ctx_does(&hctx, step);
     hctx.macro_seq = macro_seq_of(step);
     ha_send_ctx_t *hprev = ha_ctx_push(&hctx);
@@ -1975,7 +1976,8 @@ static void estimate_input(const orch_step_t *step, const step_end_t *end) {
  * nr: the number of its frame. Queue lock held once. Returns 1 when the queues
  * are still those the step came from; 0 when a cancel or a new sequence replaced them: the step's
  * result is nobody's, and the keys held are released. *end: what came of it; res RES_NONE only for
- * an "acked" or "verified" step whose transport has not answered (its token is in g_flight). */
+ * an "acked" or "verified" step, or a stopOnError step to a plugin, whose transport has not answered
+ * (its token is in g_flight). */
 static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end) {
     memset(end, 0, sizeof(*end));
     step_sent_t sent = {0, 0};
@@ -1992,6 +1994,12 @@ static int send_step(const orch_step_t *step, int nr, int tail, step_end_t *end)
     end->sent_ms = get_now_ms();
     end->rc = tail ? execute_step(step, &from, &sent) : send_main_step(step, &from, &sent);
     send_end();
+    if (step->macro_stop && !waits) { /* its macro goes on, or stops, by the reply of its plugin; no other
+                                       * transport's answer is looked at (docs/API.md 3.5) */
+        char req_id[PLUGIN_IPC_REQ_ID_MAX];
+        hw_plugin_last_req_id(req_id, sizeof(req_id));
+        waits = req_id[0] != '\0';
+    }
     /* most results are known by now; the listener has given them */
     orch_flight_t *f = sent.begun ? flight_add(step, from.token, tail, gen, job) : NULL;
     if (f) f->cmd_seq = sent.cmd_seq;
@@ -2098,7 +2106,8 @@ static void bg_next_at(size_t pos, uint64_t now) {
     pthread_mutex_unlock(&g_bg_lock);
 }
 
-/* A stopOnError step of a macro sent inline could not be sent: the rest of its macro is not sent,
+/* A stopOnError step of a macro sent inline could not be sent, or its plugin refused it: the rest of its
+ * macro is not sent,
  * as the macro runner stops (hw_macro.c) */
 static void bg_end_macro(uint16_t group) {
     pthread_mutex_lock(&g_bg_lock);

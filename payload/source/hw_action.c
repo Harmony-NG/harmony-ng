@@ -2262,8 +2262,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         ret = 0;
         if (g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE &&
             g_mqtt_button_handler(actual_dev_id_str, dev_name, command) != 0) {
-            dcmd_note(DCMD_FAILED, "MQTT broker not connected");
-            if (g_macro_step) ret = HW_ERR_MQTT_OFF;
+            if (!g_macro_step && g_ha_ctx && g_ha_ctx->seq_step) {
+                /* Activity step: HUB_EV_BUTTON still fires below (for HA automations),
+                 * so do not fail the switch when no MQTT broker is connected (#1280). */
+                dcmd_note(DCMD_SKIPPED, "MQTT broker not connected");
+            } else {
+                dcmd_note(DCMD_FAILED, "MQTT broker not connected");
+                if (g_macro_step) ret = HW_ERR_MQTT_OFF;
+            }
         }
         /* The event as POST /api/button-press emits it for this request (press and release only:
          * a held key's repeats are not events). It used to be an HTTP request to the daemon's own

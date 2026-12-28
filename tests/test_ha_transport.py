@@ -556,7 +556,7 @@ def main():
             return send(*a) + (time.time() - t,)
         t0 = time.time()
         fifth, fbox = in_thread(timed_send, lights, "Slow5", session)
-        time.sleep(0.02)
+        time.sleep(0.005)
         t_retry = time.time()
         st2, r2 = send(lights, "Slow5", session)
         fifth.join(4)

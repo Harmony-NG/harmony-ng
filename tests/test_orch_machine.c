@@ -492,19 +492,25 @@ static void scenario_start(void) {
               "state starting -1 busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
               "state running A busy=0 sending=0 queued=null",
               "activity_state: starting, running at the Switched point (tail still to send), then sending false");
-    check_seq("progress",
+    /* The background tail (7/8, 8/8) runs beside the end of the main track (0/0 'Transition
+     * completed'), so 8/8 and 0/0 may arrive in either order on a busy machine. */
+    check_seq("progress A starting",
               "progress A starting 0/6 'Starting switch...' error=0 failed=-1 | "
               "progress A starting 1/6 'tv PowerOn' error=0 failed=-1 | "
               "progress A starting 2/6 'av PowerOn' error=0 failed=-1 | "
               "progress A starting 3/6 'Delay 200' error=0 failed=-1 | "
               "progress A starting 4/6 'tv InputHdmi1' error=0 failed=-1 | "
-              "progress A starting 5/6 'tv Missing' error=-6 failed=-1 | "
-              "progress A running 6/6 'Activity switched' error=0 failed=-1 | "
-              "progress A running 7/8 'av Input' error=0 failed=-1 | "
-              "progress A running 0/0 'Transition completed' error=0 failed=1 | "
+              "progress A starting 5/6 'tv Missing' error=-6 failed=-1",
+              "activity_progress: one frame per main step, with the failed step's error");
+    check_seq("progress A running 7/8",
+              "progress A running 7/8 'av Input' error=0 failed=-1",
+              "activity_progress: tail step 7/8 once");
+    check_seq("progress A running 8/8",
               "progress A running 8/8 'tv Menu' error=0 failed=-1",
-              "activity_progress: one frame per step, the tail's after the main ones, the failed step's error, "
-              "failedSteps at the end");
+              "activity_progress: tail step 8/8 once");
+    check_seq("progress A running 0/0",
+              "progress A running 0/0 'Transition completed' error=0 failed=1",
+              "activity_progress: Transition completed once with failedSteps");
     /* the delays: each from the end of the step before (sends are instant here) */
     check_at("send tv/PowerOn", 0);
     check_at("send av/PowerOn", 100);

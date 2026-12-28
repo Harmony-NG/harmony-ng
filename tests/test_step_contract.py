@@ -464,8 +464,13 @@ def events(hub):
         m, frames = start(act, done)
         ev = [f for f in frames if f.get("type") == "device_command" and f.get("device") == "62"]
         first = next((i for i, f in enumerate(frames) if f.get("type") == "device_command" and f.get("device") == "61"), -1)
+        if first == -1:
+            # 'Transition completed' can arrive before the separate device_command frame for step 2
+            m61, extra = ws.wait_for("device_command", 3, lambda f: f.get("device") == "61")
+            frames = frames + extra + ([m61] if m61 else [])
+            first = next((i for i, f in enumerate(frames) if f.get("type") == "device_command" and f.get("device") == "61"), -1)
         check(m and m.get("failedSteps", 0) == fails and [(e.get("result"), e.get("reason")) for e in ev] == [("sent", None)] and
-              first > frames.index(ev[0]),
+              bool(ev) and first > frames.index(ev[0]),
               "a plugin that refuses: counted, and nothing waits" if fails else "a plugin that never answers: sent, nothing counted",
               (m, ev))
         off()

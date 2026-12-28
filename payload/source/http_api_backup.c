@@ -16,6 +16,7 @@
 #include "http_api_system.h"
 #include "hub_mqtt.h"
 #include "remote_slots.h"
+#include "state_watch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -747,7 +748,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
          * between them; refused at once while a catalog is applied (API.md 12.1). */
         int locked = 0, gate_refused = 0, devices_in = 0;
         int ha_taken = 0; /* the import took Home Assistant devices (12.3 "Import on a Hub without them") */
-        int settings_in = 0, mqtt_in = 0; /* these files were restored: applied before the answer */
+        int settings_in = 0, mqtt_in = 0, activities_in = 0; /* these files were restored: applied before the answer */
         g_import_refusal[0] = '\0';
         cJSON *params = parse_request_params(body);
         int success = 0;
@@ -981,6 +982,7 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
                 }
             }
             settings_in = success && import_has(files, nfiles, HARMONY_SETTINGS_FILE);
+            activities_in = success && import_has(files, nfiles, HARMONY_ACTIVITIES_FILE);
             mqtt_in = success && import_has(files, nfiles, HARMONY_MQTT_FILE);
             import_free(files, nfiles);
             if (gate_refused) {
@@ -1025,6 +1027,9 @@ static int backup_handle(int client_fd, const char *method, const char *clean_pa
         if (success && !ha_taken) pruned = ha_bridge_prune_after_save() > 0;
         if (locked) config_store_unlock();
         import_apply(settings_in, mqtt_in);
+        if (success && devices_in) state_watch_notify_config_changed("devices");
+        if (activities_in) state_watch_notify_config_changed("activities");
+        if (settings_in) state_watch_notify_config_changed("settings");
         ha_bridge_drop_pages();
         if (success && devices_in && !pruned) ha_bridge_changed(); /* devices, notExported (12.6) */
         cJSON *resp = cJSON_CreateObject();

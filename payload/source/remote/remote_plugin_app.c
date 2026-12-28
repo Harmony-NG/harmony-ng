@@ -647,14 +647,14 @@ static unsigned key_class(int code) {
     switch (code) {
         case 103: case 108: case 105: case 106: return RPKG_KEY_DPAD;
         case 28: case 352: return RPKG_KEY_OK;
-        case 158: case 174: return RPKG_KEY_BACK;
+        case 158: case 174: case 412: return RPKG_KEY_BACK;
         case 2: case 3: case 4: case 5: case 6: case 7: case 8: case 9: case 10: case 11:
         case 512: case 513: case 514: case 515: case 516: case 517: case 518: case 519: case 520: case 521:
             return RPKG_KEY_DIGITS;
         case 207: case 119: case 164: case 167: case 159: case 168: case 128: case 163: case 165:
             return RPKG_KEY_MEDIA;
         case 398: case 399: case 400: case 401: return RPKG_KEY_COLOURS;
-        case 402: case 403: case 412: case 104: case 109: return RPKG_KEY_CHANNEL;
+        case 402: case 403: case 104: case 109: return RPKG_KEY_CHANNEL;
         default: return 0;
     }
 }

@@ -387,7 +387,7 @@ static bool app_platform_ok(const rpkg_manifest_t *m, const slot_info_t *si, cha
     uint8_t v[3];
     if (rpkg_parse_version(m->libc, v) == 0 && v[0] == 1 && v[1] == 0 && si->libc && v[2] == si->libc) return true;
     snprintf(err, err_sz, "built against uClibc-ng %s; the remote has %s", m->libc,
-             si->libc ? "another version" : "no shared C library (build it static)");
+             si->libc ? "another version" : "not reported a shared C library since the Hub started, or has none (a static app needs none)");
     return false;
 }
 

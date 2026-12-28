@@ -739,6 +739,24 @@ static void test_macro_stop(void) {
         check(at("send tv/Key") >= 400, "after the reply");
         check(!tail || at("send tv/Next") - at("send tv/Key") >= 95, "with its gaps");
 
+        begin("the plugin never answers", "-1");
+        macro_plan(tail);
+        s_plugin_req = "1";
+        on("Check", 0, 0, 400, "sent", "no reply from the plugin"); /* plugin_ipc.c's limit for a reply */
+        go("A");
+        wait_for(NULL, 5000);
+        check_sends("send tv/Check | send tv/Key | send tv/Next", "not failed: the macro goes on");
+        check(at("send tv/Key") >= 400 && at("send tv/Key") < ORCH_ACK_MAX_MS, "when the wait for the reply ends");
+
+        begin("no result at all", "-1");
+        macro_plan(tail);
+        s_plugin_req = "1";
+        on("Check", 0, 0, 0, NULL, NULL);
+        go("A");
+        wait_for(NULL, 5000);
+        check_sends("send tv/Check | send tv/Key | send tv/Next", "not failed either");
+        check(at("send tv/Key") >= ORCH_ACK_MAX_MS, "after the longest wait for an acknowledgement");
+
         begin("another transport", "-1");
         macro_plan(tail);
         on("Check", 0, 0, 400, "failed", "HTTP 500");

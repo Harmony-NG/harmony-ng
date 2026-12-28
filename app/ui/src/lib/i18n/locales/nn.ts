@@ -3330,12 +3330,13 @@ const nn: Catalog = {
     state: 'Bru',
     connected: 'Tilkopla',
     disconnected: 'Ikkje tilkopla',
+    not_set_up: 'Ikkje sett opp',
     connected_since: 'Tilkopla sidan {time}',
     left_at: 'Kopla frå {time}',
     instance: 'Instans',
     none_linked: 'Ingen kopla til',
     link_hint:
-      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit tilgangstoken med rolla Administrator under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+      'Ingen Home Assistant-instans er kopla til. Slå på innlogging, lag eit tilgangstoken med rolla Administrator under Brukarar og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant. Opne deretter Konfigurer for integrasjonen der, vel «Export to Harmony-NG» og minst éin entitet: Brua koplar til med den første eksporten.',
     copy_id: 'Kopier instans-ID',
     devices: 'Einingar',
     devices_count: {

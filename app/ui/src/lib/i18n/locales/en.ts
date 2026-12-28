@@ -3281,12 +3281,13 @@ const en = {
     state: 'Bridge',
     connected: 'Connected',
     disconnected: 'Not connected',
+    not_set_up: 'Not set up',
     connected_since: 'Connected since {time}',
     left_at: 'Left at {time}',
     instance: 'Instance',
     none_linked: 'None linked',
     link_hint:
-      'No Home Assistant instance is linked. To link one, turn sign-in on, make an access token with the Administrator role under Users and access, and add the Harmony-NG integration in Home Assistant.',
+      'No Home Assistant instance is linked. To link one, turn sign-in on, make an access token with the Administrator role under Users and access, and add the Harmony-NG integration in Home Assistant. There, open Configure on the integration, choose Export to Harmony-NG and pick at least one entity: the bridge connects with the first export.',
     copy_id: 'Copy instance ID',
     devices: 'Devices',
     devices_count: {

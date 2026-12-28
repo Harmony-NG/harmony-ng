@@ -3325,12 +3325,13 @@ const nb: Catalog = {
     state: 'Bro',
     connected: 'Tilkoblet',
     disconnected: 'Ikke tilkoblet',
+    not_set_up: 'Ikke satt opp',
     connected_since: 'Tilkoblet siden {time}',
     left_at: 'Koblet fra {time}',
     instance: 'Instans',
     none_linked: 'Ingen koblet til',
     link_hint:
-      'Ingen Home Assistant-instans er koblet til. Slå på innlogging, lag et tilgangstoken med rollen Administrator under Brukere og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant.',
+      'Ingen Home Assistant-instans er koblet til. Slå på innlogging, lag et tilgangstoken med rollen Administrator under Brukere og tilgang, og legg til Harmony-NG-integrasjonen i Home Assistant. Åpne deretter Konfigurer for integrasjonen der, velg «Export to Harmony-NG» og minst én entitet: Broen kobler til med den første eksporten.',
     copy_id: 'Kopier instans-ID',
     devices: 'Enheter',
     devices_count: {

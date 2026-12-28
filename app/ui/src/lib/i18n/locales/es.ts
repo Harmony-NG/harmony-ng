@@ -3339,12 +3339,13 @@ const es: Catalog = {
     state: 'Puente',
     connected: 'Conectado',
     disconnected: 'No conectado',
+    not_set_up: 'Sin configurar',
     connected_since: 'Conectado desde {time}',
     left_at: 'Desconectado en {time}',
     instance: 'Instancia',
     none_linked: 'Ninguna vinculada',
     link_hint:
-      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant. Después abre allí Configurar en la integración, elige «Export to Harmony-NG» y selecciona al menos una entidad: el puente se conecta con la primera exportación.',
     copy_id: 'Copiar ID de instancia',
     devices: 'Dispositivos',
     devices_count: {

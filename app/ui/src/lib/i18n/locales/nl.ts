@@ -3370,12 +3370,13 @@ const nl: Catalog = {
     state: 'Bridge',
     connected: 'Verbonden',
     disconnected: 'Niet verbonden',
+    not_set_up: 'Niet ingesteld',
     connected_since: 'Verbonden sinds {time}',
     left_at: 'Vertrokken op {time}',
     instance: 'Instantie',
     none_linked: 'Geen gekoppeld',
     link_hint:
-      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een toegangstoken met de rol Beheerder aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant.',
+      'Er is geen Home Assistant-instantie gekoppeld. Schakel aanmelden in, maak een toegangstoken met de rol Beheerder aan onder Gebruikers en toegang en voeg de Harmony-NG-integratie toe in Home Assistant. Open daar daarna Configureren bij de integratie, kies ‘Export to Harmony-NG’ en selecteer minstens één entiteit: de bridge maakt verbinding bij de eerste export.',
     copy_id: 'Instantie-ID kopiëren',
     devices: 'Apparaten',
     devices_count: {

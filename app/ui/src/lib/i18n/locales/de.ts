@@ -3398,12 +3398,13 @@ const de: Catalog = {
     state: 'Bridge',
     connected: 'Verbunden',
     disconnected: 'Nicht verbunden',
+    not_set_up: 'Nicht eingerichtet',
     connected_since: 'Verbunden seit {time}',
     left_at: 'Getrennt am {time}',
     instance: 'Instanz',
     none_linked: 'Keine verknüpft',
     link_hint:
-      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Zugriffstoken mit der Rolle Administrator und füge die Integration Harmony-NG in Home Assistant hinzu.',
+      'Keine Home-Assistant-Instanz ist verknüpft. Schalte die Anmeldung ein, erstelle unter Benutzer und Zugriff ein Zugriffstoken mit der Rolle Administrator und füge die Integration Harmony-NG in Home Assistant hinzu. Öffne dort dann bei der Integration Konfigurieren, wähle „Export to Harmony-NG“ und mindestens eine Entität aus: Die Bridge verbindet sich mit dem ersten Export.',
     copy_id: 'Instanz-ID kopieren',
     devices: 'Geräte',
     devices_count: {

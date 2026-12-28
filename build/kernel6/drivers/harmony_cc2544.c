@@ -83,6 +83,7 @@ struct cc2544 {
 	struct frame q[QUEUE_LEN];
 	unsigned int q_head, q_tail;	/* q_head == q_tail: empty */
 	unsigned long q_dropped;	/* frames dropped on a full ring */
+	unsigned int bad_0xff;		/* consecutive 0xff first-byte reads (#1146) */
 	atomic_t users;
 	struct miscdevice misc;
 	struct gpio_desc *dc;		/* the interrupt line, read by the threaded handler */
@@ -174,8 +175,13 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		spi_message_init_with_transfers(&m, t, n);
 		ret = spi_sync(c->spi, &m);
 		rx_len = ret ? 0 : frame_len(rxb[0]);
-		if (!ret && !rx_len && rxb[0])
+		if (!ret && !rx_len && rxb[0]) {
+			if (rxb[0] == 0xff)
+				c->bad_0xff++;
 			dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
+		} else if (!ret && rx_len > 0) {
+			c->bad_0xff = 0;
+		}
 		goto done;
 	}
 
@@ -194,8 +200,13 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		goto unlock;
 
 	rx_len = frame_len(rxb[0]);
-	if (!rx_len && rxb[0])
+	if (!rx_len && rxb[0]) {
+		if (rxb[0] == 0xff)
+			c->bad_0xff++;
 		dev_warn_ratelimited(&c->spi->dev, "frame length 0x%02x unknown\n", rxb[0]);
+	} else if (rx_len > 0) {
+		c->bad_0xff = 0;
+	}
 	n = max(rx_len, tx_len);
 	if (n > 1) {
 		memset(t, 0, sizeof(c->t));
@@ -328,6 +339,47 @@ static const struct file_operations cc2544_fops = {
 	.llseek		= noop_llseek,
 };
 
+static ssize_t reset_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(c->bad_0xff));
+}
+
+/* Pulse GPIO 15 (active low). NOTE: on Hub this line also resets the CSR8811 Bluetooth chip,
+ * so userspace must coordinate stopping/restarting hub_btstack around writing "1" (#1146). */
+static ssize_t reset_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t count)
+{
+	struct cc2544 *c = dev_get_drvdata(dev);
+	unsigned long flags;
+	bool do_reset = false;
+	int ret;
+
+	ret = kstrtobool(buf, &do_reset);
+	if (ret)
+		return ret;
+	if (!do_reset)
+		return count;
+
+	mutex_lock(&c->xfer_lock);
+	disable_irq(c->spi->irq);
+	gpiod_set_value_cansleep(c->reset, 1);
+	msleep(50);
+	gpiod_set_value_cansleep(c->reset, 0);
+	msleep(100);
+	spin_lock_irqsave(&c->q_lock, flags);
+	c->q_head = c->q_tail = 0;
+	spin_unlock_irqrestore(&c->q_lock, flags);
+	WRITE_ONCE(c->bad_0xff, 0);
+	enable_irq(c->spi->irq);
+	mutex_unlock(&c->xfer_lock);
+
+	dev_warn(dev, "CC2544/CSR8811 reset pulsed\n");
+	return count;
+}
+static DEVICE_ATTR_RW(reset);
+
 static int cc2544_probe(struct spi_device *spi)
 {
 	struct device *dev = &spi->dev;
@@ -375,6 +427,9 @@ static int cc2544_probe(struct spi_device *spi)
 	if (ret)
 		goto err_irq;
 	spi_set_drvdata(spi, c);
+	ret = device_create_file(dev, &dev_attr_reset);
+	if (ret)
+		dev_warn(dev, "could not create reset sysfs attr (%d)\n", ret);
 	dev_info(dev, "/dev/rfspi ready (irq %d)\n", spi->irq);
 	return 0;
 
@@ -387,6 +442,7 @@ static void cc2544_remove(struct spi_device *spi)
 {
 	struct cc2544 *c = spi_get_drvdata(spi);
 
+	device_remove_file(&spi->dev, &dev_attr_reset);
 	misc_deregister(&c->misc);
 	free_irq(spi->irq, c);
 }

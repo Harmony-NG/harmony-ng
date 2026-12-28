@@ -531,14 +531,13 @@ def _stock_input_is_walk(names: List[str]) -> bool:
 
 
 def _stock_input_macro_steps(steps: List[Dict[str, Any]], stored: List[str], delay: int) -> List[Dict[str, Any]]:
-    """The macroSteps of a stock input's actions: each command, and between two commands the wait
-    stock had after the first (Duration plus explicit delays, else InputDelay or 300 ms), as the
-    input's activity steps waited"""
+    """Use Duration plus explicit waits between commands, with InputDelay (or 300 ms)
+    as the minimum gap."""
     out: List[Dict[str, Any]] = []
     for i, (st, name) in enumerate(zip(steps, stored)):
         out.append({"type": "command", "command": name})
         if i + 1 < len(steps):
-            out.append({"type": "delay", "delay": st.get("delay") or delay})
+            out.append({"type": "delay", "delay": max(st.get("delay") or 0, delay)})
     return out
 
 
@@ -1014,11 +1013,11 @@ def stock_input_steps(a: Dict[str, Any], device_inputs: Dict[str, Dict[str, Any]
         macro = _input_macro((devices or {}).get(did), iname)
         if macro:
             steps.append({"type": "Command", "deviceId": did, "command": macro,
-                          "delay": actions[-1]["delay"] or delay})
+                          "delay": max(actions[-1]["delay"], delay)})
             continue
         for st in actions:
             steps.append({"type": "Command", "deviceId": did, "command": st["command"],
-                          "delay": st["delay"] or delay})
+                          "delay": max(st["delay"], delay)})
     return steps
 
 

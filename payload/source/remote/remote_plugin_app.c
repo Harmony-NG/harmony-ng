@@ -69,6 +69,7 @@ static struct {
     uint64_t started_ms, last_msg_ms, paused_ms, stop_ms, space_ms;
     uint16_t *canvas;             /* HNG_CANVAS_BUFFERS images, shared with the app */
     int ready;                    /* the buffer the app finished last, -1 none */
+    bool ready_sent;              /* HNG_UI_FRAME_DONE sent for ready */
     bool hello;
 } s_app = { .fd = -1, .ready = -1 };
 
@@ -465,6 +466,7 @@ static void canvas_free_locked(void) {
     if (s_app.canvas) munmap(s_app.canvas, HNG_CANVAS_BYTES);
     s_app.canvas = NULL;
     s_app.ready = -1;
+    s_app.ready_sent = false;
     rview_clear();
 }
 
@@ -572,6 +574,7 @@ static int launch_locked(const char *id, int entry, const char *args) {
     s_app.failed = false;
     s_app.hello = false;
     s_app.ready = -1;
+    s_app.ready_sent = false;
     rview_clear();
     s_app.started_ms = s_app.last_msg_ms = get_monotonic_ms();
     memset(s_keys_taken, 0, sizeof(s_keys_taken));
@@ -754,8 +757,11 @@ void remote_plugin_app_draw(void) {
     } else if (s_app.canvas && s_app.ready >= 0) {
         const uint16_t *src = s_app.canvas + (size_t)s_app.ready * HNG_SCREEN_W * HNG_SCREEN_H;
         memcpy(g_backbuffer, src, sizeof(uint16_t) * HNG_SCREEN_W * HNG_SCREEN_H);
-        uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
-        send_ui(done, sizeof(done));
+        if (!s_app.ready_sent) {
+            uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
+            send_ui(done, sizeof(done));
+            s_app.ready_sent = true;
+        }
     } else {
         /* no frame or view yet (starting): the app's name on a plain screen */
         fb_fill_rect(0, 0, FB_WIDTH, FB_HEIGHT, RGB_BG);
@@ -903,7 +909,12 @@ static void read_app_locked(void) {
                 break;
             case HNG_APP_FRAME:
                 if (n >= 2 && msg[1] < HNG_CANVAS_BUFFERS && s_app.canvas) {
+                    if (s_app.ready >= 0 && !s_app.ready_sent) {
+                        uint8_t done[2] = { HNG_UI_FRAME_DONE, (uint8_t)s_app.ready };
+                        send_ui(done, sizeof(done));
+                    }
                     s_app.ready = msg[1];
+                    s_app.ready_sent = false;
                     if (s_app.foreground && !s_app.paused) g_screen_dirty = true;
                 }
                 break;

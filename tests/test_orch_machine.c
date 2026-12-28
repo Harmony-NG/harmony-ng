@@ -88,6 +88,9 @@ int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+void hw_bt_step_key(const char *device_id, const char *addr) { (void)device_id; (void)addr; }
+int hw_bt_connect_command(const char *device_id, const char *addr) { (void)device_id; (void)addr; return 0; }
+int hw_device_bt_connect(const char *device_id) { (void)device_id; return -1; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     (void)target; (void)match_mode; (void)command;

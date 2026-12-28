@@ -87,6 +87,24 @@ static bool present_frame(const uint16_t *frame, bool wait_vsync) {
     if (wait_vsync) wait_for_paced_refresh();
     s_vinfo.yoffset = (uint32_t)(next * FB_HEIGHT);
     if (ioctl(g_fb_fd, FBIOPAN_DISPLAY, &s_vinfo) != 0) {
+        /* After sleep/wake on Linux 6.18 drm_fbdev the kernel can reset its view or offset and
+         * return ENOSPC for a stale vinfo pan (#982). Re-read vinfo and try resetting to page 0
+         * once before giving up on page flipping permanently. */
+        struct fb_var_screeninfo fresh;
+        if (ioctl(g_fb_fd, FBIOGET_VSCREENINFO, &fresh) == 0) {
+            int pages = (int)(g_fb_size / FB_SIZE);
+            if ((int)(fresh.yres_virtual / FB_HEIGHT) < pages) pages = (int)(fresh.yres_virtual / FB_HEIGHT);
+            if (pages > 3) pages = 3;
+            fresh.xoffset = 0;
+            fresh.yoffset = 0;
+            memcpy(g_fb_mem, frame, FB_SIZE);
+            if (pages >= 2 && ioctl(g_fb_fd, FBIOPAN_DISPLAY, &fresh) == 0) {
+                s_vinfo = fresh;
+                s_pages = pages;
+                s_shown = 0;
+                return true;
+            }
+        }
         perror("[-] FBIOPAN_DISPLAY; copying frames into every page from now on");
         s_pages = 1;
         copy_to_every_page(frame);

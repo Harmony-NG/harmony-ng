@@ -228,6 +228,38 @@ class StockMigrationTest(unittest.TestCase):
         self.assertFalse(self.devices["Soundbar"]["isPowerAlwaysOn"])  # type 2 uses its toggle
         self.assertFalse(self.devices["TV"]["isPowerAlwaysOn"])
 
+    def test_manual_power_types(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "DeviceList.json"
+        discrete = {"PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff")}
+        toggle = {"PowerToggleActions": press("PowerOnOff")}
+        cases = [
+            (0, "Switch", 1, {}, True),
+            (0, "Switch", 1, toggle, True),
+            (3, "Switch", 1, toggle, True),
+            (3, "Switch", 1, discrete, True),
+            (3, "Switch", 1, {}, True),
+            (3, "Player", 32, {}, True),
+            (3, "Player", 33, discrete, True),
+            (3, "PlayStation 4", 32, discrete, False),
+            (3, "PlayStation 4", 32, toggle, True),
+            (None, "Switch", 1, toggle, False),
+        ]
+        for kind, model, transport, actions, expected in cases:
+            with self.subTest(kind=kind, model=model, transport=transport, actions=actions):
+                power = {"__type": "PowerFeature", **actions}
+                if kind is not None:
+                    power["PowerTypeId"] = kind
+                cmds = [ir(n, 32 if transport == 32 else 1) for n in ("PowerToggle", "PowerOnOff", "PowerOn", "PowerOff")]
+                if transport == 33:
+                    cmds.append(ir("Home", 32))
+                item = {"Device": {"Id-": 123, "Name": model, "Model": model, "Transport": transport},
+                        "Commands": cmds, "DeviceFeatures": [power]}
+                path.write_text(json.dumps({"DevicesWithFeatures": [item]}))
+                device = mig.migrate_stock_devices(str(path))["devices"][0]
+                if transport == 33:
+                    self.assertEqual(device["type"], "Combined")
+                self.assertEqual(device["isPowerAlwaysOn"], expected)
+
     def test_power_feature(self):
         tv = self.devices["TV"]
         self.assertEqual(tv["powerOnDelay"], 5000)

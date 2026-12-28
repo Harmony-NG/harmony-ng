@@ -97,6 +97,10 @@ STOCK_ERA_BIN = ("for f in /data/harmony/bin/*; do case \"${f##*/}\" in dropbear
                  "*) rm -rf \"$f\" ;; esac; done; true")
 # ... and only when the data partition is still short of room
 REDEPLOYABLE = ("/data/harmony/www", "/data/harmony/icons.tar.gz", "/data/harmony/remote_ui.ota.gz")
+# Stock Hub Extender (Z-Wave/ZigBee) package in the stock data partition (~2.5 MB on flash on some
+# 3.x Hubs, #1134). Unused by Harmony-NG and Linux 6.18. Only removed when /data is still short of
+# room after the full backup has been saved.
+STOCK_UNUSED_PKG = ("/pkg/moosehead",)
 # Stock programs every release up to 3.x made non-executable at each start (init.sh, rcS.local:
 # chmod -x). The stock root is a union of the data partition (/mnt/data, written) over the stock
 # root (/mnt/root), so each chmod wrote a full copy of the program into the data partition: 1.3 MB
@@ -675,7 +679,9 @@ class Installer:
         for p in if_short:
             if self.room_kb(data_top) >= need_kb:
                 break
-            print(f"  removing {p} for room (the deploy puts it back)")
+            note = ("unused stock Hub Extender package; saved in the backup"
+                    if p in STOCK_UNUSED_PKG else "the deploy puts it back")
+            print(f"  removing {p} for room ({note})")
             self.hub.run(f"rm -rf '{prefix}{p}'; true")
             removed = True
         free = self.room_kb(data_top)
@@ -1013,7 +1019,7 @@ class Installer:
         free = self.room_kb("/data")
         if free < 0:
             raise SystemExit("Error: the free space of the data partition could not be measured: nothing was changed.")
-        removable = STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE
+        removable = STOCK_ERA + ("/data/harmony/bin",) + REDEPLOYABLE + STOCK_UNUSED_PKG
         files = self.size_kb(removable, STOCK_COPIES)
         if files < 0:
             raise SystemExit("Error: the files in the data partition could not be counted: nothing was changed.")
@@ -1066,7 +1072,7 @@ class Installer:
             h.run(f"echo '{bk.name}' > {BACKUP_MARK}")
         self.backup_dir = bk
         print("=== Making room in the data partition ===")
-        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
+        self.make_room("/data", need, "", STOCK_ERA, REDEPLOYABLE + STOCK_UNUSED_PKG, first=STOCK_ERA_BIN + "; " + STOCK_COPIES_RM)
         # The 6.18 system makes a new /cache: empty the stock one, so the kernel image is staged
         # there and not in RAM. /cache/bin (BusyBox: sync for restart()) stays until the restart.
         print("=== Clearing /cache and staging the 6.18 system ===")

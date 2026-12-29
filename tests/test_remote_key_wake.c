@@ -30,6 +30,7 @@
  * -Wl,--wrap=write,--wrap=ioctl,--wrap=render_screen (the record).
  */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -195,13 +196,31 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
 }
 
 int __real_ioctl(int fd, unsigned long request, void *arg);
-/* The key the test holds down for the kernel's key state (EVIOCGKEY on the buttons), 0 none:
- * then the ioctl fails on the pipe as before */
-static volatile int s_held_key = 0;
+/* The keys the test holds down for the kernel's key state (EVIOCGKEY), on the buttons and on the
+ * touch device, 0 none: then the ioctl fails on the pipe as before */
+static volatile int s_held_key = 0, s_held_touch = 0;
 
-static bool is_btn_device(int fd) {
+static bool same_device(int fd, int dev) {
     struct stat a, b;
-    return fd >= 0 && g_btn_fd >= 0 && fstat(fd, &a) == 0 && fstat(g_btn_fd, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev;
+    return fd >= 0 && dev >= 0 && fstat(fd, &a) == 0 && fstat(dev, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev;
+}
+
+/* Whether both are one open of the device (dup()): they share the queue and the status flags */
+static bool same_open(int a, int b) {
+    int fa = fcntl(a, F_GETFL), fb = fcntl(b, F_GETFL);
+    if (a < 0 || b < 0 || fa < 0 || fa != fb) return false;
+    fcntl(b, F_SETFL, fb ^ O_APPEND);
+    bool same = fcntl(a, F_GETFL) != fa;
+    fcntl(b, F_SETFL, fb);
+    return same;
+}
+
+static int open_fds(void) {
+    int n = 0;
+    DIR *d = opendir("/proc/self/fd");
+    while (d && readdir(d)) n++;
+    if (d) closedir(d);
+    return n;
 }
 
 int __wrap_ioctl(int fd, unsigned long request, ...) {
@@ -209,15 +228,17 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
-    if (_IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && fd >= 0 && fd == g_btn_fd) {
-        /* the kernel drops the key events this descriptor has not read (evdev_handle_get_val()) */
+    bool key_state = _IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18;
+    int held = !key_state ? 0 : same_device(fd, g_btn_fd) ? s_held_key : same_device(fd, g_touch_fd) ? s_held_touch : 0;
+    if (key_state && (same_open(fd, g_btn_fd) || same_open(fd, g_touch_fd))) {
+        /* the kernel drops the key events this open of the device has not read (evdev_handle_get_val()) */
         struct input_event unread;
         while (read(fd, &unread, sizeof(unread)) == (ssize_t)sizeof(unread)) {}
     }
-    if (_IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && s_held_key > 0 && is_btn_device(fd)) {
+    if (held > 0) {
         size_t len = _IOC_SIZE(request);
         memset(arg, 0, len);
-        if ((size_t)s_held_key / 8 < len) ((unsigned char *)arg)[s_held_key / 8] |= (unsigned char)(1 << (s_held_key % 8));
+        if ((size_t)held / 8 < len) ((unsigned char *)arg)[held / 8] |= (unsigned char)(1 << (held % 8));
         return 0;
     }
     if (request == FBIOBLANK) {
@@ -690,6 +711,25 @@ int main(void) {
     CHECK(remote_key_held() && remote_hard_key_down(KEY_VOLUMEUP_CODE) && !remote_hard_key_down(KEY_VOLUMEUP_CODE + 1),
           "a key that is down is still seen");
     s_held_key = 0;
+    CHECK(g_touch_fd >= 0, "the touch device is open");
+    s_held_touch = 364;
+    CHECK(remote_key_held() && !remote_hard_key_down(364), "so is a capacitive key of the touch device, which is no hard key");
+    s_held_touch = 330;
+    CHECK(!remote_key_held(), "a finger on the screen is no key");
+    s_held_touch = 0;
+    int fds = open_fds();
+    for (int i = 0; i < 50; i++) remote_key_held();
+    CHECK(open_fds() <= fds + 5, "50 questions leave no descriptors open (%d before, %d after)", fds, open_fds());
+    usleep(100000);
+    drawn = mark();
+    g_screen_dirty = true;
+    CHECK(wait_for("render", drawn, 1500), "a frame is being drawn");
+    touch_event(EV_SYN, 0, 0);
+    int waiting = 0, left = 0;
+    ioctl(g_touch_fd, FIONREAD, &waiting);
+    remote_key_held();
+    ioctl(g_touch_fd, FIONREAD, &left);
+    CHECK(waiting > 0 && left == waiting, "a touch event that waits is still there after the question (%d of %d bytes)", left, waiting);
     usleep(250000);
 
     /* 6. Clean Wake off (the default, the blanks and wakes above): every blank powers the panel

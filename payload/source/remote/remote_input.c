@@ -261,11 +261,12 @@ void remote_key_tap(uint16_t rf_code) {
 /* EVIOCGKEY throws away the key events still unread on the descriptor it is asked on (evdev, Linux
  * 3.11 and later). The thread that sends an app's data to the Hub asks every 10 ms while a key is
  * down. Asked on the descriptor the main loop reads, that swallowed a release the busy loop had not
- * read yet: the key then counted as held, with a hold frame every 300 ms, until the next key. So the
- * state is asked on a second descriptor of the same device, which no one reads. */
+ * read yet: the key then counted as held until the next key, with a hold frame every 300 ms for up to
+ * a minute. So the state is asked on a second descriptor of the same device, which no one reads. */
 static int key_state_fd(int fd) {
     static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static struct { int of, fd; } s[2] = { { -1, -1 }, { -1, -1 } }; /* the hard keys, the touch device */
+    static bool logged;
     int state = -1;
     pthread_mutex_lock(&lock);
     for (int i = 0; i < 2 && state < 0; i++) {
@@ -275,6 +276,10 @@ static int key_state_fd(int fd) {
             snprintf(path, sizeof(path), "/proc/self/fd/%d", fd);
             s[i].fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             s[i].of = s[i].fd >= 0 ? fd : -1;
+            if (s[i].fd < 0 && !logged) {
+                printf("[-] Key state: no second descriptor of fd %d: %s, its keys count as not pressed\n", fd, strerror(errno));
+                logged = true;
+            }
         }
         state = s[i].fd;
         break;

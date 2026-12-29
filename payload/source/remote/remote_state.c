@@ -456,7 +456,7 @@ static bool nav_keys_fall_back(void) {
 static bool remote_has_key(uint16_t rf_code) {
     if (rf_code == 0x01EC) return false;
     if (rf_code >= 0x0FF0 && rf_code <= 0x0FF5 && !remote_keys_activities_devices()) return false;
-    for (int code = 1; code <= KEY_MAX; code++) {
+    for (int code = 1; code <= 0x2ff; code++) { /* KEY_MAX, which the WebAssembly preview has no header for */
         if (linux_to_harmony_rf_key(code) == rf_code) return true;
     }
     return false;

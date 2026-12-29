@@ -256,6 +256,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_NOTICE_NAV_MOVED */
     { "Nav moved to bottom buttons", "Nav auf untere Tasten gelegt", "Nav deplacee vers touches bas", "Nav naar onderste knoppen", "Nav movida a botones inferiores", "Nav spostata sui tasti inferiori", "הניווט עבר לכפתורים התחתונים" },
+    /* STR_NOTICE_NAV_DPAD */
+    { "Navigate with D-pad and OK", "Nav mit Steuerkreuz und OK", "Nav avec le pave et OK", "Navigeer met pijltjes en OK", "Navega con las flechas y OK", "Naviga con le frecce e OK", "ניווט עם החצים ו־OK" },
     /* STR_NOTICE_HUB_NOT_CONNECTED */
     { "Hub not connected", "Hub nicht verbunden", "Hub non connecte", "Hub niet verbonden", "Hub no conectado", "Hub non connesso", "אין חיבור לרכזת" },
     /* STR_NOTICE_SYNCING */

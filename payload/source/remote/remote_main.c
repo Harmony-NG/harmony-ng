@@ -567,7 +567,7 @@ int main(int argc, char **argv) {
         int bfd = open("/sys/class/backlight/ap3156_backlight/brightness", O_WRONLY);
         if (bfd >= 0) { write(bfd, "0\n", 2); close(bfd); }
     } else if (!g_touch_enabled) {
-        show_notice(tr(STR_NOTICE_NAV_MOVED), 3000);
+        show_notice(tr(remote_keys_activities_devices() ? STR_NOTICE_NAV_MOVED : STR_NOTICE_NAV_DPAD), 3000);
     }
 
     init_act_triggers();
@@ -1197,8 +1197,8 @@ int main(int argc, char **argv) {
 
                     /* A key with a navigation role here drives the screen and never reaches the Hub: the
                      * running activity's navigation keys (none running: the no-activity keys), and
-                     * without touch, and in Settings and Pairing, the old keys for the roles left
-                     * without one (nav_role_of_key()). With an app in front, a key it does not take
+                     * without touch, and in Settings and Pairing, the old keys or the D-pad for the
+                     * roles left without one (nav_role_of_key()). With an app in front, a key it does not take
                      * goes to the Hub as always, role or not; only the Back role leaves the app
                      * (docs/REMOTE_PLUGINS.md, Keys) */
                     if (nav_role >= 0 && (nav_role == RF_NAV_ROLE_BACK || !remote_plugin_app_foreground())) {

@@ -1,5 +1,6 @@
 /* Pairing entry fixes (issue #432): device info query on VIEW_PAIRING entry,
- * error notice when /dev/rfspi is unavailable, and Exit + Menu hold combo when unpaired. */
+ * error notice when /dev/rfspi is unavailable, and the Exit + Menu hold: pairing when unpaired, the
+ * rescue when paired. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -7,9 +8,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "remote_state.h"
+#include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_rf_sync.h"
 #include "remote_ui.h"
@@ -134,14 +137,65 @@ int main(void) {
     pair_combo_key_event(174, 0);
     pair_combo_key_event(127, 0);
 
-    /* 4. Exit + Menu hold does nothing when already paired */
+    /* 4. Exit + Menu on a paired remote: nothing at the pairing time, Settings after the rescue time,
+     * whatever the configuration and what is open */
     g_pairing_state = 2;
     g_current_view = VIEW_ACTIVITIES;
+    g_touch_enabled = false;
+    g_cap_buttons_enabled = false;
+    g_no_screen_mode = false;
+    g_menu_open = true;
+    g_is_switching_activity = true;
+    t0 = get_monotonic_ms();
     pair_combo_key_event(174, 1);
     pair_combo_key_event(127, 1);
-    CHECK(!pair_combo_active(), "Exit + Menu hold does not activate combo when already paired");
+    CHECK(!pair_combo_check(t0 + PAIR_COMBO_HOLD_MS + 500) && g_pairing_state == 2 && g_current_view == VIEW_ACTIVITIES,
+          "Exit + Menu does not pair a paired remote");
+    g_is_ota_updating = true;
+    CHECK(!pair_combo_check(t0 + RESCUE_COMBO_HOLD_MS + 500), "the rescue waits for a running update");
+    g_is_ota_updating = false;
+    { uint8_t drop[64]; while (read(p[0], drop, sizeof(drop)) > 0) {} }
+    CHECK(pair_combo_check(t0 + RESCUE_COMBO_HOLD_MS + 500), "Exit + Menu held long is the rescue");
+    CHECK(g_current_view == VIEW_SETTINGS && g_settings_subview == SETTINGS_VIEW_CATEGORIES && !g_menu_open,
+          "the rescue opens Settings");
+    CHECK(g_touch_enabled && g_cap_buttons_enabled && !g_is_switching_activity, "the rescue turns touch and the touch keys on");
+    CHECK(g_pairing_state == 2, "the rescue keeps the pairing");
+    {
+        int up = 0;
+        uint8_t b[1024]; /* the pipe joins the frames */
+        ssize_t n = read(p[0], b, sizeof(b));
+        for (ssize_t i = 0; i + (ssize_t)sizeof(rf_frame_t) <= n; i++) {
+            rf_frame_t f;
+            memcpy(&f, &b[i], sizeof(f));
+            if (f.report_id != 0x20 || f.msg_type != RF_MSG_BUTTON_PRESS || f.payload[2] != 0) continue;
+            if (f.payload[0] == 0 && f.payload[1] == 0x94) up |= 1;
+            if (f.payload[0] == 0 && f.payload[1] == 0x65) up |= 2;
+        }
+        CHECK(up == 3, "the rescue sends the release of both keys");
+    }
+    CHECK(!pair_combo_check(t0 + 3 * RESCUE_COMBO_HOLD_MS), "one hold is one rescue");
     pair_combo_key_event(174, 0);
     pair_combo_key_event(127, 0);
+
+    /* Started without a screen: the mode is stored as off and remote_ui starts again */
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        g_no_screen_mode = true;
+        g_fb_mem = NULL;
+        t0 = get_monotonic_ms();
+        pair_combo_key_event(174, 1);
+        pair_combo_key_event(127, 1);
+        pair_combo_check(t0 + RESCUE_COMBO_HOLD_MS + 500);
+        _exit(9); /* it did not restart */
+    }
+    int st = -1;
+    waitpid(pid, &st, 0);
+    CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0, "the rescue restarts a remote that started without a screen");
+    g_no_screen_mode = true;
+    g_touch_enabled = false;
+    load_settings_conf();
+    CHECK(!g_no_screen_mode && g_touch_enabled, "after that start the screen and touch are on");
 
     /* 5. The "Remote not paired" screen offers the combo: it works there whatever the link says */
     g_pairing_state = 0;

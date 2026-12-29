@@ -864,7 +864,6 @@ void send_remote_config_backup_rf(void) {
 }
 
 char g_remote_unit_id[32] = "";
-uint8_t g_remote_skin_id = 0;
 
 void send_unit_id_rf(void) {
     if (g_rf_fd < 0 || (!g_remote_unit_id[0] && !g_remote_skin_id)) return;

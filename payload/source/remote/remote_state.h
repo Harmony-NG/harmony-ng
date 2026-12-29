@@ -507,12 +507,17 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
 /* The key (RF code) that does a navigation role (RF_NAV_ROLE_*) now: the running activity's, or
- * the no-activity keys. With the touch screen off, and in Settings and Pairing, a role without a key
- * falls back to its old Physical Button Nav key (rf_nav_legacy_key()) when no other role has it. */
+ * the no-activity keys. With the touch screen off, and in the views of nav_keys_local_view(), every
+ * role has a key this model has: its old Physical Button Nav key (rf_nav_legacy_key()) when the
+ * remote has it and no other role does, else a key of the D-pad, OK and Back. */
 uint16_t nav_role_key(int role);
 /* The role the key (RF code) does now, -1 for none: then it goes to the Hub. With the touch screen off,
- * and in Settings and Pairing, the Back key goes back when no role has it. */
+ * the Back key goes back when no role has it; in the views of nav_keys_local_view() the D-pad and OK
+ * do their role too. */
 int nav_role_of_key(uint16_t rf_code);
+/* Settings, Pairing and "Remote not paired": the keys drive them whatever the configuration, as they
+ * are the way back from a wrong one */
+bool nav_keys_local_view(void);
 /* whether the context has navigation keys of its own (the old switch counts): the screen then
  * shows a selection the keys move */
 bool nav_keys_active(void);

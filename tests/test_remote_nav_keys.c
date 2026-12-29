@@ -2,7 +2,8 @@
  * test_remote_nav_keys.c - The physical navigation keys of the touch remotes, per activity: the
  * Hub sends each context's keys in RF_MSG_ACT_FLAGS (RF_ACT_FLAG_NAV_KEYS, context "-1" with no
  * activity running), and a key with a role drives the screen in that context only. Without touch,
- * and in Settings and Pairing, a role without a key takes its old Physical Button Nav key. The old
+ * and in Settings and Pairing, a role without a key takes its old Physical Button Nav key, or one of
+ * the D-pad, OK and Back: no configuration leaves a model without a key for a role. The old
  * switch (RF_NAV_KEYS_LEGACY) gives the old keys everywhere. A switch armed by the Select key names
  * that key in its prompt; one armed by a tap asks for another tap.
  */
@@ -110,14 +111,89 @@ int main(void) {
           nav_role_of_key(0x0225) == RF_NAV_ROLE_BACK && ui_key_focus(),
           "touch off: an activity without keys takes the old keys, and Back goes back");
     run("40003");
-    CHECK(nav_role_key(RF_NAV_ROLE_SELECT) == 0x0FF3 && nav_role_key(RF_NAV_ROLE_LEFT) == 0 &&
+    CHECK(nav_role_key(RF_NAV_ROLE_SELECT) == 0x0FF3 && nav_role_key(RF_NAV_ROLE_LEFT) == 0x0050 &&
           nav_role_key(RF_NAV_ROLE_RIGHT) == 0x0FF5 && nav_role_of_key(0x0FF3) == RF_NAV_ROLE_SELECT,
-          "touch off: a role whose old key another role has gets none, the others their old key");
+          "touch off: a role whose old key another role has gets its D-pad key, the others their old key");
     g_touch_enabled = true;
     CHECK(nav_role_key(RF_NAV_ROLE_RIGHT) == 0 && nav_role_of_key(0x0FF5) == -1, "touch on: no fallback outside Settings");
     g_current_view = VIEW_SETTINGS;
     CHECK(nav_role_key(RF_NAV_ROLE_RIGHT) == 0x0FF5 && nav_role_of_key(0x0225) == RF_NAV_ROLE_BACK,
           "Settings: the old keys and Back fill the roles left without a key");
+    CHECK(nav_role_of_key(0x0052) == RF_NAV_ROLE_UP && nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT,
+          "Settings: the D-pad and OK work beside them");
+
+    /* Every model, every kind of map: with touch off, and in the local views, each role has a key of
+     * its own that the model has */
+    {
+        static const uint8_t skins[] = { 0, RF_SKIN_ELITE, RF_SKIN_950, RF_SKIN_PRO_2400, RF_SKIN_ULTIMATE,
+                                         RF_SKIN_ULTIMATE_ONE, RF_SKIN_ULTIMATE_HOME_A, 0x01 };
+        static const uint16_t maps[][RF_NAV_ROLE_COUNT] = {
+            { 0, 0, 0, 0, 0, 0 },
+            { 0x0FF0, 0x0FF1, 0x0FF3, 0x0FF5, 0x0FF2, 0x0FF4 }, /* an Elite's */
+            { 0x0052, 0x0051, 0x0050, 0x004F, 0x0058, 0x0225 },
+            { 0x0058, 0x0058, 0x0058, 0x0058, 0x0058, 0x0058 }, /* one key for all */
+            { 0x0058, 0x0225, 0x0052, 0x0051, 0x0050, 0 },      /* five D-pad keys, shifted */
+            { 0x1234, 0x0FF6, 0x01EC, 0xFFFF, 0x0001, 0x0FFA }, /* no such keys, gestures, Off */
+        };
+        static const ui_view_t views[] = { VIEW_ACTIVITIES, VIEW_DEVICES, VIEW_SETTINGS, VIEW_PAIRING, VIEW_NOT_PAIRED };
+        int bad = 0;
+        run("40001");
+        for (size_t k = 0; k < sizeof(skins); k++) {
+            for (size_t m = 0; m < sizeof(maps) / sizeof(maps[0]); m++) {
+                for (int v = 0; v < 5; v++) {
+                    for (int touch = v < 2 ? 0 : 1; touch >= 0; touch--) {
+                        for (int mode = 0; mode < 3; mode++) {
+                            g_remote_skin_id = skins[k];
+                            memcpy(g_rf_activities[0].nav_keys, maps[m], sizeof(maps[m]));
+                            g_current_view = views[v];
+                            g_touch_enabled = touch;
+                            g_physical_nav_enabled = mode == 1;
+                            g_nav_keys_per_activity = mode == 2;
+                            for (int role = 0; role < RF_NAV_ROLE_COUNT; role++) {
+                                uint16_t key = nav_role_key(role);
+                                bool real = false;
+                                for (int c = 1; c < KEY_CNT; c++) real |= key && linux_to_harmony_rf_key(c) == key;
+                                bool ha = key >= 0x0FF0 && key <= 0x0FF5;
+                                if (!real || key == 0x01EC || (ha && !remote_keys_activities_devices()) ||
+                                    nav_role_of_key(key) != role) bad++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        CHECK(bad == 0, "no model and no map leaves a role without a key where only keys drive the screen");
+        g_remote_skin_id = RF_SKIN_ULTIMATE;
+        g_touch_enabled = false;
+        g_physical_nav_enabled = false;
+        g_nav_keys_per_activity = true;
+        g_current_view = VIEW_DEVICES;
+        run("40002");
+        CHECK(nav_role_of_key(0x0052) == RF_NAV_ROLE_UP && nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT &&
+              nav_role_of_key(0x0FF2) == -1, "Ultimate, touch off, no navigation keys: the D-pad and OK drive the screen");
+        g_touch_enabled = true;
+        CHECK(nav_role_of_key(0x0052) == -1, "with touch on the D-pad goes to the Hub");
+
+        /* Settings from there with keys only: Back to the first page, once more to Settings, then
+         * the system page and the pairing page */
+        g_touch_enabled = false;
+        run("-1");
+        memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
+        g_current_view = VIEW_ACTIVITIES;
+        handle_navigation_key(158, 1);
+        CHECK(g_current_view == VIEW_SETTINGS && nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT,
+              "Ultimate, touch off: Back on the activity list opens Settings, OK selects there");
+        g_remote_skin_id = 0;
+        g_touch_enabled = true;
+        hub_act_flags("40001", dpad);
+        hub_act_flags("-1", legacy);
+    }
+
+    /* "Remote not paired" with touch on: OK opens the pairing page */
+    g_current_view = VIEW_NOT_PAIRED;
+    CHECK(nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT, "not paired: OK is Select");
+    handle_navigation_key(148, 1);
+    CHECK(g_current_view == VIEW_PAIRING, "not paired: Select opens the pairing page");
 
     g_physical_nav_enabled = true;
     g_current_view = VIEW_DEVICES;

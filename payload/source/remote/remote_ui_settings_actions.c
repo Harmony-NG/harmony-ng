@@ -17,7 +17,8 @@
 
 static void set_touch_enabled(bool enable) {
     g_touch_enabled = enable;
-    if (!g_touch_enabled) show_notice(tr(STR_NOTICE_NAV_MOVED), 4000);
+    if (!g_touch_enabled)
+        show_notice(tr(remote_keys_activities_devices() ? STR_NOTICE_NAV_MOVED : STR_NOTICE_NAV_DPAD), 4000);
     save_settings_conf();
 }
 

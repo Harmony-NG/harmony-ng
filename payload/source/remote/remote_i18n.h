@@ -167,6 +167,7 @@ typedef enum {
 
     /* Notices / toasts */
     STR_NOTICE_NAV_MOVED,
+    STR_NOTICE_NAV_DPAD,        /* the same on a remote without those buttons */
     STR_NOTICE_HUB_NOT_CONNECTED,
     STR_NOTICE_SYNCING,
     STR_NOTICE_REBOOTING,

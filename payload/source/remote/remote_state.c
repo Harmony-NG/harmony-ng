@@ -11,7 +11,7 @@ volatile bool g_rf_link_connected = false;
 volatile int g_pairing_state = 0; /* 0=idle, 1=pairing, 2=paired, 3=failed */
 uint8_t g_paired_hub_addr[4] = {0};
 uint8_t g_remote_own_addr[4] = {0};
-bool g_unpair_confirm_active = false;
+volatile unpair_step_t g_unpair_step = UNPAIR_OFF;
 
 /* Hub & OTA Update Notification State */
 bool g_update_config_available = false;

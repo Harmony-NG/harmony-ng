@@ -781,7 +781,7 @@ void handle_navigation_key(int code, int value) {
     if (value != 1 && value != 2) return;
     reset_idle_timer();
 
-    if (g_confirm_pending_idx >= 0 || g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_unpair_confirm_active) {
+    if (g_confirm_pending_idx >= 0 || g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || unpair_prompt_open()) {
         if (code == 158 || code == 202 || code == 149 || code == 203 || (g_cap_buttons_enabled && (code == 364 || code == 102))) {
             printf("[*] Confirm cancelled by back/nav key (code=%d)\n", code);
             g_confirm_pending_idx = -1;
@@ -792,8 +792,10 @@ void handle_navigation_key(int code, int value) {
             g_confirm_pending_btn_ctype = 0;
             g_confirm_pending_btn_idx = -1;
             g_confirm_pending_btn_deadline_ms = 0;
-            if (g_unpair_confirm_active) g_selected_pair_opt = 0;
-            g_unpair_confirm_active = false;
+            if (unpair_prompt_open()) {
+                g_selected_pair_opt = 0;
+                g_unpair_step = UNPAIR_OFF;
+            }
             show_notice(NULL, 0);
             render_screen();
             return;

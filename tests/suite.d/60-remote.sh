@@ -147,6 +147,14 @@ PAIR_ENTRY_DIR="$(mktemp -d /tmp/hng_pair_entry.XXXXXX)"
 HARMONY_MOCK_DIR="$PAIR_ENTRY_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_pairing_entry"
 rm -rf "$PAIR_ENTRY_DIR"
 
+# Unpairing: the pairing goes only once the Hub confirmed (test_remote_unpair.c, about 15 s)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_unpair" \
+    "$SCRIPT_DIR/test_remote_unpair.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+UNPAIR_DIR="$(mktemp -d /tmp/hng_unpair.XXXXXX)"
+mkdir -p "$UNPAIR_DIR/data"
+HARMONY_MOCK_DIR="$UNPAIR_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_unpair"
+rm -rf "$UNPAIR_DIR"
+
 # Local day/night themes: schedule boundaries, persistence, no wake/write on a switch,
 # manual preference in RF backup, and navigation. Minimal themes need no downloaded assets.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \

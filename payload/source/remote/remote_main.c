@@ -204,7 +204,7 @@ static bool key_swallowed(int code) {
 
 /* An external trigger file in /tmp (deploy and test tools over SSH, as root). /tmp is open to
  * every uid, and the apps of remote plugins run under their own: only a plain file root made
- * counts. Any other is removed and ignored (trigger_rf_unpair wipes the pairing). */
+ * counts. Any other is removed and ignored (trigger_rf_unpair ends the pairing). */
 static bool root_trigger(const char *path) {
     struct stat st;
     if (lstat(path, &st) != 0) return false;
@@ -1098,8 +1098,8 @@ int main(int argc, char **argv) {
             reset_idle_timer();
         }
         if (root_trigger("/tmp/trigger_rf_unpair")) {
-            printf("[*] External trigger: unpairing Remote & wiping bonding...\n");
-            rf_unpair();
+            printf("[*] External trigger: asking the Hub to unpair...\n");
+            rf_unpair_ask_hub();
             g_screen_dirty = true;
         }
 

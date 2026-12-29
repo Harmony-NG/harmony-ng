@@ -143,7 +143,8 @@ and from then on 300 s before the next one.
   (start with the screen off), `--pair` (start pairing), `--no-screen`. The supervisor passes none.
 - **Signals**: `SIGUSR1` wakes the screen, `SIGUSR2` blanks it and suspends at once (on battery).
 - **Trigger files** (checked in every round of the main loop, then deleted): `/tmp/trigger_wake`
-  wakes the screen, `/tmp/trigger_rf_pair` starts pairing, `/tmp/trigger_rf_unpair` unpairs.
+  wakes the screen, `/tmp/trigger_rf_pair` starts pairing, `/tmp/trigger_rf_unpair` unpairs
+  once the Hub confirms it.
   `/data/force_sync` makes the next start of `remote_ui` ask the Hub for a full config push.
 - **Hardware watchdog**: `remote_ui` opens `/dev/watchdog` and writes to it every 5 s, from the
   main loop and the power thread. The driver resets the remote after 10 s without a write and cannot
@@ -531,7 +532,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
 
 ### 5. System
 - **`RF Pairing & Link`**: `[ LINKED ]` or `[ OPEN ]`.
-  - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair. The confirmation prompt places Cancel under the original button and selects it for the OK key. Choose the separate erase action to unpair.
+  - Opens CC2544 pairing management: inspect remote address, paired Hub address, request pairing, or unpair. The confirmation prompt places Cancel under the original button and selects it for the OK key. Choose the separate erase action to unpair. The remote then asks the Hub for up to 5 s and deletes the pairing only once the Hub has confirmed. Without an answer it stays paired and offers `Try again` and `Unpair anyway`, which asks once more: the Hub then still lists the remote until you unpair it there too. An unpair does not start during a config sync or an update.
   - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.

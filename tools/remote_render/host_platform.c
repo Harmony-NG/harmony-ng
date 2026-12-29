@@ -78,5 +78,7 @@ void rf_query_device_info(void) {}
 void rf_start_pairing(void) {}
 void rf_stop_pairing(void) {}
 void rf_unpair(void) {}
+void rf_unpair_ask_hub(void) {}
+bool rf_unpair_allowed(void) { return true; }
 void send_remote_config_backup_rf(void) {}
 void send_version_report_rf(void) {}

@@ -693,6 +693,18 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Activity switched", "Aktivitaet gewechselt", "Activite changee", "Activiteit gewisseld", "Actividad cambiada", "Attività cambiata", "הפעילות הוחלפה" },
     /* STR_PAIR_REMOTE_RF */
     { "Remote RF", "Fernbed. RF", "RF telecom.", "Afstandsb. RF", "RF mando", "RF telecom.", "אלחוט השלט" },
+    /* STR_UNPAIR_ASKING */
+    { "Waiting for the Hub...", "Warte auf den Hub...", "Attente du Hub...", "Wachten op de Hub...", "Esperando al Hub...", "In attesa dell'Hub...", "ממתין לרכזת..." },
+    /* STR_UNPAIR_NO_ANSWER */
+    { "The Hub did not answer", "Hub antwortet nicht", "Pas de reponse du Hub", "Hub antwoordt niet", "El Hub no responde", "L'Hub non risponde", "הרכזת לא ענתה" },
+    /* STR_UNPAIR_STILL_PAIRED */
+    { "This remote is still paired.", "Noch mit dem Hub gekoppelt.", "Telecommande toujours associee.", "Nog steeds gekoppeld.", "El mando sigue vinculado.", "Il telecomando resta abbinato.", "השלט עדיין מצומד." },
+    /* STR_UNPAIR_STAYS_LISTED */
+    { "The Hub still lists this remote. Remove it there too.", "Der Hub zeigt sie weiter an. Auch dort entfernen.", "Le Hub l'affiche encore. La retirer aussi du Hub.", "De Hub toont hem nog. Verwijder hem ook daar.", "El Hub lo sigue mostrando. Quitelo tambien alli.", "L'Hub lo mostra ancora. Rimuovilo anche dall'Hub.", "הרכזת עדיין מציגה את השלט. יש להסירו גם שם." },
+    /* STR_UNPAIR_ANYWAY */
+    { "Unpair anyway", "Trotzdem trennen", "Dissocier quand meme", "Toch ontkoppelen", "Desvincular igual", "Dissocia comunque", "בטל צימוד בכל זאת" },
+    /* STR_TRY_AGAIN */
+    { "Try again", "Erneut versuchen", "Reessayer", "Opnieuw proberen", "Reintentar", "Riprova", "נסה שוב" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

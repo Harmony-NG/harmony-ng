@@ -434,6 +434,7 @@ int main(void) {
         STR_NOTICE_REBOOTING, STR_NOTICE_RESTARTING, STR_NO_GESTURES, STR_PRESS_AGAIN_TO_CONFIRM,
         STR_PRESS_AGAIN_TO_RESEND_OFF, STR_RESTARTING_ACTIVITY, STR_SENDING_POWER_OFF_AGAIN,
         STR_TAP_AGAIN_TO_CONFIRM, STR_OTA_CHECK_FAILED, STR_OTA_INSTALL_FAILED, STR_OTA_INTERRUPTED,
+        STR_UNPAIR_NO_ANSWER, STR_UPDATE_IN_PROGRESS,
     };
     const font_aa_t *base = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     for (size_t n = 0; n < sizeof(notices) / sizeof(notices[0]); n++) {

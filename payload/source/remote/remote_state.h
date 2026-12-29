@@ -230,7 +230,20 @@ extern volatile bool g_rf_link_connected;
 extern volatile int g_pairing_state;
 extern uint8_t g_paired_hub_addr[4];
 extern uint8_t g_remote_own_addr[4];
-extern bool g_unpair_confirm_active;
+/* Where the unpair of the pairing screen stands. The pairing goes only once the Hub confirmed, or
+ * when the user says so twice after it did not answer (remote_rf.c) */
+typedef enum {
+    UNPAIR_OFF = 0,
+    UNPAIR_CONFIRM,   /* asks whether to unpair */
+    UNPAIR_ASKING,    /* the Hub is asked; goes on when the user leaves the screen */
+    UNPAIR_NO_ANSWER, /* nothing was deleted: try again, or unpair anyway */
+    UNPAIR_FORCE      /* asks whether to unpair without the Hub */
+} unpair_step_t;
+extern volatile unpair_step_t g_unpair_step;
+/* One of the three questions is on the screen */
+static inline bool unpair_prompt_open(void) {
+    return g_unpair_step == UNPAIR_CONFIRM || g_unpair_step == UNPAIR_NO_ANSWER || g_unpair_step == UNPAIR_FORCE;
+}
 
 extern bool g_update_config_available;
 extern bool g_update_ota_available;

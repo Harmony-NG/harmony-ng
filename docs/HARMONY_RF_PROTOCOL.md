@@ -182,7 +182,7 @@ Query command: `10 FF 83 B5 <pipe> 00 00`:
   command per pipe, as the stock `libhal_rf_command_unpair` does (it never sends index `0x00`
   either). An `RF_MSG_UNPAIR_NOTIFY` goes first, only to slots that hold a touchscreen remote (a Companion
   or Smart Control does not handle it).
-- **Clear Bonding (Remote)**: when it is unpaired, `remote_ui` writes `10 FF 80 D0 01 00 00`, then the 20-byte reports `11 FF 82 B5 20 00 ...` and `11 FF 82 B5 30 00 ...` (zeroed pipe entries), then `10 FF 80 D0 00 00 00`, 50 ms apart (`cc2544_clear_bonding()`).
+- **Clear Bonding (Remote)**: when it is unpaired (from its own screen only once the Hub has confirmed, `RF_MSG_UNPAIR_NOTIFY`), `remote_ui` writes `10 FF 80 D0 01 00 00`, then the 20-byte reports `11 FF 82 B5 20 00 ...` and `11 FF 82 B5 30 00 ...` (zeroed pipe entries), then `10 FF 80 D0 00 00 00`, 50 ms apart (`cc2544_clear_bonding()`).
 
 ### 4.5 Hardware Link Events & Notifications
 - **Link Status Event** (`10 <slot> 41 04 <status> <wpid_lo> <wpid_hi>`):
@@ -240,7 +240,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x18` | `RF_MSG_BATTERY_STATUS` | Remote -> Hub | Remote battery percentage, voltage (mV), and charging flag |
 | `0x19` | `RF_MSG_REMOTE_CONFIG_BACKUP` | Remote -> Hub | Remote settings backup push to Hub |
 | `0x1A` | `RF_MSG_VERSION_REPORT` | Remote -> Hub | Remote software and config version report |
-| `0x1B` | `RF_MSG_UNPAIR_NOTIFY` | Both | The sender is about to drop the pairing. No payload. The Hub ACKs the remote's notice and then removes the slot; the remote clears its bonding and its stored config without an ACK |
+| `0x1B` | `RF_MSG_UNPAIR_NOTIFY` | Both | The sender is about to drop the pairing. The Hub ACKs the remote's notice and removes the slot about 30 ms later; the remote clears its bonding and its stored config only after that ACK (see below). From the Hub: `payload[0..3]` its own RF address, all zeros from an older Hub or one that does not know it yet; the remote ignores the notice of a Hub it is not paired with, and clears without an ACK |
 | `0x1C` | `RF_MSG_CONFIG_PULL_REQ` | Hub -> Remote | Ask the remote to send its settings (`RF_MSG_REMOTE_CONFIG_BACKUP`); `/api/rf/pull-config` |
 | `0x1D` | `RF_MSG_SLEEP_REQ` | Hub -> Remote | Suspend now (on battery); `/api/rf/sleep`. The remote ACKs it, then blanks the screen and suspends, unless a config sync, an update, a pairing or an activity switch is running |
 | `0x1E` | `RF_MSG_ACK` | Both | Application-level acknowledgment (by SEQ) |
@@ -407,6 +407,16 @@ An entry's icon is its own `icon`, else the `icon` of the command it sends (the 
   button or a favourite
 
 The Hub recognises long presses (docs/INPUT_MODEL.md), so only it knows when one fires. It sends the frame once, before the long press's action runs, without an ACK request: a pulse that comes late is worse than none. For the same reason it sends none when the key was let go before the Hub saw the long press (the action still runs), and none while an RF OTA runs. The remote answers with one pulse of the length of its Vibration setting (none when that is off).
+
+#### `RF_MSG_UNPAIR_NOTIFY` (`0x1B`)
+An unpair on the remote asks the Hub first. The remote sends the notice with one sequence number: three times 10 ms
+apart, then every 300 ms, for 5 s in all, until the Hub's `RF_MSG_ACK` with that number and status 0. The first repeats
+are close because the Hub removes the slot about 30 ms after its ACK, and the remote's radio takes a frame of the Hub
+only in the acknowledgement of one it sends (`RF_PM_ACTIVE`, 4.2). Then the remote clears its pairing. Without an ACK
+nothing is deleted: the screen offers another try, or an unpair without the Hub, which asks once more, sends the notice
+once and clears at once. The Hub then goes on listing the remote until it is unpaired there. An unpair does not start
+during a config sync or an update, and the remote does not suspend while it asks. The Hub does not wait for the remote:
+one that is lost or broken can be removed.
 
 #### `RF_MSG_UNIT_ID` (`0x31`)
 - `payload[0]`: Length `n` of the id, at most 24 (`RF_UNIT_ID_MAX`); 0 when the remote has no id

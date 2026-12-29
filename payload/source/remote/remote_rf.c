@@ -358,7 +358,8 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
     g_active_activity_id[0] = '\0';
     g_active_activity_name[0] = '\0';
     g_config_version = 0;
-    g_unpair_confirm_active = false;
+    rf_forget_bonded_hub();
+    g_unpair_step = UNPAIR_OFF;
     /* A progress bar still running would put its target screen over "Not paired" when it ends */
     g_is_switching_activity = false;
     g_current_view = VIEW_NOT_PAIRED;
@@ -369,6 +370,133 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
 
 void rf_unpair(void) {
     rf_perform_unpair_cleanup(true);
+}
+
+static uint8_t s_bonded_hub_addr[4];
+
+void rf_note_bonded_hub(const uint8_t addr[4]) {
+    memcpy(s_bonded_hub_addr, addr, sizeof(s_bonded_hub_addr));
+}
+
+void rf_forget_bonded_hub(void) {
+    memset(s_bonded_hub_addr, 0, sizeof(s_bonded_hub_addr));
+}
+
+bool rf_unpair_is_from_our_hub(const uint8_t addr[4]) {
+    static const uint8_t none[4];
+    bool bonded_known = memcmp(s_bonded_hub_addr, none, 4) != 0;
+    bool told_known = memcmp(g_paired_hub_addr, none, 4) != 0;
+    if (memcmp(addr, none, 4) == 0 || (!bonded_known && !told_known)) return true;
+    /* either will do: g_paired_hub_addr can come from a time sync, and an old Hub that did not know
+     * its own address put another one there */
+    return memcmp(addr, s_bonded_hub_addr, 4) == 0 || memcmp(addr, g_paired_hub_addr, 4) == 0;
+}
+
+/* The Hub ACKs the notice and takes this remote out about 30 ms later. In normal operation the
+ * radio gets a frame of the Hub only in the acknowledgement of one it sends (RF_PM_ACTIVE,
+ * docs/HARMONY_RF_PROTOCOL.md 4.2), so the first repeats follow within those 30 ms: they fetch
+ * the ACK. The later ones are for a lost notice. */
+#define UNPAIR_ASK_MS       5000
+#define UNPAIR_REPEAT_MS    300
+#define UNPAIR_FETCH_MS     10
+#define UNPAIR_FETCH_FRAMES 3
+
+static pthread_mutex_t s_unpair_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_unpair_cv;
+static bool s_unpair_cv_ready;
+static bool s_unpair_waiting;
+static bool s_unpair_acked;
+static uint8_t s_unpair_seq;
+
+void rf_unpair_note_ack(uint8_t seq, uint8_t status) {
+    pthread_mutex_lock(&s_unpair_lock);
+    if (s_unpair_waiting && status == 0 && ((seq ^ s_unpair_seq) & 0x0F) == 0) { /* a frame carries 4 bits of it */
+        s_unpair_acked = true;
+        pthread_cond_signal(&s_unpair_cv);
+    }
+    pthread_mutex_unlock(&s_unpair_lock);
+}
+
+static void unpair_not_confirmed(void) {
+    printf("[-] Unpair: the Hub did not confirm, the pairing stays\n");
+    if (g_current_view == VIEW_PAIRING) {
+        g_selected_pair_opt = 1; /* Try again */
+        g_unpair_step = UNPAIR_NO_ANSWER;
+        g_screen_dirty = true;
+    } else {
+        g_unpair_step = UNPAIR_OFF;
+        show_notice(tr(STR_UNPAIR_NO_ANSWER), 4000);
+    }
+}
+
+static void *unpair_ask_worker(void *arg) {
+    (void)arg;
+    rf_frame_t f;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_UNPAIR_NOTIFY, ++g_tx_seq, 0, NULL, 0);
+    pthread_mutex_lock(&s_unpair_lock);
+    if (!s_unpair_cv_ready) {
+        mono_cond_init(&s_unpair_cv);
+        s_unpair_cv_ready = true;
+    }
+    s_unpair_seq = f.seq;
+    s_unpair_acked = false;
+    s_unpair_waiting = true;
+    pthread_mutex_unlock(&s_unpair_lock);
+
+    bool acked = false;
+    uint64_t end_ms = get_monotonic_ms() + UNPAIR_ASK_MS;
+    /* the step changes meanwhile when the Hub unpairs this remote by itself */
+    for (int n = 1; !acked && g_running && g_unpair_step == UNPAIR_ASKING && get_monotonic_ms() < end_ms; n++) {
+        rf_send_frame(&f);
+        struct timespec dl = mono_deadline(n < UNPAIR_FETCH_FRAMES ? UNPAIR_FETCH_MS : UNPAIR_REPEAT_MS);
+        pthread_mutex_lock(&s_unpair_lock);
+        while (!s_unpair_acked) {
+            if (pthread_cond_timedwait(&s_unpair_cv, &s_unpair_lock, &dl) == ETIMEDOUT) break;
+        }
+        acked = s_unpair_acked;
+        pthread_mutex_unlock(&s_unpair_lock);
+    }
+    pthread_mutex_lock(&s_unpair_lock);
+    s_unpair_waiting = false;
+    pthread_mutex_unlock(&s_unpair_lock);
+
+    if (g_unpair_step != UNPAIR_ASKING || !g_running) return NULL;
+    if (acked) {
+        printf("[+] Unpair: confirmed by the Hub\n");
+        rf_perform_unpair_cleanup(false);
+    } else {
+        unpair_not_confirmed();
+    }
+    return NULL;
+}
+
+bool rf_unpair_allowed(void) {
+    if (g_rf_fd < 0) {
+        show_notice(tr(STR_NOTICE_RF_UNAVAILABLE), 2500);
+        return false;
+    }
+    if (g_is_ota_updating || g_is_syncing_config) {
+        show_notice(tr(g_is_ota_updating ? STR_UPDATE_IN_PROGRESS : STR_NOTICE_SYNCING), 2500);
+        return false;
+    }
+    return true;
+}
+
+void rf_unpair_ask_hub(void) {
+    if (g_unpair_step == UNPAIR_ASKING || !rf_unpair_allowed()) return;
+    printf("[*] Unpair: asking the Hub to confirm...\n");
+    g_unpair_step = UNPAIR_ASKING;
+    g_screen_dirty = true;
+    pthread_t th;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_attr_setstacksize(&attr, 128 * 1024); /* the cleanup draws the screen, as the pairing worker does */
+    if (pthread_create(&th, &attr, unpair_ask_worker, NULL) != 0) {
+        printf("[-] Unpair could not start: no thread\n");
+        unpair_not_confirmed();
+    }
+    pthread_attr_destroy(&attr);
 }
 
 static pthread_mutex_t s_key_ack_lock = PTHREAD_MUTEX_INITIALIZER;

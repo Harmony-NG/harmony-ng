@@ -31,11 +31,20 @@ int __wrap_usleep(useconds_t us) {
     clock_us += us;
     return 0;
 }
+static int copies;             /* whole frames copied since the last refresh */
+static const void *first_copy; /* where the first of them went */
+void *__real_memcpy(void *to, const void *from, size_t n);
+void *__wrap_memcpy(void *to, const void *from, size_t n);
+void *__wrap_memcpy(void *to, const void *from, size_t n) {
+    if (n == FB_SIZE && copies++ == 0) first_copy = to;
+    return __real_memcpy(to, from, n);
+}
 int __wrap_ioctl(int fd, unsigned long op, ...) {
     assert(fd == g_fb_fd);
     if (op == FBIO_WAITFORVSYNC) {
         if (!have_vsync) return -1;
         vsyncs++;
+        copies = 0;
         clock_us += 13889;
         return 0;
     }
@@ -169,10 +178,13 @@ int main(void) {
             for (int i = 0; i < 5; i++) {
                 if (i == 3) info_y = FB_HEIGHT;
                 present(100 + i, false);
+                /* one copy, into page 0, and only after the refresh: the line of #982 otherwise */
+                assert(copies == 1 && first_copy == display);
             }
+            display[FB_WIDTH * FB_HEIGHT + 7] = 0;
             frame[7] = 0x1234;
             fb_present_rect(frame, 7, 0, 1, 1);
-            assert(display[7] == 0x1234);
+            assert(display[7] == 0x1234 && display[FB_WIDTH * FB_HEIGHT + 7] == 0);
             assert(pans == old);
         }
     }
@@ -183,6 +195,10 @@ int main(void) {
     wakes = 0;
     fb_present_init();
     present(120, false);
+    assert(copies == 3 && first_copy == display);
+    frame[7] = 0x1234;
+    fb_present_rect(frame, 7, 0, 1, 1);
+    for (int p = 0; p < 3; p++) assert(display[p * FB_WIDTH * FB_HEIGHT + 7] == 0x1234);
     fail_pan = false;
     g_fb_mem = NULL;
     assert(!fb_can_animate());

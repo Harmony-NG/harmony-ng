@@ -6,7 +6,8 @@
  * activity progress overlay after the Hub confirmed the switch).
  *
  * Linked with -Wl,--wrap=fb_present: the request is made while the frame is being presented,
- * as the RF thread would make it.
+ * as the RF thread would make it. The same wrap checks that a page that only changes does not
+ * wait for the refresh.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -18,10 +19,11 @@
 #include "remote/remote_fb.h"
 
 static int s_presents;
+static bool s_waited; /* the last frame waited for the refresh */
 
 bool __wrap_fb_present(const uint16_t *frame, bool wait_vsync) {
     (void)frame;
-    (void)wait_vsync;
+    s_waited = wait_vsync;
     s_presents++;
     if (s_presents == 1) g_screen_dirty = true; /* state changed by another thread during the frame */
     return true;
@@ -52,6 +54,10 @@ int main(void) {
     render_screen();
     if (g_screen_dirty) {
         printf("[-] test_remote_redraw_request: the flag stays set after a frame without a request\n");
+        return 1;
+    }
+    if (s_waited) {
+        printf("[-] test_remote_redraw_request: a page that changes waited for the refresh\n");
         return 1;
     }
     printf("[+] test_remote_redraw_request: a redraw requested during a frame gets its own frame\n");

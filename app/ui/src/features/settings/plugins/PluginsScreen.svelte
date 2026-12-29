@@ -17,6 +17,8 @@
   import { getPlugins } from '../../../lib/services/plugins';
   import type { SessionStore } from '../../../lib/services/session.svelte';
   import type { InstalledPlugin, PluginStorage } from '../../../lib/services/types';
+  import { pluginItems } from '../../update/updates-plan';
+  import { appUpdates, type Updates } from '../../update/updates.svelte';
   import { pluginMatcher } from './library';
   import ManualInstall from './ManualInstall.svelte';
   import MarketplacePanel from './MarketplacePanel.svelte';
@@ -31,9 +33,18 @@
     http?: HubHttpClient;
     hub?: Pick<HubStore, 'resyncCount'>;
     session?: Pick<SessionStore, 'status'>;
+    updates?: Pick<
+      Updates,
+      'installed' | 'catalog' | 'catalogError' | 'catalogLoading' | 'loadCatalog'
+    >;
   }
 
-  let { http = appHubHttp, hub = getHub(), session = appSession() }: Props = $props();
+  let {
+    http = appHubHttp,
+    hub = getHub(),
+    session = appSession(),
+    updates = appUpdates(),
+  }: Props = $props();
 
   type Tab = 'installed' | 'marketplace' | 'repositories';
   const tabsId = 'plugin-tabs';
@@ -50,12 +61,23 @@
   // The Hub refuses installs, pulls and repository changes while sign-in is off: a plugin runs
   // as root (docs/PLUGINS.md, Authentication).
   const canInstall = $derived(session.status !== 'open');
+  const pluginUpdates = $derived.by(() => {
+    if (!plugins || !updates.catalog)
+      return new Map<string, { version: string; rebuild: boolean }>();
+    return new Map(
+      pluginItems(plugins, updates.catalog, false, canInstall).map((item) => [
+        item.entry.id,
+        { version: item.available, rebuild: item.rebuild },
+      ]),
+    );
+  });
   const puzzlePaths = phosphorPaths(puzzleIcon);
 
   async function load(): Promise<void> {
     try {
       const reply = await getPlugins(http);
       plugins = reply.plugins;
+      updates.installed = reply.plugins;
       storage = reply.storage ?? null;
       loadFailed = false;
     } catch {
@@ -131,7 +153,13 @@
       <p class="note" role="status">{matches.length === 0 ? t('plugins.no_match') : ''}</p>
       <div class="cards" class:one-column={oneColumn}>
         {#each matches as plugin (plugin.id)}
-          <PluginCard {http} {plugin} {canInstall} onchanged={load} />
+          <PluginCard
+            {http}
+            {plugin}
+            {canInstall}
+            updateAvailable={pluginUpdates.get(plugin.id) ?? null}
+            onchanged={load}
+          />
         {/each}
       </div>
     {/if}
@@ -146,6 +174,7 @@
       {query}
       {oneColumn}
       {filters}
+      {updates}
       oninstalled={installed}
     />
   {:else}

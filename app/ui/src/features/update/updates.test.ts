@@ -302,4 +302,36 @@ describe('Updates', () => {
     });
     expect(hub.reload).not.toHaveBeenCalled();
   });
+
+  it('reuses a loaded catalog until refreshed, deduplicates in-flight reads, and retries after failure', async () => {
+    const hub = setup();
+    const marketCalls = () =>
+      hub.http.get.mock.calls.filter(([path]) => path.startsWith('/api/plugins/marketplace'));
+
+    await Promise.all([hub.updates.loadCatalog(false), hub.updates.loadCatalog(false)]);
+    expect(marketCalls()).toHaveLength(1);
+
+    await hub.updates.loadCatalog(false);
+    expect(marketCalls()).toHaveLength(1);
+
+    await hub.updates.loadCatalog(true);
+    expect(marketCalls()).toHaveLength(2);
+    expect(marketCalls()[1]?.[0]).toBe('/api/plugins/marketplace?refresh=1');
+
+    // A refresh failure keeps catalogError set so the next non-refresh load retries.
+    const original = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path: string, ...rest: unknown[]) => {
+      if (path.startsWith('/api/plugins/marketplace')) {
+        throw new HubError('http', 'no route', { status: 502 });
+      }
+      return original(path, ...(rest as []));
+    });
+    await hub.updates.loadCatalog(true);
+    expect(hub.updates.catalogError).toBe('no route');
+
+    hub.http.get.mockImplementation(original);
+    await hub.updates.loadCatalog(false);
+    expect(hub.updates.catalogError).toBe('');
+    expect(marketCalls()).toHaveLength(4);
+  });
 });

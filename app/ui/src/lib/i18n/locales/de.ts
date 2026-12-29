@@ -2972,6 +2972,7 @@ const de: Catalog = {
     remote_lost:
       'Die Fernbedienung hat sich nicht mit ihrer neuen Version zurückgemeldet: prüfen und erneut versuchen.',
     part_hub: 'der Hub',
+    part_hub_version: 'Hub {version}',
     part_remotes: {
       one: '{count} Fernbedienung',
       other: '{count} Fernbedienungen',
@@ -2979,6 +2980,10 @@ const de: Catalog = {
     part_plugins: {
       one: '{count} Plugin',
       other: '{count} Plugins',
+    },
+    found_summary: {
+      one: 'Aktualisierung verfügbar: {list}.',
+      other: 'Aktualisierungen verfügbar: {list}.',
     },
     summary: 'Zu installieren: {list}, in dieser Reihenfolge.',
     running: 'Aktualisierung der Reihe nach',

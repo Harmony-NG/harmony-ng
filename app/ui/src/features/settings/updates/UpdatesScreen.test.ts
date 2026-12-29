@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
@@ -9,6 +9,7 @@ import { LocalStorageStore } from '../../../lib/services/storage';
 import type {
   HubSnapshot,
   HubUpdateStatus,
+  MarketplacePlugin,
   RfSlot,
   RfStatusEvent,
 } from '../../../lib/services/types';
@@ -35,24 +36,44 @@ const current = (version: string, extra: Partial<HubUpdateStatus> = {}): HubUpda
 });
 const hubOffers = current('4.0.0', { update_available: true, remote_version: '4.1.0' });
 
-async function setup(status: HubUpdateStatus) {
+const remoteNone: RfStatusEvent = {
+  ...rfStatusFixture,
+  slots: [{ ...ultimate, sw_version: '4.1.0', ota_available: false }, companion],
+};
+
+async function setup(
+  status: HubUpdateStatus,
+  {
+    rfStatus = remoteOffered,
+    catalog = marketplaceFixture,
+    checkResult,
+  }: {
+    rfStatus?: RfStatusEvent;
+    catalog?: readonly MarketplacePlugin[];
+    checkResult?: { ok: boolean; update_available: boolean; remote_version: string };
+  } = {},
+) {
   const http = mockHubHttp(
     async (path: string): Promise<unknown> => {
       if (path === '/api/update-status') return status;
       if (path === '/api/settings') return hubSettingsFixture;
       if (path === '/api/plugins') return { ok: true, plugins: [runningPlugin] };
-      if (path.startsWith('/api/plugins/marketplace')) return { marketplace: marketplaceFixture };
+      if (path.startsWith('/api/plugins/marketplace')) return { marketplace: catalog };
       throw new Error(`unexpected GET ${path}`);
     },
     async (path: string): Promise<unknown> =>
       path === '/api/update-check'
-        ? { ok: true, update_available: false, remote_version: status.current_version }
+        ? (checkResult ?? {
+            ok: true,
+            update_available: false,
+            remote_version: status.current_version,
+          })
         : { ok: true },
   );
   const update = new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() });
   await update.read();
   const hub = {
-    rfStatus: remoteOffered,
+    rfStatus,
     snapshot: { hub: { hub_name: 'Living room' } } as HubSnapshot,
   };
   const updates = new Updates(
@@ -162,7 +183,61 @@ describe('UpdatesScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(http.post).toHaveBeenCalledWith('/api/update-check', {}, expect.anything());
     expect(http.get).toHaveBeenCalledWith('/api/plugins/marketplace?refresh=1', expect.anything());
-    await waitFor(() => expect(appSnackbar().current?.message).toBe('No update found.'));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe('Updates available: 1 remote and 1 plugin.'),
+    );
+  });
+
+  it('reports zero, Hub-only, plugin-only, remote+plugin, and Hub+remote+plugin updates on Check', async () => {
+    const cases: Array<{
+      name: string;
+      options: Parameters<typeof setup>[1];
+      expected: string;
+    }> = [
+      {
+        name: 'zero updates',
+        options: { rfStatus: remoteNone, catalog: [] },
+        expected: 'No update found.',
+      },
+      {
+        name: 'Hub-only update',
+        options: {
+          rfStatus: remoteNone,
+          catalog: [],
+          checkResult: { ok: true, update_available: true, remote_version: 'v4.1.0' },
+        },
+        expected: 'Version 4.1.0 is available.',
+      },
+      {
+        name: 'plugin-only update',
+        options: { rfStatus: remoteNone, catalog: marketplaceFixture },
+        expected: 'Update available: 1 plugin.',
+      },
+      {
+        name: 'remote and plugin updates',
+        options: { rfStatus: remoteOffered, catalog: marketplaceFixture },
+        expected: 'Updates available: 1 remote and 1 plugin.',
+      },
+      {
+        name: 'Hub, remote, and plugin updates',
+        options: {
+          rfStatus: remoteOffered,
+          catalog: marketplaceFixture,
+          checkResult: { ok: true, update_available: true, remote_version: '4.1.0' },
+        },
+        expected: 'Updates available: Hub 4.1.0, 1 remote, and 1 plugin.',
+      },
+    ];
+
+    for (const testCase of cases) {
+      appSnackbar().clear();
+      await setup(current('4.0.0'), testCase.options);
+      await userEvent.click(screen.getByRole('button', { name: 'Check' }));
+      await waitFor(() => expect(appSnackbar().current?.message).toBe(testCase.expected), {
+        timeout: 2000,
+      });
+      cleanup();
+    }
   });
 
   it('checks with the token of a private source', async () => {

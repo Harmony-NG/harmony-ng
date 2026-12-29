@@ -2922,6 +2922,7 @@ const it: Catalog = {
     remote_stopped: 'Il trasferimento si è interrotto prima della fine. Riprova per riprenderlo.',
     remote_lost: 'Il telecomando non è tornato con la nuova versione: controllalo e riprova.',
     part_hub: 'l’Hub',
+    part_hub_version: 'Hub {version}',
     part_remotes: {
       one: '{count} telecomando',
       other: '{count} telecomandi',
@@ -2929,6 +2930,10 @@ const it: Catalog = {
     part_plugins: {
       one: '{count} plugin',
       other: '{count} plugin',
+    },
+    found_summary: {
+      one: 'Aggiornamento disponibile: {list}.',
+      other: 'Aggiornamenti disponibili: {list}.',
     },
     summary: 'Da installare: {list}, in quest’ordine.',
     running: 'Aggiornamento in ordine',

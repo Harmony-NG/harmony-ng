@@ -91,11 +91,22 @@
     checking = true;
     try {
       const [result] = await Promise.all([update.check(token.trim()), updates.load(true)]);
-      appSnackbar().show(
-        result.update_available
-          ? t('update.found', { version: result.remote_version.replace(/^v/, '') })
-          : t('update.none_found'),
-      );
+      const hubVersion = result.update_available ? result.remote_version.replace(/^v/, '') : '';
+      const remoteCount = updates.remotes.length;
+      const pluginCount = updates.plugins?.length ?? 0;
+      const total = (hubVersion ? 1 : 0) + remoteCount + pluginCount;
+      if (total === 0) {
+        appSnackbar().show(t('update.none_found'));
+      } else if (hubVersion && remoteCount === 0 && pluginCount === 0) {
+        appSnackbar().show(t('update.found', { version: hubVersion }));
+      } else {
+        const parts = [
+          hubVersion && t('updates.part_hub_version', { version: hubVersion }),
+          remoteCount > 0 && t('updates.part_remotes', { count: remoteCount }),
+          pluginCount > 0 && t('updates.part_plugins', { count: pluginCount }),
+        ].filter((part): part is string => Boolean(part));
+        appSnackbar().show(t('updates.found_summary', { count: total, list: formatList(parts) }));
+      }
     } catch (error) {
       appSnackbar().show(t('update.check_failed', { error: hubMessage(error) }));
     } finally {

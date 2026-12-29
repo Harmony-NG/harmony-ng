@@ -2869,6 +2869,7 @@ const en = {
     remote_stopped: 'The transfer stopped before the end. Try again to resume it.',
     remote_lost: 'The remote has not come back with its new version: check it, then try again.',
     part_hub: 'the Hub',
+    part_hub_version: 'Hub {version}',
     part_remotes: {
       one: '{count} remote',
       other: '{count} remotes',
@@ -2876,6 +2877,10 @@ const en = {
     part_plugins: {
       one: '{count} plugin',
       other: '{count} plugins',
+    },
+    found_summary: {
+      one: 'Update available: {list}.',
+      other: 'Updates available: {list}.',
     },
     summary: 'To install: {list}, in this order.',
     running: 'Updating in order',

@@ -2946,6 +2946,7 @@ const nl: Catalog = {
     remote_lost:
       'De afstandsbediening is niet teruggekomen met de nieuwe versie: controleer hem en probeer het opnieuw.',
     part_hub: 'de Hub',
+    part_hub_version: 'Hub {version}',
     part_remotes: {
       one: '{count} afstandsbediening',
       other: '{count} afstandsbedieningen',
@@ -2953,6 +2954,10 @@ const nl: Catalog = {
     part_plugins: {
       one: '{count} plugin',
       other: '{count} plugins',
+    },
+    found_summary: {
+      one: 'Update beschikbaar: {list}.',
+      other: 'Updates beschikbaar: {list}.',
     },
     summary: 'Te installeren: {list}, in deze volgorde.',
     running: 'Bijwerken op volgorde',

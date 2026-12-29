@@ -4,8 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { marketplaceFixture, pluginsFixture } from '../../../test/fixtures/plugins';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError } from '../../../lib/services/http';
+import { LocalStorageStore } from '../../../lib/services/storage';
 import type { MarketplacePlugin, PluginList } from '../../../lib/services/types';
 import type { SessionStatus } from '../../../lib/services/session.svelte';
+import { HubUpdate } from '../../update/hub-update.svelte';
+import { Updates } from '../../update/updates.svelte';
 import PluginsScreen from './PluginsScreen.svelte';
 
 /** What the Hub answers, or how it fails to. */
@@ -18,16 +21,26 @@ const oneColumnToggle = () => screen.queryByRole('button', { name: 'One column' 
 
 type Post = (path: string, body: Record<string, unknown>) => Promise<unknown>;
 
+function createTestUpdates(
+  http: ReturnType<typeof mockHubHttp>,
+  status: SessionStatus = 'signed-in',
+) {
+  const update = new HubUpdate(http, new LocalStorageStore(null), { show: vi.fn() });
+  return new Updates(http, update, { rfStatus: null }, { status }, new LocalStorageStore(null));
+}
+
 function renderScreen({
   status = 'signed-in',
   post,
   plugins = pluginsFixture,
   marketplace = marketplaceFixture,
+  updates,
 }: {
   status?: SessionStatus;
   post?: Post;
   plugins?: Answer<PluginList>;
   marketplace?: Answer<readonly MarketplacePlugin[]>;
+  updates?: Updates;
 } = {}) {
   const http = mockHubHttp(
     async (path: string) => {
@@ -46,7 +59,12 @@ function renderScreen({
         repositories: ['https://example.com/plugins/repository.json'],
       })),
   );
-  render(PluginsScreen, { http, hub: { resyncCount: 0 }, session: { status } });
+  render(PluginsScreen, {
+    http,
+    hub: { resyncCount: 0 },
+    session: { status },
+    updates: updates ?? createTestUpdates(http, status),
+  });
   return http;
 }
 
@@ -331,6 +349,62 @@ describe('PluginsScreen, marketplace', () => {
 
     const wake = screen.getByRole('article', { name: 'Demo Wake' });
     expect(wake).not.toHaveTextContent('Needs more space');
+  });
+
+  it('shows update badges on the Installed tab from a shared catalog without re-fetching it', async () => {
+    const http = mockHubHttp(
+      async (path: string) => {
+        if (path === '/api/plugins') return pluginsFixture;
+        if (path.startsWith('/api/plugins/marketplace')) {
+          return { ok: true, marketplace: marketplaceFixture };
+        }
+        throw new Error(`unexpected GET ${path}`);
+      },
+      async () => ({ ok: true }),
+    );
+    const updates = createTestUpdates(http);
+    await updates.loadCatalog(false);
+    expect(gets(http)).toEqual(['/api/plugins/marketplace']);
+
+    render(PluginsScreen, {
+      http,
+      hub: { resyncCount: 0 },
+      session: { status: 'signed-in' },
+      updates,
+    });
+
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    expect(within(tv).getByText('Update available')).toBeInTheDocument();
+    expect(
+      within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates Demo TV' }),
+    ).toHaveAttribute('href', '#/settings/updates');
+    expect(
+      within(screen.getByRole('article', { name: 'Demo Wake' })).queryByText('Update available'),
+    ).toBeNull();
+    expect(updates.installed).toEqual(pluginsFixture.plugins);
+
+    // Switching to Marketplace reuses the shared catalog with no duplicate fetch.
+    await userEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
+    await screen.findByRole('article', { name: 'Demo Receiver' });
+    expect(gets(http)).toEqual(['/api/plugins/marketplace', '/api/plugins']);
+
+    // Refresh updates the shared catalog and stays consistent back on Installed.
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(gets(http)).toEqual([
+      '/api/plugins/marketplace',
+      '/api/plugins',
+      '/api/plugins/marketplace?refresh=1',
+    ]);
+  });
+
+  it('shows update badges on the Installed tab after the Marketplace tab loads the catalog', async () => {
+    await openMarketplace();
+    await userEvent.click(screen.getByRole('tab', { name: 'Installed' }));
+    const tv = await screen.findByRole('article', { name: 'Demo TV' });
+    expect(within(tv).getByText('Update available')).toBeInTheDocument();
+    expect(
+      within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates Demo TV' }),
+    ).toHaveAttribute('href', '#/settings/updates');
   });
 
   it('omits storage fit hints when unpacked_bytes, Hub storage, or reserve_bytes is absent', async () => {

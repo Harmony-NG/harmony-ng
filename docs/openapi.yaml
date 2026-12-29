@@ -6249,6 +6249,23 @@ paths:
                 status: auth_required
                 error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
                 channel: nightly
+        '502':
+          description: The update source could not be read; error and message say why. The other fields are those of the 200 answer with what the last good check found, and last_check of GET /api/update-status does not move
+          content:
+            application/json:
+              example:
+                ok: false
+                status: source_unread
+                error: "Could not fetch remote version from https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+                current_version: "2.1.1"
+                remote_version: "2.1.1"
+                message: "Could not fetch remote version from https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+                has_update: false
+                update_available: false
+                ota_installable: true
+                release_url: "https://github.com/Harmony-NG/harmony-ng/releases/tag/v2.1.1"
+                next_major_version: ""
+                channel: stable
     post:
       tags:
         - Updates & Maintenance
@@ -6297,6 +6314,23 @@ paths:
                 status: auth_required
                 error: "Enable authentication before using a development build channel: a development build runs untested code as root on the Hub"
                 channel: nightly
+        '502':
+          description: The update source could not be read; error and message say why. The other fields are those of the 200 answer with what the last good check found, and last_check of GET /api/update-status does not move
+          content:
+            application/json:
+              example:
+                ok: false
+                status: source_unread
+                error: "Could not fetch remote version from https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+                current_version: "2.1.1"
+                remote_version: "2.1.1"
+                message: "Could not fetch remote version from https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4"
+                has_update: false
+                update_available: false
+                ota_installable: true
+                release_url: "https://github.com/Harmony-NG/harmony-ng/releases/tag/v2.1.1"
+                next_major_version: ""
+                channel: stable
 
   /api/update-apply:
     post:

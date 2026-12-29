@@ -1055,8 +1055,14 @@ Checks for newer release bundles (also answered as `/api/update-check-state`).
   For a release that is not installed online (`ota_installable` false, see 2.1), `message` says
   so and names `release_url`. On a development channel while authentication is off: `403`,
   `{"ok": false, "status": "auth_required", "error": "Enable authentication ..."}` (2.4).
-  One check of the source runs at a time: a request that comes while another check runs (another
-  client, or the Hub's own) waits for it, then checks.
+- **Response `502 Bad Gateway`**: the Hub could not read its update source (no internet, a wrong
+  `update_repo`, a development build that was removed). `ok` is `false`, `status` is
+  `"source_unread"`, and `error` and `message` say why, in English. The other fields are those of
+  the `200` answer, with what the last good check found; `last_check` (2.1) does not move. An
+  older Hub answers `200` with `ok` `true` here: there only `last_check` tells.
+- **One at a time**: a request that comes while another check of the source runs (another client,
+  or the Hub's own) waits for it, then checks. A client should wait at least 60 s for the answer:
+  enough for a source that answers. When nothing answers, the `502` can take a minute or more.
 - **Flash**: a check writes `/data/harmony/latest_version`, `update_available.flag` and
   `update_state.conf` only when their content changes; a check that finds what the last one found
   writes nothing on flash. `update_state.conf` no longer holds the time of the check
@@ -6124,7 +6130,8 @@ waiting commands only, with the same reply; it needs the rights of `send_command
 check, plus the check's `message`. The check runs `update.sh check` or downloads the published
 version, which takes seconds: the action runs it on a thread and the reply comes when it ends
 (other actions are answered meanwhile). One check at a time; another request meanwhile gets
-`409`. `update_apply` starts `POST /api/update-apply` (optional `repo`, `token`) and answers at
+`409`. A source that could not be read is `502` with `status` `"source_unread"` and the reason in
+`error`, as over REST. `update_apply` starts `POST /api/update-apply` (optional `repo`, `token`) and answers at
 once with its `status` (`applying`), `message` and `update_run`, or `409` while an update is already running;
 the Hub restarts its services when the update is installed. Both are admin actions, like their REST endpoints.
 ```json

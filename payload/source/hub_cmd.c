@@ -409,9 +409,13 @@ static cJSON *ack_all(const cJSON *req, const char *action, int code, const cJSO
 /* update_check: the check, then the GET /api/update-status fields (spec 5.3) */
 static cJSON *update_check_reply(const cJSON *req) {
     cJSON *chk = ota_update_check(req);
-    if (chk && ota_reply_code(chk, 200, 200) == 403) {
-        /* a development channel while authentication is off */
-        cJSON *r = ack_with(req, "update_check", 403, chk);
+    int code = ota_reply_code(chk, 200, 502);
+    if (chk && code != 200) {
+        /* 403: a development channel while authentication is off; 502: the source was not read */
+        cJSON *r = ack_with(req, "update_check", code, chk);
+        /* ack_with copies only the error of a refusal: the status tells it apart, as over REST */
+        const cJSON *why = cJSON_GetObjectItemCaseSensitive(chk, "status");
+        if (r && why) cJSON_AddItemToObject(r, "status", cJSON_Duplicate(why, 1));
         cJSON_Delete(chk);
         return r;
     }

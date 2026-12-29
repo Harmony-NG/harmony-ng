@@ -43,8 +43,8 @@ describe('update requests', () => {
     await applyUpdate(http);
     await applyUpdate(http, 'ghp_abc');
     expect(http.post.mock.calls).toEqual([
-      ['/api/update-check', {}],
-      ['/api/update-check', { token: 'ghp_abc' }],
+      ['/api/update-check', {}, { timeoutMs: 60_000 }],
+      ['/api/update-check', { token: 'ghp_abc' }, { timeoutMs: 60_000 }],
       ['/api/update-apply', {}],
       ['/api/update-apply', { token: 'ghp_abc' }],
     ]);

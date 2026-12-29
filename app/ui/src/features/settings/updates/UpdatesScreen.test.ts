@@ -159,7 +159,7 @@ describe('UpdatesScreen', () => {
       group('1 · Hub').getByText(/Development build: pull request #317, commit abc1234/),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Check' }));
-    expect(http.post).toHaveBeenCalledWith('/api/update-check', {});
+    expect(http.post).toHaveBeenCalledWith('/api/update-check', {}, expect.anything());
     expect(http.get).toHaveBeenCalledWith('/api/plugins/marketplace?refresh=1', expect.anything());
     await waitFor(() => expect(appSnackbar().current?.message).toBe('No update found.'));
   });

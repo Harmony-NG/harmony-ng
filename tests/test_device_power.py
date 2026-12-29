@@ -1869,7 +1869,8 @@ def bt_close_checks():
                   "no link known: no wait in an activity either", got)
             hub.http_post("/api/activity", {"activity": "-1"})
             check(wait_quiet(hub), "and off")
-            fake.hello(os.getpid(), [(a, True, "-", int(time.monotonic() * 1000)) for a in hosts.values()])
+            # all but Box9's link: the Hub keeps 8 (BT_ACK_LINKS_MAX), and Box9's test needs none
+            fake.hello(os.getpid(), [(a, True, "-", int(time.monotonic() * 1000)) for i, a in hosts.items() if i != 9])
             time.sleep(0.3)
             st, r = power(hub, "1", "off", dry=True)
             check(descs(r) == [link, box] and r["steps"][0].get("delayMs") == 5000,

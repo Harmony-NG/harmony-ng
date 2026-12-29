@@ -1067,6 +1067,7 @@ fn a_route_with_a_long_job_is_waited_for() {
     for (path, body) in [
         ("/api/plugins/install", json!({"url":"x","sha256":"0"})),
         ("/api/plugins/pull", json!({"id":"avr"})),
+        ("/api/update-check", json!({})),
         (
             "/api/activity-test-sequence",
             json!({"steps":[{"type":"Delay","delay":900}]}),
@@ -1076,6 +1077,27 @@ fn a_route_with_a_long_job_is_waited_for() {
     }
     let short = lan.post("/api/activity-save", json!({}));
     assert_eq!(short.unwrap_err().code, Code::Uncertain);
+    let secs = |path| api::long_wait(path, &json!({})).map(|d| d.as_secs());
+    assert_eq!(secs("/api/plugins/install"), Some(130));
+    assert_eq!(secs("/api/plugins/pull"), Some(130));
+    assert_eq!(secs("/api/update-check"), Some(60));
+}
+
+#[test]
+fn an_update_check_that_read_no_source_says_so() {
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let check = |status: u16| {
+        let mut fake = Fake::new();
+        let body = br#"{"ok":false,"status":"source_unread","error":"SECRET"}"#;
+        fake.post = api::status_reply(status, body, true);
+        api::execute(hub, &fake, Operation::UpdateCheck { dry_run: false }).unwrap_err()
+    };
+    let err = check(502);
+    assert_eq!(err.code, Code::HubError);
+    assert!(err.message.contains("update source"), "{}", err.message);
+    assert!(!err.to_json().to_string().contains("SECRET"));
+    assert!(!check(500).message.contains("update source"));
 }
 
 #[test]

@@ -14,8 +14,8 @@ import type {
  */
 type UpdateHttp = Pick<HubHttpClient, 'get' | 'post'>;
 
-// The Hub answers once it has read its source, about ten small downloads one after the other:
-// 16 s measured on a beta Hub. The same limit as the plugin catalog, which Check reads beside it.
+// The Hub answers once it has read its source, 8 (stable) to 11 (beta) small downloads one after
+// the other: 16 s measured on a beta Hub. The same limit as the plugin catalog, which Check reads beside it.
 const CHECK_TIMEOUT_MS = 60_000;
 
 export function getUpdateStatus(http: UpdateHttp): Promise<HubUpdateStatus> {

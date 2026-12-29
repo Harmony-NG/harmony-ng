@@ -2847,6 +2847,7 @@ const nl: Catalog = {
     check: 'Controleren',
     found: 'Versie {version} is beschikbaar.',
     check_failed: 'De Hub kon niet naar updates zoeken: {error}',
+    source_unread: 'De updatebron kon niet worden gelezen.',
     auto_check: 'Elke dag naar updates zoeken',
     auto_check_hint:
       'Eén keer per dag, en een paar minuten na het opstarten, leest de Hub één klein openbaar bestand van zijn updatebron om te zien of er een nieuwe versie is. Hij stuurt niets over zichzelf en installeert niets uit zichzelf.',

@@ -2772,6 +2772,7 @@ const en = {
     check: 'Check',
     found: 'Version {version} is available.',
     check_failed: 'The Hub could not check for updates: {error}',
+    source_unread: 'The update source could not be read.',
     auto_check: 'Check for updates every day',
     auto_check_hint:
       'Once a day, and a few minutes after it starts, the Hub reads one small public file from its update source to see whether a new version is out. It sends nothing about itself and installs nothing on its own.',

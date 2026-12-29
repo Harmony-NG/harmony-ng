@@ -2821,6 +2821,7 @@ const es: Catalog = {
     check: 'Comprobar',
     found: 'La versión {version} está disponible.',
     check_failed: 'El Hub no pudo buscar actualizaciones: {error}',
+    source_unread: 'No se pudo leer la fuente de actualizaciones.',
     auto_check: 'Buscar actualizaciones cada día',
     auto_check_hint:
       'Una vez al día, y unos minutos después de arrancar, el Hub lee un pequeño archivo público de su fuente de actualizaciones para saber si hay una versión nueva. No envía nada sobre sí mismo y no instala nada por su cuenta.',

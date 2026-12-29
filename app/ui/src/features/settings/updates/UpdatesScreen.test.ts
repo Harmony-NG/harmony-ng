@@ -164,6 +164,16 @@ describe('UpdatesScreen', () => {
     await waitFor(() => expect(appSnackbar().current?.message).toBe('No update found.'));
   });
 
+  it('says that the check failed when the Hub could not read its update source', async () => {
+    await setup(current('4.1.0', { last_check: 1_000 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() =>
+      expect(appSnackbar().current?.message).toBe(
+        'The Hub could not check for updates: The update source could not be read.',
+      ),
+    );
+  });
+
   it('carries on a run kept over the reload once the state it plans from is read', async () => {
     const resume = vi.spyOn(Updates.prototype, 'resume').mockResolvedValue();
     const { updates } = await setup(current('4.1.0'));

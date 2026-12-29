@@ -2868,6 +2868,7 @@ const de: Catalog = {
     check: 'Prüfen',
     found: 'Version {version} ist verfügbar.',
     check_failed: 'Der Hub konnte nicht nach Updates suchen: {error}',
+    source_unread: 'Die Update-Quelle konnte nicht gelesen werden.',
     auto_check: 'Täglich nach Updates suchen',
     auto_check_hint:
       'Einmal am Tag und einige Minuten nach dem Start liest der Hub eine kleine öffentliche Datei von seiner Update-Quelle, um zu sehen, ob eine neue Version erschienen ist. Er sendet nichts über sich und installiert nichts von selbst.',

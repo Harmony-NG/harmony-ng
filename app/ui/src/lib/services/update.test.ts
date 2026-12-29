@@ -36,7 +36,7 @@ function fakeHttp() {
 }
 
 describe('update requests', () => {
-  it('sends the token of a private source only when there is one, and never a source', async () => {
+  it('sends the token only when there is one, never a source, and gives a check 60 s', async () => {
     const http = fakeHttp();
     await checkForUpdate(http);
     await checkForUpdate(http, 'ghp_abc');

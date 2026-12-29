@@ -2853,6 +2853,7 @@ const fr: Catalog = {
     check: 'Vérifier',
     found: 'La version {version} est disponible.',
     check_failed: 'Le Hub n’a pas pu chercher de mise à jour : {error}',
+    source_unread: 'La source des mises à jour n’a pas pu être lue.',
     auto_check: 'Rechercher les mises à jour chaque jour',
     auto_check_hint:
       'Une fois par jour, et quelques minutes après son démarrage, le Hub lit un petit fichier public sur sa source de mise à jour pour savoir si une nouvelle version est sortie. Il n’envoie rien sur lui-même et n’installe rien de lui-même.',

@@ -2825,6 +2825,7 @@ const it: Catalog = {
     check: 'Controlla',
     found: 'È disponibile la versione {version}.',
     check_failed: 'L’Hub non è riuscito a cercare aggiornamenti: {error}',
+    source_unread: 'Impossibile leggere la sorgente degli aggiornamenti.',
     auto_check: 'Cerca aggiornamenti ogni giorno',
     auto_check_hint:
       'Una volta al giorno, e qualche minuto dopo l’avvio, l’Hub legge un piccolo file pubblico dalla sua fonte di aggiornamento per sapere se è uscita una nuova versione. Non invia nulla su di sé e non installa nulla da solo.',

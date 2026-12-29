@@ -55,7 +55,7 @@ describe('update requests', () => {
     await setUpdateChannel(http, { channel: 'pr', pr: 317 });
     await getDevBuilds(http);
     expect(http.post).toHaveBeenCalledWith('/api/update-channel', { channel: 'pr', pr: 317 });
-    expect(http.get).toHaveBeenCalledWith('/api/update-dev-builds');
+    expect(http.get).toHaveBeenCalledWith('/api/update-dev-builds', { timeoutMs: 30_000 });
   });
 });
 

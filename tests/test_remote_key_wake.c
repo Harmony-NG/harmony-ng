@@ -199,12 +199,22 @@ int __real_ioctl(int fd, unsigned long request, void *arg);
  * then the ioctl fails on the pipe as before */
 static volatile int s_held_key = 0;
 
+static bool is_btn_device(int fd) {
+    struct stat a, b;
+    return fd >= 0 && g_btn_fd >= 0 && fstat(fd, &a) == 0 && fstat(g_btn_fd, &b) == 0 && a.st_ino == b.st_ino && a.st_dev == b.st_dev;
+}
+
 int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_list ap;
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
-    if (fd >= 0 && fd == g_btn_fd && _IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && s_held_key > 0) {
+    if (_IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && fd >= 0 && fd == g_btn_fd) {
+        /* the kernel drops the key events this descriptor has not read (evdev_handle_get_val()) */
+        struct input_event unread;
+        while (read(fd, &unread, sizeof(unread)) == (ssize_t)sizeof(unread)) {}
+    }
+    if (_IOC_TYPE(request) == 'E' && _IOC_NR(request) == 0x18 && s_held_key > 0 && is_btn_device(fd)) {
         size_t len = _IOC_SIZE(request);
         memset(arg, 0, len);
         if ((size_t)s_held_key / 8 < len) ((unsigned char *)arg)[s_held_key / 8] |= (unsigned char)(1 << (s_held_key % 8));
@@ -656,6 +666,31 @@ int main(void) {
     CHECK(count("press", m) == 1 && count("release", m) == 1 && release > press && count("hold", m) == 0,
           "one press frame, then one release frame");
     CHECK(count("unblank", m) == 0 && count("resync", m) == 0, "no wake of the display or the radio");
+
+    /* 5b. Another thread asks whether a key is down (as the one that sends an app's data does) while
+     *     the release waits behind a frame being drawn: the question must not take the release away */
+    printf("[-] the key state is asked while a release waits to be read\n");
+    usleep(250000);
+    m = mark();
+    key_event(1);
+    wait_for("hold", m, 1500);
+    int drawn = mark();
+    CHECK(wait_for("render", drawn, 1500), "a frame is being drawn");
+    key_event(0);
+    remote_key_held();
+    usleep(700000);
+    order(m, seq, sizeof(seq));
+    printf("      order: %s\n", seq);
+    release = first("release", m);
+    CHECK(count("release", m) == 1 && count("hold", release < 0 ? m : release) == 0,
+          "the release goes out and no hold frame comes after it (%d release frame(s))", count("release", m));
+    CHECK(!remote_held_key_info(NULL, NULL, NULL), "and no key counts as held");
+    if (remote_held_key_info(NULL, NULL, NULL)) key_event(0);
+    s_held_key = KEY_VOLUMEUP_CODE;
+    CHECK(remote_key_held() && remote_hard_key_down(KEY_VOLUMEUP_CODE) && !remote_hard_key_down(KEY_VOLUMEUP_CODE + 1),
+          "a key that is down is still seen");
+    s_held_key = 0;
+    usleep(250000);
 
     /* 6. Clean Wake off (the default, the blanks and wakes above): every blank powers the panel
      *    down and every wake powers it up again */

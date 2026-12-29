@@ -2,7 +2,14 @@
  *
  * The framebuffer has up to three pages of 240x320. A frame is copied into a page the
  * display isn't showing, and FBIOPAN_DISPLAY points the LCD controller at it. That costs
- * one 150 KB copy instead of one per page, and the shown page is never written to. */
+ * one 150 KB copy instead of one per page, and the shown page is never written to.
+ *
+ * Not on the 6.18 kernel (a DRM driver, "tilcdcdrmfb"). There most pans end in a "Sync lost" of
+ * the LCD controller, and after a wake the page on the screen is often another one than the page
+ * the kernel says it shows, so an old frame stays. A second pan after a wake can also leave the
+ * screen lit with no picture until the next blank (#1313). So the display stays at page 0 there, and
+ * frames are copied, page 0 first. A scroll or swipe frame waits for the refresh: a copy takes less
+ * time than the display needs to read a page, so it stays ahead of it. */
 #include "remote_present.h"
 #include "remote_state.h"
 #include "remote_power.h"
@@ -72,6 +79,16 @@ static int pan_to_first_page(void) {
     return -1;
 }
 
+/* The kernel's display driver is a DRM driver (6.18), not the stock 2.6 one */
+static bool drm_display(void) {
+    struct fb_fix_screeninfo fix;
+    memset(&fix, 0, sizeof(fix));
+    if (ioctl(g_fb_fd, FBIOGET_FSCREENINFO, &fix) != 0) return false;
+    char id[sizeof(fix.id) + 1] = {0}; /* a full id has no zero at its end */
+    memcpy(id, fix.id, sizeof(fix.id));
+    return strstr(id, "drm") != NULL;
+}
+
 void fb_present_init(void) {
     s_pages = 1;
     s_shown = 0;
@@ -79,6 +96,12 @@ void fb_present_init(void) {
     if (g_fb_fd < 0 || !g_fb_mem) return;
     if (ioctl(g_fb_fd, FBIOGET_VSCREENINFO, &s_vinfo) != 0) return;
     int pages = page_count();
+    if (drm_display()) {
+        /* An earlier run may have left another page on the screen */
+        if (pages >= 2) pan_to_first_page();
+        printf("[+] Display: %d framebuffer pages, DRM driver, copying\n", pages);
+        return;
+    }
     s_vinfo.xoffset = 0;
     s_vinfo.yoffset = 0;
     if (ioctl(g_fb_fd, FBIOPAN_DISPLAY, &s_vinfo) != 0 && pan_to_first_page() < 0) return;
@@ -92,6 +115,7 @@ bool fb_can_animate(void) {
     return g_fb_fd >= 0 && g_fb_mem && g_fb_size >= FB_SIZE;
 }
 
+/* Page 0 first: it is the one on the screen. The others in case a pan to it did not work. */
 static void copy_to_every_page(const uint16_t *frame) {
     for (size_t off = 0; off + FB_SIZE <= g_fb_size && off < FB_SIZE * 3; off += FB_SIZE) {
         memcpy((uint8_t *)g_fb_mem + off, frame, FB_SIZE);

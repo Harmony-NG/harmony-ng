@@ -11,7 +11,7 @@ import type {
 } from '../../lib/services/types';
 import { marketplaceFixture, runningPlugin } from '../../test/fixtures/plugins';
 import { rfStatusFixture } from '../../test/fixtures/rfStatus';
-import { mockHubHttp } from '../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../test/mock-hub-http';
 import { HubUpdate } from './hub-update.svelte';
 import { Updates } from './updates.svelte';
 
@@ -303,7 +303,7 @@ describe('Updates', () => {
     expect(hub.reload).not.toHaveBeenCalled();
   });
 
-  it('reuses a loaded catalog until refreshed, deduplicates in-flight reads, and retries after failure', async () => {
+  it('asks the Hub at each read, shares a read under way, and retries after a failure', async () => {
     const hub = setup();
     const marketCalls = () =>
       hub.http.get.mock.calls.filter(([path]) => path.startsWith('/api/plugins/marketplace'));
@@ -311,12 +311,19 @@ describe('Updates', () => {
     await Promise.all([hub.updates.loadCatalog(false), hub.updates.loadCatalog(false)]);
     expect(marketCalls()).toHaveLength(1);
 
-    await hub.updates.loadCatalog(false);
-    expect(marketCalls()).toHaveLength(1);
+    // A release published since: the next plain read shows it, the old entries stay until then.
+    hub.state.catalog = [];
+    const release = holdNextCall(hub.http.get);
+    const read = hub.updates.loadCatalog(false);
+    expect(hub.updates.catalog).toEqual(marketplaceFixture);
+    release();
+    await read;
+    expect(marketCalls()).toHaveLength(2);
+    expect(hub.updates.catalog).toEqual([]);
 
     await hub.updates.loadCatalog(true);
-    expect(marketCalls()).toHaveLength(2);
-    expect(marketCalls()[1]?.[0]).toBe('/api/plugins/marketplace?refresh=1');
+    expect(marketCalls()).toHaveLength(3);
+    expect(marketCalls()[2]?.[0]).toBe('/api/plugins/marketplace?refresh=1');
 
     // A refresh failure keeps catalogError set so the next non-refresh load retries.
     const original = hub.http.get.getMockImplementation()!;
@@ -332,6 +339,35 @@ describe('Updates', () => {
     hub.http.get.mockImplementation(original);
     await hub.updates.loadCatalog(false);
     expect(hub.updates.catalogError).toBe('');
-    expect(marketCalls()).toHaveLength(4);
+    expect(marketCalls()).toHaveLength(5);
+  });
+
+  it('refreshes after a plain read under way, once for two refreshes at a time', async () => {
+    const hub = setup();
+    const marketCalls = () =>
+      hub.http.get.mock.calls
+        .map(([path]) => path)
+        .filter((path) => path.startsWith('/api/plugins/marketplace'));
+    const release = holdNextCall(hub.http.get);
+    const plain = hub.updates.loadCatalog(false);
+    expect(hub.updates.catalogLoading).toBe(true);
+    const refreshes = [hub.updates.loadCatalog(true), hub.updates.loadCatalog(true)];
+    await Promise.resolve();
+    expect(marketCalls()).toEqual(['/api/plugins/marketplace']);
+
+    const releaseRefresh = holdNextCall(hub.http.get);
+    release();
+    await plain;
+    await vi.waitFor(() =>
+      expect(marketCalls()).toEqual([
+        '/api/plugins/marketplace',
+        '/api/plugins/marketplace?refresh=1',
+      ]),
+    );
+    expect(hub.updates.catalogLoading).toBe(true);
+    releaseRefresh();
+    await Promise.all(refreshes);
+    expect(marketCalls()).toHaveLength(2);
+    expect(hub.updates.catalogLoading).toBe(false);
   });
 });

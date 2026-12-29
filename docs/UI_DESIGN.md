@@ -470,7 +470,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
 | Network | "Wi-Fi · 192.168.1.20" | Wi-Fi, Ethernet, discovery (mDNS) |
-| Plugins | "3 installed" | Installed, Marketplace (an update is a link to Updates), Repositories |
+| Plugins | "3 installed" | Installed, Marketplace (in both, an update is a link to Updates), Repositories |
 | Users and access | "Sign-in required" | users, roles, tokens, sign-in on or off |
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
@@ -540,8 +540,8 @@ which fill the page until Save (`BUTTON_EDITING_DESIGN.md` 4.5).
   last seen; asleep is normal, not an error.
 - **Bluetooth host:** connected, connecting, not connected, pairing.
 - **MQTT, plugins:** one status word each in their Settings row.
-- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen has
-  read their catalog, which the Hub downloads from the internet (16).
+- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen or
+  the Marketplace has read their catalog, which the Hub downloads from the internet (16).
 - Everything above updates from the event stream while the screen is open.
 
 ## 10. Behaviour

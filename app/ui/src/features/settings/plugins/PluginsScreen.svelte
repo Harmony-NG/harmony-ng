@@ -16,7 +16,7 @@
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getPlugins } from '../../../lib/services/plugins';
   import type { SessionStore } from '../../../lib/services/session.svelte';
-  import type { InstalledPlugin, PluginStorage } from '../../../lib/services/types';
+  import type { PluginStorage } from '../../../lib/services/types';
   import { pluginItems } from '../../update/updates-plan';
   import { appUpdates, type Updates } from '../../update/updates.svelte';
   import { pluginMatcher } from './library';
@@ -53,7 +53,7 @@
   /** The search and the one-column view, shared by the Installed and Marketplace tabs. */
   let query = $state('');
   let oneColumn = $state(false);
-  let plugins = $state.raw<InstalledPlugin[] | null>(null);
+  const plugins = $derived(updates.installed);
   const matches = $derived((plugins ?? []).filter(pluginMatcher(query)));
   let storage = $state.raw<PluginStorage | null>(null);
   let loadFailed = $state(false);
@@ -76,7 +76,6 @@
   async function load(): Promise<void> {
     try {
       const reply = await getPlugins(http);
-      plugins = reply.plugins;
       updates.installed = reply.plugins;
       storage = reply.storage ?? null;
       loadFailed = false;
@@ -178,7 +177,7 @@
       oninstalled={installed}
     />
   {:else}
-    <RepositoriesPanel {http} {canInstall} />
+    <RepositoriesPanel {http} {canInstall} onchanged={() => void updates.loadCatalog(true)} />
   {/if}
 </div>
 

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { marketplaceFixture, pluginsFixture } from '../../../test/fixtures/plugins';
-import { mockHubHttp } from '../../../test/mock-hub-http';
+import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import { HubError } from '../../../lib/services/http';
 import { LocalStorageStore } from '../../../lib/services/storage';
 import type { MarketplacePlugin, PluginList } from '../../../lib/services/types';
@@ -351,12 +351,13 @@ describe('PluginsScreen, marketplace', () => {
     expect(wake).not.toHaveTextContent('Needs more space');
   });
 
-  it('shows update badges on the Installed tab from a shared catalog without re-fetching it', async () => {
+  it('shows update badges on the Installed tab from the shared catalog, and keeps them true', async () => {
+    let catalog: readonly MarketplacePlugin[] = marketplaceFixture;
     const http = mockHubHttp(
       async (path: string) => {
         if (path === '/api/plugins') return pluginsFixture;
         if (path.startsWith('/api/plugins/marketplace')) {
-          return { ok: true, marketplace: marketplaceFixture };
+          return { ok: true, marketplace: catalog };
         }
         throw new Error(`unexpected GET ${path}`);
       },
@@ -383,18 +384,44 @@ describe('PluginsScreen, marketplace', () => {
     ).toBeNull();
     expect(updates.installed).toEqual(pluginsFixture.plugins);
 
-    // Switching to Marketplace reuses the shared catalog with no duplicate fetch.
+    // The Marketplace shows the shared catalog and asks the Hub for its current one.
     await userEvent.click(screen.getByRole('tab', { name: 'Marketplace' }));
     await screen.findByRole('article', { name: 'Demo Receiver' });
-    expect(gets(http)).toEqual(['/api/plugins/marketplace', '/api/plugins']);
-
-    // Refresh updates the shared catalog and stays consistent back on Installed.
-    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(gets(http)).toEqual([
       '/api/plugins/marketplace',
       '/api/plugins',
-      '/api/plugins/marketplace?refresh=1',
+      '/api/plugins/marketplace',
     ]);
+
+    // A plugin built for another Hub: Refresh finds it, and Installed offers the rebuild.
+    catalog = [
+      ...marketplaceFixture,
+      { ...marketplaceFixture[0]!, id: 'demo-old', name: 'Demo Old', version: '1.0.0' },
+    ];
+    const release = holdNextCall(http.get);
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    await userEvent.click(refresh);
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    release();
+    await waitFor(() => expect(refresh).not.toHaveAttribute('aria-busy', 'true'));
+    expect(gets(http).at(-1)).toBe('/api/plugins/marketplace?refresh=1');
+    await userEvent.click(screen.getByRole('tab', { name: 'Installed' }));
+    expect(
+      within(screen.getByRole('article', { name: 'Demo TV' })).getByText('Update available'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('article', { name: 'Demo Old' })).getByText('Rebuild for this Hub'),
+    ).toBeInTheDocument();
+
+    // "Update all" ended elsewhere: the card follows the store.
+    updates.installed = pluginsFixture.plugins.map((plugin) =>
+      plugin.id === 'demo-tv' ? { ...plugin, version: '1.3.0' } : plugin,
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('article', { name: 'Demo TV' })).queryByText('Update available'),
+      ).toBeNull(),
+    );
   });
 
   it('shows update badges on the Installed tab after the Marketplace tab loads the catalog', async () => {
@@ -457,6 +484,12 @@ describe('PluginsScreen, repositories', () => {
           { action: 'remove', url: 'https://example.com/plugins/repository.json' },
         ],
       ]),
+    );
+    // The Hub's copy of the catalog does not know about either change: it downloads a new one.
+    await waitFor(() =>
+      expect(
+        gets(http).filter((path) => path === '/api/plugins/marketplace?refresh=1'),
+      ).toHaveLength(2),
     );
   });
 });

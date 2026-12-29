@@ -89,29 +89,40 @@
 
   async function check(): Promise<void> {
     checking = true;
-    try {
-      const [result] = await Promise.all([update.check(token.trim()), updates.load(true)]);
-      const hubVersion = result.update_available ? result.remote_version.replace(/^v/, '') : '';
-      const remoteCount = updates.remotes.length;
-      const pluginCount = updates.plugins?.length ?? 0;
-      const total = (hubVersion ? 1 : 0) + remoteCount + pluginCount;
-      if (total === 0) {
-        appSnackbar().show(t('update.none_found'));
-      } else if (hubVersion && remoteCount === 0 && pluginCount === 0) {
-        appSnackbar().show(t('update.found', { version: hubVersion }));
-      } else {
-        const parts = [
-          hubVersion && t('updates.part_hub_version', { version: hubVersion }),
-          remoteCount > 0 && t('updates.part_remotes', { count: remoteCount }),
-          pluginCount > 0 && t('updates.part_plugins', { count: pluginCount }),
-        ].filter((part): part is string => Boolean(part));
-        appSnackbar().show(t('updates.found_summary', { count: total, list: formatList(parts) }));
-      }
-    } catch (error) {
-      appSnackbar().show(t('update.check_failed', { error: hubMessage(error) }));
-    } finally {
-      checking = false;
+    const [hubCheck] = await Promise.allSettled([update.check(token.trim()), updates.load(true)]);
+    checking = false;
+    const failures = [
+      hubCheck.status === 'rejected' &&
+        t('update.check_failed', { error: hubMessage(hubCheck.reason) }),
+      updates.catalogError && t('plugins.market_failed', { error: updates.catalogError }),
+    ].filter((part): part is string => Boolean(part));
+    // What the Settings row counts: not the items that cannot be updated from here.
+    const open = (items: readonly UpdateItem[] | null) =>
+      (items ?? []).filter((item) => item.state.kind !== 'skipped').length;
+    const hubVersion =
+      hubCheck.status === 'fulfilled' &&
+      hubCheck.value.update_available &&
+      updates.hubEntry?.state.kind !== 'skipped'
+        ? hubCheck.value.remote_version.replace(/^v/, '')
+        : '';
+    const remoteCount = open(updates.remotes);
+    // After a failed read the catalog is an older one, not this check's.
+    const pluginCount = updates.catalogError ? 0 : open(updates.plugins);
+    const total = (hubVersion ? 1 : 0) + remoteCount + pluginCount;
+    let found = '';
+    if (total === 0) {
+      if (failures.length === 0) found = t('update.none_found');
+    } else if (hubVersion && total === 1) {
+      found = t('update.found', { version: hubVersion });
+    } else {
+      const parts = [
+        hubVersion && t('updates.part_hub_version', { version: hubVersion }),
+        remoteCount > 0 && t('updates.part_remotes', { count: remoteCount }),
+        pluginCount > 0 && t('updates.part_plugins', { count: pluginCount }),
+      ].filter((part): part is string => Boolean(part));
+      found = t('updates.found_summary', { count: total, list: formatList(parts) });
     }
+    appSnackbar().show([found, failures.join(' · ')].filter(Boolean).join(' '));
   }
 
   function updateOne(item: UpdateItem): void {

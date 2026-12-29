@@ -77,7 +77,7 @@ export class Updates {
   catalog = $state.raw<MarketplacePlugin[] | null>(null);
   catalogError = $state('');
   catalogLoading = $state(false);
-  private catalogInFlight: Promise<void> | null = null;
+  private catalogRead: { refresh: boolean; done: Promise<void> } | null = null;
   finished = $state.raw<Record<string, FinishedItem>>({});
   run = $state.raw<UpdateRun | null>(null);
   /** The RF status read while a remote updates; the event stream's otherwise. */
@@ -146,18 +146,20 @@ export class Updates {
   }
 
   /**
-   * Reads the marketplace catalog. Reuses a loaded catalog unless `refresh` is true or the last
-   * read failed, and shares any request already in flight.
+   * Reads the marketplace catalog; the loaded entries stay until the new ones are there. A plain
+   * read is cheap, as the Hub answers from its own copy for 10 minutes; `refresh` makes the Hub
+   * download it again. A read under way is shared, but a refresh does not settle for a plain one.
    */
   async loadCatalog(refresh = false): Promise<void> {
-    if (!refresh && this.catalog !== null && !this.catalogError) return;
-    if (this.catalogInFlight) {
-      if (!refresh) return this.catalogInFlight;
-      await this.catalogInFlight;
+    const running = this.catalogRead;
+    if (running) {
+      await running.done;
+      if (running.refresh || !refresh) return;
+      return this.loadCatalog(true);
     }
     this.catalogError = '';
     this.catalogLoading = true;
-    const request = getMarketplace(this.http, refresh)
+    const done = getMarketplace(this.http, refresh)
       .then(
         (entries) => {
           this.catalog = entries;
@@ -167,13 +169,11 @@ export class Updates {
         },
       )
       .finally(() => {
-        if (this.catalogInFlight === request) {
-          this.catalogInFlight = null;
-          this.catalogLoading = false;
-        }
+        this.catalogRead = null;
+        this.catalogLoading = false;
       });
-    this.catalogInFlight = request;
-    await request;
+    this.catalogRead = { refresh, done };
+    await done;
   }
 
   /** Reads the installed plugins and the catalog; a part that fails says so and stays empty. */

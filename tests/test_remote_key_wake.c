@@ -50,7 +50,7 @@
 #define RENDER_MS         40
 
 /* ---- the record ---- */
-#define MAX_EVENTS 512
+#define MAX_EVENTS 4096
 static pthread_mutex_t s_ev_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct { char what[12]; uint64_t us; } s_ev[MAX_EVENTS];
 static int s_ev_count;
@@ -222,6 +222,8 @@ static int open_fds(void) {
     if (d) closedir(d);
     return n;
 }
+/* Exit and Menu down on the buttons */
+static volatile bool s_held_exit_menu = false;
 
 int __wrap_ioctl(int fd, unsigned long request, ...) {
     va_list ap;
@@ -239,6 +241,13 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
         size_t len = _IOC_SIZE(request);
         memset(arg, 0, len);
         if ((size_t)held / 8 < len) ((unsigned char *)arg)[held / 8] |= (unsigned char)(1 << (held % 8));
+        return 0;
+    }
+    if (key_state && same_device(fd, g_btn_fd) && s_held_exit_menu) {
+        size_t len = _IOC_SIZE(request);
+        memset(arg, 0, len);
+        ((unsigned char *)arg)[174 / 8] |= (unsigned char)(1 << (174 % 8));
+        ((unsigned char *)arg)[139 / 8] |= (unsigned char)(1 << (139 % 8));
         return 0;
     }
     if (request == FBIOBLANK) {
@@ -1416,6 +1425,50 @@ int main(void) {
         }
         CHECK(count("fix", m) == 0 && s_presses == presses + 1 && !ui_help_active(),
               "the screen was off: OK goes to the activity, no fix (%d fixes, %d presses)", count("fix", m), s_presses - presses);
+    }
+
+    printf("[-] Exit + Menu on a paired remote\n");
+    ui_help_close();
+    usleep(300000);
+    if (!g_screen_on) { key_event(1); key_event(0); wait_screen(true, 2000); usleep(300000); }
+    {
+        int view = g_current_view, pairing = g_pairing_state;
+        g_pairing_state = 2;
+        g_current_view = VIEW_ACTIVITIES;
+        g_nav_keys_per_activity = true;
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        s_held_exit_menu = true;
+        send_key(174, 1);
+        send_key(139, 1);
+        usleep(700000);
+        m = mark();
+        send_key(139, 0);
+        send_key(174, 0);
+        usleep(200000);
+        int rel = count("other-key", m);
+        m = mark();
+        usleep(600000);
+        CHECK(rel == 2 && count("other-key", m) == 0 && g_current_view == VIEW_ACTIVITIES,
+              "a short hold: both releases go to the Hub (%d), no holds after (%d)", rel, count("other-key", m));
+
+        /* The rescue, with Exit as the Up key of the activity: from then on both keys do nothing */
+        g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = linux_to_harmony_rf_key(174);
+        send_key(174, 1);
+        send_key(139, 1);
+        for (int i = 0; i < 120 && g_current_view != VIEW_SETTINGS; i++) usleep(100000);
+        CHECK(g_current_view == VIEW_SETTINGS, "the hold opens Settings");
+        usleep(200000);
+        m = mark();
+        usleep(600000);
+        send_key(139, 0);
+        send_key(174, 0);
+        CHECK(count("other-key", m) == 0 && count("nav-up-rep", m) + count("nav-up", m) + count("nav-release", m) == 0,
+              "after the rescue the held keys neither move the selection nor reach the Hub");
+        s_held_exit_menu = false;
+        memset(g_rf_activities[0].nav_keys, 0, sizeof(g_rf_activities[0].nav_keys));
+        g_nav_keys_per_activity = false;
+        g_pairing_state = pairing;
+        g_current_view = view;
     }
 
     g_running = false;

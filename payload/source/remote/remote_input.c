@@ -1087,8 +1087,10 @@ static void nav_step(int code) {
     }
 }
 
-/* Multi-second hold of Exit (174) + Menu (127): pairing mode when unpaired, else the rescue
- * (rescue_open_settings()). No setting or binding changes these keys. */
+/* Multi-second hold of Exit (174) + Menu (139, KEY_MENU; 127 is KEY_COMPOSE): pairing mode when
+ * unpaired, else the rescue (rescue_open_settings()). Unpaired in no-screen mode the hold pairs and,
+ * held on, is the rescue too: without a Hub nothing else brings the screen back. No setting or
+ * binding changes these keys. */
 static bool s_pair_exit_down = false;
 static bool s_pair_menu_down = false;
 static uint64_t s_pair_combo_down_ms = 0;
@@ -1106,7 +1108,8 @@ static void rescue_open_settings(void) {
     printf("[*] Exit + Menu held %d ms: rescue, opening Settings\n", RESCUE_COMBO_HOLD_MS);
     /* Both went to the Hub when pressed: end them there, or it repeats their commands */
     remote_key_up(linux_to_harmony_rf_key(174));
-    remote_key_up(linux_to_harmony_rf_key(127));
+    remote_key_up(linux_to_harmony_rf_key(139));
+    if (g_pairing_state == 1) rf_stop_pairing(); /* the same hold started it, without a screen */
     bool restart = g_no_screen_mode && !g_fb_mem;
     g_touch_enabled = true;
     g_cap_buttons_enabled = true;
@@ -1140,7 +1143,7 @@ static void rescue_open_settings(void) {
 void pair_combo_key_event(int code, int value) {
     if (code == 174) {
         s_pair_exit_down = (value != 0);
-    } else if (code == 127) {
+    } else if (code == 139 || code == 127) {
         s_pair_menu_down = (value != 0);
     } else {
         return;
@@ -1160,32 +1163,36 @@ void pair_combo_key_event(int code, int value) {
 }
 
 bool pair_combo_active(void) {
-    return s_pair_combo_down_ms > 0 && !s_pair_combo_fired;
+    return s_pair_combo_down_ms > 0;
 }
 
 bool pair_combo_check(uint64_t now_ms) {
-    if (s_pair_combo_down_ms == 0 || s_pair_combo_fired) return false;
-    if (g_pairing_state == 1) {
+    if (s_pair_combo_down_ms == 0) return false;
+    if (g_pairing_state == 1 && !s_pair_combo_fired) {
         s_pair_combo_down_ms = 0;
         return false;
     }
-    if (g_btn_fd >= 0 && (!remote_hard_key_down(174) || !remote_hard_key_down(127))) {
-        s_pair_exit_down = remote_hard_key_down(174);
-        s_pair_menu_down = remote_hard_key_down(127);
-        s_pair_combo_down_ms = 0;
-        return false;
-    }
-    bool pairs = pair_combo_pairs();
+    bool pairs = !s_pair_combo_fired && pair_combo_pairs();
     if (now_ms - s_pair_combo_down_ms < (pairs ? PAIR_COMBO_HOLD_MS : RESCUE_COMBO_HOLD_MS)) return false;
+    /* The keys as they are now: a release can still wait in the queue */
+    if (g_btn_fd >= 0) {
+        s_pair_exit_down = remote_hard_key_down(174);
+        s_pair_menu_down = remote_hard_key_down(139) || remote_hard_key_down(127);
+        if (!s_pair_exit_down || !s_pair_menu_down) {
+            s_pair_combo_down_ms = 0;
+            return false;
+        }
+    }
     /* never into a running update: it ends by itself, 60 s after its last packet at the latest */
     if (!pairs && g_is_ota_updating) return false;
 
     s_pair_combo_fired = true;
-    s_pair_combo_down_ms = 0;
     if (!pairs) {
+        s_pair_combo_down_ms = 0;
         rescue_open_settings();
         return true;
     }
+    if (!g_no_screen_mode) s_pair_combo_down_ms = 0; /* else held on it is the rescue */
     printf("[*] Exit + Menu held %d ms while unpaired: starting RF pairing...\n", PAIR_COMBO_HOLD_MS);
     ui_open_pairing_screen();
     rf_start_pairing();

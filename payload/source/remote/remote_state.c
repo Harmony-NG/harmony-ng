@@ -440,7 +440,13 @@ uint16_t linux_to_harmony_rf_key(int code) {
 }
 
 /* The keys every screen remote has, in RF_NAV_ROLE_* order: the D-pad, OK and Back */
-static const uint16_t s_dpad_keys[RF_NAV_ROLE_COUNT] = { 0x0052, 0x0051, 0x0050, 0x004F, 0x0058, 0x0225 };
+static const uint16_t s_dpad_keys[RF_NAV_ROLE_COUNT] = { 0x0052, 0x0051, 0x0050, 0x004F, 0x0058, 0x0224 };
+
+/* The remotes' Back button sends 0x0224 (KEY_PREVIOUS); the Hub's map names it "Back", 0x0225. For
+ * the navigation roles both are that one button. */
+static uint16_t nav_key_code(uint16_t rf_code) {
+    return rf_code == 0x0225 ? 0x0224 : rf_code;
+}
 
 bool nav_keys_local_view(void) {
     return g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING || g_current_view == VIEW_NOT_PAIRED;
@@ -456,8 +462,14 @@ static bool nav_keys_fall_back(void) {
 static bool remote_has_key(uint16_t rf_code) {
     if (rf_code == 0x01EC) return false;
     if (rf_code >= 0x0FF0 && rf_code <= 0x0FF5 && !remote_keys_activities_devices()) return false;
-    for (int code = 1; code <= 0x2ff; code++) { /* KEY_MAX, which the WebAssembly preview has no header for */
-        if (linux_to_harmony_rf_key(code) == rf_code) return true;
+    /* msp430_keymap of the keypad driver (harmony_msp430.c), the same in the stock kernel; Off apart.
+     * linux_to_harmony_rf_key() also knows codes no keypad sends (127, 158). */
+    static const uint16_t keypad[] = {
+        168, 167, 105, 352, 106, 207, 119, 114, 108, 403, 159, 128, 398, 399, 400, 115, 174, 103, 139, 402,
+        389, 113, 395, 412, 358, 401, 148, 149, 202, 203, 78, 74,
+    };
+    for (size_t i = 0; i < sizeof(keypad) / sizeof(keypad[0]); i++) {
+        if (linux_to_harmony_rf_key(keypad[i]) == rf_code) return true;
     }
     return false;
 }
@@ -475,7 +487,7 @@ static bool nav_key_free(const uint16_t *keys, uint16_t rf_code) {
 static void nav_role_keys(uint16_t *keys) {
     memset(keys, 0, RF_NAV_ROLE_COUNT * sizeof(*keys));
     for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
-        uint16_t code = context_nav_key(r);
+        uint16_t code = nav_key_code(context_nav_key(r));
         if (code && nav_key_free(keys, code) && remote_has_key(code)) keys[r] = code;
     }
     if (!nav_keys_fall_back()) return;
@@ -502,6 +514,7 @@ uint16_t nav_role_key(int role) {
 
 int nav_role_of_key(uint16_t rf_code) {
     if (!rf_code) return -1;
+    rf_code = nav_key_code(rf_code);
     uint16_t keys[RF_NAV_ROLE_COUNT];
     nav_role_keys(keys);
     for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
@@ -511,7 +524,7 @@ int nav_role_of_key(uint16_t rf_code) {
     for (int r = 0; nav_keys_local_view() && r < RF_NAV_ROLE_COUNT; r++) {
         if (s_dpad_keys[r] == rf_code) return r;
     }
-    if (rf_code == 0x0225 && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
+    if (rf_code == 0x0224 && nav_keys_fall_back()) return RF_NAV_ROLE_BACK;
     return -1;
 }
 
@@ -533,8 +546,8 @@ const char *nav_key_label(uint16_t rf_code) {
         case 0x0050: return "Left";
         case 0x004F: return "Right";
         case 0x0058: return "OK";
+        case 0x0224:
         case 0x0225: return "Back";
-        case 0x0224: return "Prev";
         case 0x0065: return "Menu";
         case 0x0094: return "Exit";
         case 0x01FF: return "Info";

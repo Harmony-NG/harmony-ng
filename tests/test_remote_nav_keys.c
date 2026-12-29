@@ -13,9 +13,11 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <linux/input.h>
 
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
+#include "remote/remote_i18n.h"
 #include "remote/remote_input.h"
 #include "remote/remote_rf.h"
 #include "remote/remote_rf_sync.h"
@@ -59,6 +61,15 @@ static void run(const char *id) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", id);
 }
 
+/* The keys of the keypad (msp430_keymap in build/kernel6_remote/drivers/harmony_msp430.c) */
+static const int s_keypad[] = {
+    KEY_POWER, KEY_REWIND, KEY_RECORD, KEY_LEFT, KEY_OK, KEY_RIGHT, KEY_PLAY, KEY_PAUSE,
+    KEY_VOLUMEDOWN, KEY_DOWN, KEY_CHANNELDOWN, KEY_FORWARD, KEY_STOP, KEY_RED, KEY_GREEN,
+    KEY_YELLOW, KEY_VOLUMEUP, KEY_EXIT, KEY_UP, KEY_MENU, KEY_CHANNELUP, KEY_DVD, KEY_MUTE,
+    KEY_LIST, KEY_PREVIOUS, KEY_INFO, KEY_BLUE, KEY_PROG1, KEY_PROG2, KEY_PROG3, KEY_PROG4,
+    KEY_KPPLUS, KEY_KPMINUS,
+};
+
 int main(void) {
     printf("[*] test_remote_nav_keys\n");
     int p[2];
@@ -97,6 +108,8 @@ int main(void) {
     CHECK(nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT && nav_role_of_key(0x0050) == RF_NAV_ROLE_LEFT &&
           nav_role_of_key(0x0225) == RF_NAV_ROLE_BACK && nav_role_of_key(0x0FF2) == -1 && nav_keys_active(),
           "Watch TV: the D-pad, OK and Back drive the screen, Light On goes to the Hub");
+    CHECK(nav_role_of_key(linux_to_harmony_rf_key(KEY_PREVIOUS)) == RF_NAV_ROLE_BACK,
+          "Watch TV: the remotes' own Back button (412) has the role the map gives \"Back\"");
     run("-1");
     g_current_view = VIEW_ACTIVITIES;
     CHECK(nav_role_of_key(0x0FF2) == RF_NAV_ROLE_SELECT && nav_role_of_key(0x0FF4) == RF_NAV_ROLE_BACK &&
@@ -152,7 +165,8 @@ int main(void) {
                             for (int role = 0; role < RF_NAV_ROLE_COUNT; role++) {
                                 uint16_t key = nav_role_key(role);
                                 bool real = false;
-                                for (int c = 1; c < KEY_CNT; c++) real |= key && linux_to_harmony_rf_key(c) == key;
+                                for (size_t c = 0; c < sizeof(s_keypad) / sizeof(s_keypad[0]); c++)
+                                    real |= key && linux_to_harmony_rf_key(s_keypad[c]) == key;
                                 bool ha = key >= 0x0FF0 && key <= 0x0FF5;
                                 if (!real || key == 0x01EC || (ha && !remote_keys_activities_devices()) ||
                                     nav_role_of_key(key) != role) bad++;
@@ -173,6 +187,15 @@ int main(void) {
               nav_role_of_key(0x0FF2) == -1, "Ultimate, touch off, no navigation keys: the D-pad and OK drive the screen");
         g_touch_enabled = true;
         CHECK(nav_role_of_key(0x0052) == -1, "with touch on the D-pad goes to the Hub");
+        CHECK(nav_role_of_key(0x0224) == -1, "with touch on Back goes to the Hub");
+        g_current_view = VIEW_SETTINGS;
+        CHECK(nav_role_of_key(0x0224) == RF_NAV_ROLE_BACK, "Settings: the Back button goes back, touch on");
+        g_settings_subview = SETTINGS_VIEW_TOUCH;
+        g_selected_sub_item = 0;
+        execute_settings_action(0);
+        CHECK(!g_touch_enabled && strcmp(g_notice_msg, tr(STR_NOTICE_NAV_DPAD)) == 0,
+              "Ultimate: touch turned off names the D-pad, not the Elite's keys");
+        g_settings_subview = SETTINGS_VIEW_CATEGORIES;
 
         /* Settings from there with keys only: Back to the first page, once more to Settings, then
          * the system page and the pairing page */
@@ -194,6 +217,14 @@ int main(void) {
     CHECK(nav_role_of_key(0x0058) == RF_NAV_ROLE_SELECT, "not paired: OK is Select");
     handle_navigation_key(148, 1);
     CHECK(g_current_view == VIEW_PAIRING, "not paired: Select opens the pairing page");
+    g_current_view = VIEW_NOT_PAIRED;
+    memset(g_off_nav_keys, 0, sizeof(g_off_nav_keys));
+    g_nav_keys_per_activity = false;
+    handle_navigation_key(148, 1);
+    CHECK(g_touch_enabled && !nav_keys_active() && g_current_view == VIEW_PAIRING,
+          "not paired, touch on, no navigation keys at all: Select opens it too");
+    g_nav_keys_per_activity = true;
+    hub_act_flags("-1", legacy);
 
     g_physical_nav_enabled = true;
     g_current_view = VIEW_DEVICES;

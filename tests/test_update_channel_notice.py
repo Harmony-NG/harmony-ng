@@ -351,6 +351,37 @@ pick_official_branch
                          + [f"{STABLE}/VERSION"] * 3 + [f"{STABLE}/v2/VERSION"])
         self.assertEqual([u.split("/")[2] for u in reqs[7:]], ["raw.githubusercontent.com", "api.github.com", "api.github.com"])
 
+    def test_an_unread_release_notice(self):
+        (self.root / "data/harmony/VERSION").write_text("4.1.2\n")
+        self.v4_branch(STABLE, "4.1.3", installable=False)
+        fails = self.root / "fail_once"
+
+        def installable():
+            out = self.run_sh("", "check", "do_check", real_fetch=True)
+            self.assertFalse(fails.exists(), "each failure was used")
+            return json.loads(out.splitlines()[-1])["ota_installable"]
+
+        # two failed reads: the third one counts
+        fails.write_text(f"{STABLE}/release.json\n" * 2)
+        self.assertFalse(installable())
+        self.assertEqual(self.fetch_log("requests"), [f"{STABLE}/VERSION"] + [f"{STABLE}/release.json"] * 3)
+        # never read: what the last check found for this version of this source stays
+        fails.write_text(f"{STABLE}/release.json\n" * 3)
+        self.assertFalse(installable())
+        self.assertIn("ota_installable=0", (self.root / "data/harmony/update_state.conf").read_text())
+        # of another version, or of another source: it says nothing
+        (self.serve[STABLE] / "VERSION").write_text("4.1.4\n")
+        fails.write_text(f"{STABLE}/release.json\n" * 3)
+        self.assertTrue(installable())
+        conf = self.root / "data/harmony/update_state.conf"
+        conf.write_text(f"remote_version=4.1.4\nsource={BETA}\nota_installable=0\n")
+        fails.write_text(f"{STABLE}/release.json\n" * 3)
+        self.assertTrue(installable())
+        # read again: the notice decides, not the last check
+        conf.write_text(f"remote_version=4.1.4\nsource={STABLE}\nota_installable=0\n")
+        (self.serve[STABLE] / "release.json").write_text('{"version": "4.1.4", "ota_installable": true}')
+        self.assertTrue(installable())
+
     def test_a_v3_branch_names_its_release_in_v2(self):
         # ota4 before its first v4 release: VERSION 1.14.0 for the 1.x Hubs, the release in v2/VERSION
         (self.root / "data/harmony/VERSION").write_text("4.0.0\n")

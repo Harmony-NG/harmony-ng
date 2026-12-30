@@ -1465,16 +1465,22 @@ do_check() {
   # The release's notice (release.json, scripts/publish_ota.py): whether it installs over the
   # air. Optional: an older source has none. It is not signed, so it only words the notice
   # (apply decides on the signed manifest), counts only for the version found, and names no
-  # page: the page is always the project's GitHub release.
+  # page: the page is always the project's GitHub release. Every published branch has it: three
+  # tries, and when it still cannot be read, what the last check of this source found for this
+  # version stays (one failed read offered a release that only the release bundle installs).
   INSTALLABLE=1
   RELEASE_URL="https://github.com/Harmony-NG/harmony-ng/releases/tag/v${REMOTE_VER}"
   [ "$DEV_CHANNEL" = 1 ] && RELEASE_URL=$(dev_channel_url)
-  if download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1 || \
+  if download_retry "${REPO}/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 3 || \
      download_retry "${REPO}/v2/release.json?_=${TIMESTAMP}" /tmp/ota_rel.$$ 8 1; then
     if grep -q "\"version\": *\"v*${REMOTE_VER}\"" /tmp/ota_rel.$$ && \
        grep -q '"ota_installable": *false' /tmp/ota_rel.$$; then
       INSTALLABLE=0
     fi
+  elif grep -qx "source=${REPO}" /data/harmony/update_state.conf 2>/dev/null && \
+       grep -qx "remote_version=${REMOTE_VER}" /data/harmony/update_state.conf && \
+       grep -qx 'ota_installable=0' /data/harmony/update_state.conf; then
+    INSTALLABLE=0
   fi
   rm -f /tmp/ota_rel.$$ 2>/dev/null
 

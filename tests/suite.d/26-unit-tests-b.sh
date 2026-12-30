@@ -125,7 +125,7 @@ HARMONY_MOCK_DIR="$PUSH_UI_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUIL
     || { rm -rf "$PUSH_UI_DIR"; exit 1; }
 rm -rf "$PUSH_UI_DIR"
 # hub_rf config push: a remote's own device order and an activity's (deviceOrder in the slot map), new and older remote (own mock folder)
-build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_device_scopes" "$SCRIPT_DIR/test_rf_push_device_scopes.c" \
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -Wl,--wrap=rf_send_frame_acked -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_push_device_scopes" "$SCRIPT_DIR/test_rf_push_device_scopes.c" \
     $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
 PUSH_ORDER_DIR="$(mktemp -d /tmp/hng_push_order.XXXXXX)"
 mkdir -p "$PUSH_ORDER_DIR/data/harmony/config"

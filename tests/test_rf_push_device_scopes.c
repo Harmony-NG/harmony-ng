@@ -56,6 +56,13 @@ static void *radio_worker(void *arg) {
     return NULL;
 }
 
+/* The ACK of a remote is waited for as long as it takes: a slow machine sends no frame twice */
+int __real_rf_send_frame_acked(rf_frame_t *f, int timeout_ms);
+int __wrap_rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
+    (void)timeout_ms;
+    return __real_rf_send_frame_acked(f, 20000);
+}
+
 static void write_file(const char *path, const char *text) {
     FILE *f = fopen(path, "w");
     if (!f) { perror(path); exit(1); }

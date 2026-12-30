@@ -153,6 +153,7 @@ int main(void) {
     g_menu_open = true;
     g_is_switching_activity = true;
     g_factory_reset_stage = 1;
+    g_unpair_step = UNPAIR_NO_ANSWER;
     g_screen_on = false;
     t0 = get_monotonic_ms();
     pair_combo_key_event(174, 1);
@@ -169,6 +170,7 @@ int main(void) {
     CHECK(g_touch_enabled && g_cap_buttons_enabled && !g_is_switching_activity, "the rescue turns touch and the touch keys on");
     CHECK(!ui_help_active() && !ui_sleep_active() && !ui_apps_active(), "the rescue closes Help, the Sleep Timer and the Apps picker");
     CHECK(g_factory_reset_stage == 0, "the rescue ends a factory reset that was being confirmed");
+    CHECK(g_unpair_step == UNPAIR_OFF, "and an open question about unpairing");
     CHECK(g_screen_on, "the rescue lights the screen");
     CHECK(g_pairing_state == 2, "the rescue keeps the pairing");
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "-1");
@@ -186,6 +188,18 @@ int main(void) {
         CHECK(up == 3, "the rescue sends the release of both keys");
     }
     CHECK(!pair_combo_check(t0 + 3 * RESCUE_COMBO_HOLD_MS), "one hold is one rescue");
+    pair_combo_key_event(174, 0);
+    pair_combo_key_event(139, 0);
+
+    /* An unpair the Hub is asked for goes on, as when the user leaves the pairing screen */
+    g_current_view = VIEW_PAIRING;
+    g_unpair_step = UNPAIR_ASKING;
+    t0 = get_monotonic_ms();
+    pair_combo_key_event(174, 1);
+    pair_combo_key_event(139, 1);
+    CHECK(pair_combo_check(t0 + RESCUE_COMBO_HOLD_MS + 500) && g_current_view == VIEW_SETTINGS && g_unpair_step == UNPAIR_ASKING,
+          "the rescue leaves the pairing screen, the Hub is still asked");
+    g_unpair_step = UNPAIR_OFF;
     pair_combo_key_event(174, 0);
     pair_combo_key_event(139, 0);
 

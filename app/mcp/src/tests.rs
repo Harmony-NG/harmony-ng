@@ -10,7 +10,7 @@ use crate::{
 use rmcp::{model::GetPromptRequestParams, schemars};
 use serde_json::{json, Value};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpListener},
     sync::{
@@ -1098,6 +1098,61 @@ fn an_update_check_that_read_no_source_says_so() {
     assert!(err.message.contains("update source"), "{}", err.message);
     assert!(!err.to_json().to_string().contains("SECRET"));
     assert!(!check(500).message.contains("update source"));
+}
+
+#[test]
+fn an_update_check_of_an_older_hub_goes_by_last_check() {
+    // Those answer ok and "up to date" also when the source was not read.
+    struct Old {
+        last: [Option<Value>; 2],
+        checked: Cell<bool>,
+    }
+    impl Api for Old {
+        fn get(&self, path: &str) -> Reply {
+            if path != "/api/update-status" {
+                return Fake::new().get(path);
+            }
+            let mut status = json!({"ok":true,"current_version":"4.1.3"});
+            if let Some(v) = &self.last[usize::from(self.checked.get())] {
+                status["last_check"] = v.clone();
+            }
+            Ok(status)
+        }
+        fn post(&self, path: &str, _: Value) -> Reply {
+            assert_eq!(path, "/api/update-check");
+            self.checked.set(true);
+            Ok(
+                json!({"ok":true,"current_version":"4.1.3","remote_version":"4.1.3",
+                "update_available":false,"message":"up to date"}),
+            )
+        }
+        fn delete(&self, _: &str) -> Reply {
+            unreachable!()
+        }
+    }
+    let cfg = daily_config(true, true);
+    let hub = cfg.hub("lab").unwrap();
+    let check = |before: Option<Value>, after: Option<Value>| {
+        let old = Old {
+            last: [before, after],
+            checked: Cell::new(false),
+        };
+        api::execute(hub, &old, Operation::UpdateCheck { dry_run: false })
+    };
+    for (before, after) in [(json!(100), json!(100)), (json!(null), json!(null))] {
+        let err = check(Some(before), Some(after)).unwrap_err();
+        assert_eq!(err.code, Code::HubError);
+        assert!(err.message.contains("update source"), "{}", err.message);
+    }
+    // It moved, it is the first one, or the Hub knows no last_check.
+    for (before, after) in [
+        (Some(json!(100)), Some(json!(200))),
+        (Some(json!(null)), Some(json!(200))),
+        (None, None),
+    ] {
+        let good = check(before, after).unwrap();
+        assert_eq!(good["remote_version"], json!("4.1.3"));
+    }
 }
 
 #[test]

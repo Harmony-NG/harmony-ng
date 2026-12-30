@@ -2478,18 +2478,32 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                     "ota_installable": u["ota_installable"].as_bool(),
                 }));
             }
+            let unread = || {
+                ToolError::new(
+                    Code::HubError,
+                    "The Hub could not read its update source, so nothing was checked. Check the Hub's internet connection and its update channel.",
+                )
+            };
+            // An older Hub answers ok when it read nothing: there only last_check tells, which
+            // moves with every check the source answered (docs/API.md 2.1; one from before it has none).
+            let last_check = || {
+                let status = api.get("/api/update-status").ok()?;
+                status.get("last_check").cloned()
+            };
+            let before = last_check();
             // No custom repo or token overrides permitted through MCP.
             let resp = api.post("/api/update-check", json!({})).map_err(|e| {
                 // 502: the Hub works, its update source did not answer.
                 match e.detail.as_ref().map(|d| &d["status"]) {
-                    Some(status) if status == 502 => ToolError::new(
-                        Code::HubError,
-                        "The Hub could not read its update source, so nothing was checked. Check the Hub's internet connection and its update channel.",
-                    )
-                    .with_detail(json!({"status": 502})),
+                    Some(status) if status == 502 => unread().with_detail(json!({"status": 502})),
                     _ => e,
                 }
             })?;
+            if let Some(after) = last_check() {
+                if after.is_null() || before.as_ref() == Some(&after) {
+                    return Err(unread());
+                }
+            }
             Ok(json!({
                 "ok": resp["ok"].as_bool().unwrap_or(true),
                 "current_version": text(&resp["current_version"]),

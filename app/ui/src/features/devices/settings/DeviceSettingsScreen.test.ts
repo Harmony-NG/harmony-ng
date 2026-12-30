@@ -774,7 +774,7 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
   }
 
   const result = (sheet: ReturnType<typeof within>) =>
-    sheet.findByRole('button', { name: /^Use \d+ s$/ }, { timeout: 3000 });
+    sheet.findByRole('button', { name: /^Use \d+ s$/ });
 
   it('measures the reconnect delay with the wake command, and applies both to the form', async () => {
     const { http, snackbar } = setup('2002', undefined, unconnected);

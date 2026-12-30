@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phosphorPaths } from '../../../lib/icons/phosphor';
 import { routerContext } from '../../../lib/router/context';
-import { createRouter } from '../../../lib/router/router.svelte';
+import { createRouter } from '../../../test/harness/router';
 import { HubError } from '../../../lib/services/http';
 import type { ActivityStep, BtStatusEvent, Device, HubSnapshot } from '../../../lib/services/types';
 import { btStatusFixture } from '../../../test/fixtures/btStatus';

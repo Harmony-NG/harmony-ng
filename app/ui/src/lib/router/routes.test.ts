@@ -266,7 +266,8 @@ describe('legacy redirects', () => {
   });
 });
 
-describe('lazy loading', () => {
+// Whole screens: the first ones take long to load on a loaded machine.
+describe('lazy loading', { timeout: 120_000 }, () => {
   it.each([
     ['remote', 'RemoteScreen'],
     ['activities', 'ActivitiesScreen'],

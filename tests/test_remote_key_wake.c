@@ -355,6 +355,14 @@ static void key_event(int32_t value) {
     if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write key event");
 }
 
+static void send_key(int code, int value) {
+    struct input_event ev[2];
+    fill_event(&ev[0], EV_KEY, (uint16_t)code, value);
+    fill_event(&ev[1], EV_SYN, 0, 0);
+    if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
+    usleep(150000);
+}
+
 static void touch_event(uint16_t type, uint16_t code, int32_t value) {
     struct input_event ev;
     fill_event(&ev, type, code, value);

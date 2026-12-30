@@ -908,3 +908,12 @@ int chmod(const char *path, mode_t mode) {
     }
     return real_chmod(target, mode);
 }
+
+/* sync() writes out every file system of the machine: seconds on a busy one, longer than a client
+ * waits. The files of a mock Hub need no power-cut safety. */
+void sync(void) {
+    static void (*real_sync)(void) = NULL;
+    if (getenv("HARMONY_MOCK_DIR")) return;
+    if (!real_sync) real_sync = (void (*)(void))dlsym(RTLD_NEXT, "sync");
+    if (real_sync) real_sync();
+}

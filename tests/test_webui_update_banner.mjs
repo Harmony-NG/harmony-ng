@@ -396,17 +396,43 @@ await check.check('Check: a failed check on the Hub does not hide the version th
     const own = Object.create(HarmonyAppHubsNetwork.prototype);
     own.updateChannel = 'stable';
     own.devInvolved = false;
-    // the Hub could not reach the source: its answer is the installed version
+    // the Hub could not reach the source: 502, thrown as api_core.js does; the older Hubs' answer
+    // is 200 with the installed version
+    const why = 'Could not fetch remote version from https://raw.githubusercontent.com/Harmony-NG/harmony-ng/ota4';
+    let unread = () => { throw Object.assign(new Error(why), { status: 502,
+      data: { ok: false, status: 'source_unread', error: why, remote_version: '4.0.2' } }); };
+    let stat = { current_version: '4.0.2', remote_version: '4.0.2', update_available: false };
     own.client = {
-      checkUpdate: async () => ({ remote_version: '4.0.2' }),
-      getUpdateStatus: async () => ({ current_version: '4.0.2', remote_version: '4.0.2', update_available: false }),
+      checkUpdate: async () => unread(),
+      getUpdateStatus: async () => stat,
       saveSettings: async () => ({}), getSettings: async () => ({}),
     };
     const papp = new Proxy(own, { get: (t, k) => (k in t ? t[k] : () => {}) });
     await own.checkSoftwareUpdate.call(papp);
-    const text = document.getElementById('updateLog').textContent;
-    assert.match(text, /4\.1\.0/, 'the browser read 4.1.0');
-    assert.doesNotMatch(text, /up to date/i);
+    const text = () => document.getElementById('updateLog').textContent;
+    assert.match(text(), /Remote: v4\.1\.0/, 'the browser read 4.1.0');
+    assert.doesNotMatch(text(), /up to date/i);
+    assert.ok(text().includes(why), 'and the Hub says why it could not');
+    unread = () => ({ remote_version: '4.0.2' });
+    await own.checkSoftwareUpdate.call(papp);
+    assert.match(text(), /Remote: v4\.1\.0/, 'an older Hub');
+    assert.ok(!text().includes(why));
+    // another error, and a development channel: the check failed
+    unread = () => { throw Object.assign(new Error('nope'), { status: 500, data: null }); };
+    await own.checkSoftwareUpdate.call(papp);
+    assert.match(text(), /nope/);
+    assert.doesNotMatch(text(), /4\.1\.0/, 'another error is no answer');
+    unread = () => { throw Object.assign(new Error(why), { status: 502, data: { status: 'source_unread' } }); };
+    stat = { ...stat, channel: 'nightly' };
+    await own.checkSoftwareUpdate.call(papp);
+    assert.ok(text().includes(why));
+    assert.doesNotMatch(text(), /4\.1\.0/, 'a release is no answer for a development channel');
+    // neither the browser nor the Hub read the source: never "up to date"
+    globalThis.fetch = async () => new Response('', { status: 404 });
+    stat = { current_version: '4.0.2', remote_version: '4.0.2', update_available: false };
+    await own.checkSoftwareUpdate.call(papp);
+    assert.ok(text().includes(why));
+    assert.doesNotMatch(text(), /up to date/i, 'nobody read the source');
   } finally {
     globalThis.fetch = prevFetch;
   }

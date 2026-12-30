@@ -153,12 +153,20 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
       // v4-time64 (VERSION_TIME64), which no branch the browser reads says. A mirror's version
       // is the browser's (the Hub may not reach it).
       const repoArg = this.explicitRepo(repoInput);
-      const res = await this.client.checkUpdate(true, repoArg, tokenInput, repoArg ? remoteVer : '');
+      let hubErr = null;
+      const res = await this.client.checkUpdate(true, repoArg, tokenInput, repoArg ? remoteVer : '').catch((err) => {
+        // the Hub read no source (502): its answer holds what it knew before
+        if (!remoteVer || err.data?.status !== 'source_unread') throw err;
+        hubErr = err;
+        return err.data;
+      });
       const stat = await this.client.getUpdateStatus().catch(() => ({}));
+      // a development channel: only the Hub's check says what there is
+      if (hubErr && devInvolved(stat)) throw hubErr;
       if (log) {
         const hubVer = String(stat.remote_version || res.remote_version || '').replace(/^v/, '');
-        // official: the newer of the two (the Hub's may be the crossing; a failed check there
-        // leaves the installed version, and the browser's read still counts)
+        // official: the newer of the two (the Hub's may be the crossing; after a failed check
+        // there the browser's read still counts)
         const targetVer = repoArg ? (remoteVer || hubVer)
           : (hubVer && (!remoteVer || this.isVersionOlder(remoteVer, hubVer)) ? hubVer : remoteVer);
         const displayRemote = targetVer ? `v${targetVer}` : t('unknown_lc');
@@ -180,7 +188,7 @@ export class HarmonyAppHubsNetwork extends HarmonyAppAuthUsers {
               : !hasUpdate ? `✓ ${t('hub_is_up_to_date')}` + (bundleUrl ? `\n⚠️ ${tf('update_bundle_only', { version: noticeVer })} ${bundleUrl}` : '')
               : bundleUrl ? `⚠️ ${tf('update_bundle_only', { version: targetVer })} ${bundleUrl}`
               : `⚠️ ${tf('update_available_install', { version: displayRemote })}`
-          });
+          }) + (hubErr ? `\n⚠️ ${tf('update_check_failed_msg', { error: hubErr.message })}` : '');
       }
     } catch (err) {
       if (log) log.textContent = tf('update_check_failed_msg', { error: err.message });

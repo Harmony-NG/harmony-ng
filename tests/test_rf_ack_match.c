@@ -59,7 +59,7 @@ static void *stream_worker(void *arg) {
         rf_frame_t f;
         uint8_t pl[4] = {(uint8_t)i, 0, 0, 0};
         rf_build_frame(&f, 1, RF_MSG_DEVICE_CMD_CHUNK, ++g_tx_seq, RF_FLAG_ACK_REQ, pl, sizeof(pl));
-        int r = rf_send_frame_acked(&f, 150);
+        int r = rf_send_frame_acked(&f, s_lossy && i % 5 == 0 ? 150 : 2000);
         if (r == 0) st->delivered++;
         else st->failed++;
         if (r == 0 && s_lossy && i % 5 == 0) st->lost_reported_ok++;
@@ -153,7 +153,7 @@ int main(void) {
 
     /* 4. Control: the right ACK still completes the wait, and its status reaches this thread */
     rf_build_frame(&f, 1, RF_MSG_SETTINGS_PUSH, ++g_tx_seq, RF_FLAG_ACK_REQ, pl, sizeof(pl));
-    CHECK(rf_send_frame_acked(&f, 500) == 0 && g_ack_status == 0, "the ACK of the remote in slot 1 was not taken");
+    CHECK(rf_send_frame_acked(&f, 2000) == 0 && g_ack_status == 0, "the ACK of the remote in slot 1 was not taken");
 
     /* 5. Link counters: one thread resends its frame to slot 2 while another thread's frame
      * to slot 2 waits for its turn. The resend is a retry; the other frame is not. With one

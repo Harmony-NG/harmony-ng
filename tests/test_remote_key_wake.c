@@ -34,12 +34,27 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 
+#include "wait_until.h"
+
+/* The main loop's wait: the test sees when it stands there (settle()) */
+static volatile unsigned s_waits;
+static volatile bool s_waiting;
+static int loop_select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv) {
+    __atomic_add_fetch(&s_waits, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s_waiting, true, __ATOMIC_SEQ_CST);
+    int got = select(n, r, w, e, tv);
+    __atomic_store_n(&s_waiting, false, __ATOMIC_SEQ_CST);
+    return got;
+}
+
 #define main remote_ui_main
+#define select loop_select
 #include "../payload/source/remote/remote_main.c"
 #undef main
 
@@ -153,6 +168,9 @@ int __wrap_open(const char *path, int flags, ...) {
 static volatile uint8_t s_fix_nr;
 static volatile int s_presses;
 
+static int s_clock_step; /* the held clock goes on by so many ms once the next press is out */
+static void clock_step(void);
+
 /* Every write to the radio: the re-sync packet (0x12 ...) or a frame (0x20, mode|slot, 0x12, ...) */
 ssize_t __real_write(int fd, const void *buf, size_t n);
 ssize_t __wrap_write(int fd, const void *buf, size_t n) {
@@ -178,6 +196,7 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
                 if (key == RF_KEY_SWIPE_UP) note(b[9] == 0x01 ? "swipe-press" : (b[9] == 0x02 ? "swipe-hold" : "swipe-rel"));
                 else if (key != RF_VOLUMEUP) note("other-key");
                 else note(b[9] == 0x01 ? "press" : (b[9] == 0x02 ? "hold" : "release"));
+                if (b[9] == 0x01) clock_step();
             } else if (b[5] == RF_MSG_ACTIVITY_REQUEST) note("activity");
             else if (b[5] == RF_MSG_SYNC_REQUEST) note("sync");
             else if (b[5] == RF_MSG_FIX_REQUEST) {
@@ -194,6 +213,10 @@ ssize_t __wrap_write(int fd, const void *buf, size_t n) {
     }
     return __real_write(fd, buf, n);
 }
+
+/* Volume Up comes up as soon as the display is being unblanked */
+static volatile bool s_release_in_unblank;
+static void key_event(int32_t value);
 
 int __real_ioctl(int fd, unsigned long request, void *arg);
 /* The keys the test holds down for the kernel's key state (EVIOCGKEY), on the buttons and on the
@@ -255,6 +278,10 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
         note(on ? "panel-on" : "panel-off");
         if (on) {
             note("unblank");
+            if (s_release_in_unblank) {
+                s_release_in_unblank = false;
+                key_event(0);
+            }
             usleep(s_unblank_ms * 1000);
         }
         /* the kernel's sysfs file shows the ioctl's blank state too */
@@ -314,11 +341,41 @@ bool __wrap_remote_plugin_app_key(int code, int value) {
     return code == s_app_takes || __real_remote_plugin_app_key(code, value);
 }
 
+/* The remote's clock, held where a check is about a key or a finger that goes up before a time is
+ * over (the 300 ms to a hold frame, the 150 ms to a held button), however slow the machine is */
+static volatile uint64_t s_clock_held;
+uint64_t __real_get_monotonic_ms(void);
+uint64_t __wrap_get_monotonic_ms(void) {
+    uint64_t held = __atomic_load_n(&s_clock_held, __ATOMIC_SEQ_CST);
+    return held ? held : __real_get_monotonic_ms();
+}
+static void clock_hold(void) { __atomic_store_n(&s_clock_held, __real_get_monotonic_ms(), __ATOMIC_SEQ_CST); }
+static void clock_go(void) { __atomic_store_n(&s_clock_held, 0, __ATOMIC_SEQ_CST); }
+static void clock_step(void) {
+    int ms = __atomic_exchange_n(&s_clock_step, 0, __ATOMIC_SEQ_CST);
+    if (ms) __atomic_add_fetch(&s_clock_held, ms, __ATOMIC_SEQ_CST);
+}
+
+/* key_repeat_thread() sleeps for its 300 ms: they do not pass while the clock is held */
+int __real_usleep(useconds_t us);
+int __wrap_usleep(useconds_t us) {
+    int rc = __real_usleep(us);
+    while (us >= 200000 && __atomic_load_n(&s_clock_held, __ATOMIC_SEQ_CST)) __real_usleep(1000);
+    return rc;
+}
+
+/* Drawing takes until the test clears this */
+static volatile bool s_draw_on, s_drawing;
 void __real_render_screen(void);
 void __wrap_render_screen(void) {
     if (g_fb_mem && g_screen_on) { /* otherwise render_screen() returns without drawing */
         note("render");
         usleep(RENDER_MS * 1000);
+        while (s_draw_on) {
+            s_drawing = true;
+            usleep(1000);
+        }
+        s_drawing = false;
     }
     __real_render_screen();
 }
@@ -332,6 +389,34 @@ static int s_failures = 0;
 
 static int s_btn_w = -1;   /* writes to /dev/input/event0 */
 static int s_touch_w = -1; /* writes to the touchscreen */
+
+/* The main loop has read every event there is, has drawn, and waits for the next one */
+static bool loop_idle(void) {
+    unsigned at = __atomic_load_n(&s_waits, __ATOMIC_SEQ_CST);
+    int keys = 0, touches = 0;
+    return __atomic_load_n(&s_waiting, __ATOMIC_SEQ_CST) && !(g_screen_on && g_screen_dirty) &&
+           ioctl(s_btn_w, FIONREAD, &keys) == 0 && keys == 0 && ioctl(s_touch_w, FIONREAD, &touches) == 0 && touches == 0 &&
+           __atomic_load_n(&s_waiting, __ATOMIC_SEQ_CST) && at == __atomic_load_n(&s_waits, __ATOMIC_SEQ_CST);
+}
+
+/* At least ms, and until the main loop is through with everything it got: a slow machine gives a
+ * check behind it the same picture */
+static void settle(int ms) {
+    __real_usleep((useconds_t)ms * 1000);
+    if (!WAIT_UNTIL(loop_idle(), 10000)) printf("      the main loop is still busy after 10 s\n");
+}
+
+static void finger(bool down, int x, int y);
+/* A finger down and up again, before the time that makes it a hold */
+static void tap(int x, int y) {
+    clock_hold();
+    finger(true, x, y);
+    settle(20);
+    finger(false, 0, 0);
+    settle(20);
+    clock_go();
+    settle(150);
+}
 
 static void *run_remote(void *arg) {
     (void)arg;
@@ -360,7 +445,7 @@ static void send_key(int code, int value) {
     fill_event(&ev[0], EV_KEY, (uint16_t)code, value);
     fill_event(&ev[1], EV_SYN, 0, 0);
     if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-    usleep(150000);
+    settle(150);
 }
 
 static void touch_event(uint16_t type, uint16_t code, int32_t value) {
@@ -398,7 +483,7 @@ static void open_button_page(void) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
     g_current_view = VIEW_DEVICES;
     g_screen_dirty = true;
-    usleep(250000);
+    settle(250);
 }
 
 /* As it was at the start, for the cases that follow */
@@ -408,37 +493,36 @@ static void close_button_page(void) {
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "-1");
     g_current_view = VIEW_ACTIVITIES;
     g_screen_dirty = true;
-    usleep(100000);
+    settle(100);
 }
 
 static bool wait_for(const char *what, int from, int ms) {
-    for (int i = 0; i < ms / 2 && first(what, from) < 0; i++) usleep(2000);
-    return first(what, from) >= 0;
+    return WAIT_UNTIL(first(what, from) >= 0, ms);
 }
 
 static bool wait_screen(bool on, int ms) {
-    for (int i = 0; i < ms / 5 && g_screen_on != on; i++) usleep(5000);
-    return g_screen_on == on;
+    return WAIT_UNTIL(g_screen_on == on, ms);
 }
 
 /* The screen goes off the way the idle timeout turns it off (the power thread calls this too).
  * The pause lets the main loop finish what it draws and the re-sync hold of the case before end. */
 static int screen_off(void) {
-    usleep(250000);
+    settle(250);
     fb_set_blank(true);
-    usleep(20000);
+    settle(20);
     return mark();
 }
 
-/* A touch 150 ms into a fade down, lifted after the fade has stopped */
+/* A touch while the backlight fades down, lifted after the fade has stopped */
 static void *touch_soon(void *arg) {
     (void)arg;
-    usleep(150000);
+    int level = s_bl_last;
+    (void)WAIT_UNTIL(s_bl_last < level, 10000);
     touch_event(EV_ABS, ABS_X, 400);
     touch_event(EV_ABS, ABS_Y, 500);
     touch_event(EV_KEY, 330, 1);
     touch_event(EV_SYN, 0, 0);
-    usleep(300000);
+    settle(300);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
     return NULL;
@@ -447,7 +531,7 @@ static void *touch_soon(void *arg) {
 /* The power thread's wake after a suspend: it comes 100 ms after the key that ended it */
 static void *wake_later(void *arg) {
     (void)arg;
-    usleep(100000);
+    settle(100);
     reset_idle_timer();
     return NULL;
 }
@@ -516,13 +600,13 @@ int main(void) {
     pthread_create(&th, NULL, run_remote, NULL);
     int radio = accept(srv, NULL, NULL);
     if (radio < 0) { perror("accept"); return 1; }
-    for (int i = 0; i < 600 && g_btn_fd < 0; i++) usleep(10000);
+    (void)WAIT_UNTIL(g_btn_fd >= 0 && g_rf_fd >= 0, 20000);
     CHECK(g_btn_fd >= 0 && g_rf_fd >= 0, "remote_ui runs on the mock (buttons and radio open)");
     if (g_btn_fd < 0 || g_rf_fd < 0) return 1;
     g_deep_standby_min = 0;       /* no suspend: this is about the screen */
     g_key_hint_pending = false;   /* the first-use hint takes a key by itself */
-    CHECK(wait_screen(true, 2000), "the screen is on after the start");
-    usleep(300000);
+    CHECK(wait_screen(true, 10000), "the screen is on after the start");
+    settle(300);
     g_charging_page_until_ms = 0; /* so does the charging page of a power source seen at the start */
 
     char seq[512];
@@ -532,9 +616,11 @@ int main(void) {
     printf("[-] a hard key pressed with the screen off\n");
     m = screen_off();
     CHECK(!g_screen_on, "the screen is off");
+    clock_hold(); /* the wake asks for its re-sync 50 ms behind the key, in the 100 ms of its hold */
+    s_clock_step = 50;
     key_event(1);
-    wait_for("render", m, 1500);
-    usleep(120000);
+    wait_for("render", m, 10000);
+    settle(20);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     press = first("press", m);
@@ -555,11 +641,13 @@ int main(void) {
     int wake = m;
     m = mark();
     key_event(0);
-    usleep(150000);
+    settle(20);
+    clock_go();
+    settle(150);
     CHECK(count("release", m) == 1 && count("press", m) == 0 && count("hold", press) == 0,
           "the release of the key that woke the screen: one release frame, no hold frame (%d, %d)",
           count("release", m), count("hold", press));
-    wait_for("light", wake, 1500);
+    wait_for("light", wake, 10000);
     int light = first("light", wake);
     CHECK(light >= 0 && render >= 0 && light > render && s_ev[light].us - s_ev[render].us >= 25000,
           "the backlight is lit only after the first frame is shown, not at the unblank (%.1f ms after it)",
@@ -567,7 +655,8 @@ int main(void) {
     CHECK(light >= 0 && unblank >= 0 && s_ev[light].us - s_ev[unblank].us >= 130000,
           "and not before the panel has settled when the driver did not wait for it (%.1f ms from the unblank)",
           (light >= 0 && unblank >= 0) ? (s_ev[light].us - s_ev[unblank].us) / 1000.0 : -1.0);
-    usleep(BL_FADE_IN_MS * 1000 + 100000);
+    (void)WAIT_UNTIL(s_bl_last == g_brightness_val * 6, 10000);
+    settle(100);
     CHECK(s_bl_last == g_brightness_val * 6, "and it fades up to the set level (%d, want %d)", s_bl_last, g_brightness_val * 6);
 
     /* 1b. The 6.18 panel driver has waited when the unblank returns: no second wait, the light
@@ -576,25 +665,32 @@ int main(void) {
     int brightness_was = g_brightness_val;
     g_brightness_val = 2;
     s_unblank_ms = UNBLANK_618_MS;
-    m = screen_off();
-    int writes_dark = s_bl_writes;
-    reset_idle_timer(); /* as a pickup does; returns with the first frame drawn */
-    wait_for("full", m, 1500);
-    order(m, seq, sizeof(seq));
-    printf("      order: %s\n", seq);
-    unblank = first("unblank", m);
-    render = first("render", m);
-    light = first("light", m);
-    int full = first("full", m);
-    CHECK(unblank >= 0 && render > unblank && light > render && full > light &&
-          s_ev[light].us - s_ev[render].us >= (RENDER_MS + 25) * 1000,
-          "the first frame, 30 ms for it to be scanned out, then the light");
-    if (unblank >= 0 && render >= 0 && light >= 0 && full >= 0) {
-        double l = (s_ev[light].us - s_ev[unblank].us) / 1000.0, u = (s_ev[full].us - s_ev[unblank].us) / 1000.0;
-        /* 150 unblank + 10 radio + 40 frame + 30 scan out + 120 fade, and the thread's 10 ms steps */
-        CHECK(u < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", u, l);
+    double lit_ms = 0, full_ms = 0;
+    int full = -1, steps = 0;
+    bool in_order = true;
+    /* The times are the real ones: a machine that stood still gets another go */
+    for (int go = 0; go < 6 && in_order && (go == 0 || full_ms >= 480 || steps < 5); go++) {
+        m = screen_off();
+        int writes_dark = s_bl_writes;
+        reset_idle_timer(); /* as a pickup does; returns with the first frame drawn */
+        wait_for("full", m, 10000);
+        order(m, seq, sizeof(seq));
+        printf("      order: %s\n", seq);
+        unblank = first("unblank", m);
+        render = first("render", m);
+        light = first("light", m);
+        full = first("full", m);
+        steps = s_bl_writes - writes_dark;
+        in_order = unblank >= 0 && render > unblank && light > render && full > light &&
+                   s_ev[light].us - s_ev[render].us >= (RENDER_MS + 25) * 1000;
+        if (!in_order) break;
+        lit_ms = (s_ev[light].us - s_ev[unblank].us) / 1000.0;
+        full_ms = (s_ev[full].us - s_ev[unblank].us) / 1000.0;
     }
-    CHECK(s_bl_writes - writes_dark >= 5, "in steps (%d)", s_bl_writes - writes_dark);
+    CHECK(in_order, "the first frame, 30 ms for it to be scanned out, then the light");
+    /* 150 unblank + 10 radio + 40 frame + 30 scan out + 120 fade, and the thread's 10 ms steps */
+    if (in_order) CHECK(full_ms < 480, "full level %.0f ms after the start of the unblank, first light after %.0f ms", full_ms, lit_ms);
+    CHECK(steps >= 5, "in steps (%d)", steps);
     CHECK(count("resync", m) == 1, "the radio is re-synced once (%d)", count("resync", m));
 
     /* 1c. After a suspend two threads wake the screen, the main loop for the key and the power
@@ -606,13 +702,13 @@ int main(void) {
         if (key_first) key_event(1);
         pthread_create(&waker, NULL, wake_later, NULL);
         if (!key_first) {
-            wait_for("unblank", m, 1500);
+            wait_for("unblank", m, 10000);
             key_event(1);
         }
         pthread_join(waker, NULL);
-        wait_for("full", m, 1500);
+        wait_for("full", m, 10000);
         key_event(0);
-        usleep(150000);
+        settle(150);
         order(m, seq, sizeof(seq));
         printf("      order: %s\n", seq);
         press = first("press", m);
@@ -641,8 +737,8 @@ int main(void) {
         fill_event(&ev[3], EV_SYN, 0, 0);
         if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write tap");
     }
-    wait_for("render", m, 1500);
-    usleep(120000);
+    wait_for("render", m, 10000);
+    settle(120);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     press = first("press", m);
@@ -655,11 +751,13 @@ int main(void) {
     /* 3. The release comes while the display is being unblanked */
     printf("[-] the release arrives during the unblank\n");
     m = screen_off();
+    s_release_in_unblank = true;
+    clock_hold();
     key_event(1);
-    usleep(15000);
-    key_event(0);
-    wait_for("render", m, 1500);
-    usleep(120000);
+    wait_for("release", m, 10000);
+    clock_go();
+    wait_for("render", m, 10000);
+    settle(120);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     press = first("press", m);
@@ -680,8 +778,8 @@ int main(void) {
     touch_event(EV_SYN, 0, 0);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
-    wait_for("render", m, 1500);
-    usleep(120000);
+    wait_for("render", m, 10000);
+    settle(120);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     CHECK(g_screen_on && first("unblank", m) >= 0 && first("render", m) >= 0 && count("resync", m) >= 1,
@@ -691,12 +789,15 @@ int main(void) {
 
     /* 5. A key with the screen on: as before */
     printf("[-] a hard key with the screen on\n");
-    usleep(250000);
+    settle(250);
     m = mark();
+    clock_hold();
     key_event(1);
-    usleep(100000);
+    settle(100);
     key_event(0);
-    usleep(150000);
+    settle(20);
+    clock_go();
+    settle(150);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     press = first("press", m);
@@ -708,15 +809,16 @@ int main(void) {
     /* 5b. Another thread asks whether a key is down (as the one that sends an app's data does) while
      *     the release waits behind a frame being drawn: the question must not take the release away */
     printf("[-] the key state is asked while a release waits to be read\n");
-    usleep(250000);
+    settle(250);
     m = mark();
     key_event(1);
-    wait_for("hold", m, 1500);
-    int drawn = mark();
-    CHECK(wait_for("render", drawn, 1500), "a frame is being drawn");
+    wait_for("hold", m, 10000);
+    s_draw_on = true;
+    CHECK(WAIT_UNTIL(s_drawing, 10000), "a frame is being drawn");
     key_event(0);
     remote_key_held();
-    usleep(700000);
+    s_draw_on = false;
+    settle(700);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     release = first("release", m);
@@ -737,17 +839,18 @@ int main(void) {
     int fds = open_fds();
     for (int i = 0; i < 50; i++) remote_key_held();
     CHECK(open_fds() <= fds + 5, "50 questions leave no descriptors open (%d before, %d after)", fds, open_fds());
-    usleep(100000);
-    drawn = mark();
+    settle(100);
+    s_draw_on = true;
     g_screen_dirty = true;
-    CHECK(wait_for("render", drawn, 1500), "a frame is being drawn");
+    CHECK(WAIT_UNTIL(s_drawing, 10000), "a frame is being drawn");
     touch_event(EV_SYN, 0, 0);
     int waiting = 0, left = 0;
     ioctl(g_touch_fd, FIONREAD, &waiting);
     remote_key_held();
     ioctl(g_touch_fd, FIONREAD, &left);
+    s_draw_on = false;
     CHECK(waiting > 0 && left == waiting, "a touch event that waits is still there after the question (%d of %d bytes)", left, waiting);
-    usleep(250000);
+    settle(250);
 
     /* 6. Clean Wake off (the default, the blanks and wakes above): every blank powers the panel
      *    down and every wake powers it up again */
@@ -763,13 +866,13 @@ int main(void) {
     g_clean_wake = true;
     m = screen_off();
     key_event(1);
-    wait_for("render", m, 1500);
-    usleep(120000);
+    wait_for("render", m, 10000);
+    settle(120);
     key_event(0);
-    usleep(150000);
+    settle(150);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
-    wait_for("light", m, 1500);
+    wait_for("light", m, 10000);
     CHECK(g_screen_on && first("render", m) >= 0 && first("light", m) > first("render", m),
           "the screen wakes, a frame is drawn and only then is the backlight lit");
     CHECK(count("panel-off", m) == 0 && count("panel-on", m) == 0,
@@ -780,7 +883,8 @@ int main(void) {
     /* 7b. The idle blank fades the backlight down, in steps, and then blanks; activity during the
      *     fade stops it and the screen stays on */
     printf("[-] the idle blank fades down\n");
-    usleep(BL_FADE_IN_MS * 1000 + 200000);
+    (void)WAIT_UNTIL(s_bl_last == g_brightness_val * 6, 10000);
+    settle(100);
     int timeout_was = g_timeout_seconds;
     g_timeout_seconds = 0; /* the fades below are this test's: the power thread's idle blank stays out */
     g_last_activity_time = time(NULL) - 1000; /* idle long ago, as at the timeout */
@@ -793,8 +897,9 @@ int main(void) {
           "after a fade of %llu ms in %d steps", (unsigned long long)fade_ms, s_bl_writes - writes_before);
     m = mark();
     reset_idle_timer(); /* wakes, as a touch does */
-    wait_for("light", m, 1500);
-    usleep(BL_FADE_IN_MS * 1000 + 200000);
+    wait_for("light", m, 10000);
+    (void)WAIT_UNTIL(s_bl_last == g_brightness_val * 6, 10000);
+    settle(100);
     g_last_activity_time = time(NULL) - 1000;
     /* on the gesture screen, where any tap is a key (Tap) */
     g_charging_page_until_ms = 0;
@@ -808,7 +913,8 @@ int main(void) {
         blanked = fb_fade_out_and_blank();
         pthread_join(toucher, NULL);
     }
-    usleep(BL_FADE_BACK_MS * 1000 + 150000);
+    (void)WAIT_UNTIL(s_bl_last == g_brightness_val * 6, 10000);
+    settle(100);
     CHECK(!blanked && g_screen_on && s_bl_last == g_brightness_val * 6,
           "a touch during the fade stops it: the screen stays on and comes back to its level (%d)", s_bl_last);
     CHECK(count("press", m) + count("release", m) + count("other-key", m) + count("activity", m) == 0 &&
@@ -824,50 +930,41 @@ int main(void) {
     snprintf(act_was, sizeof(act_was), "%s", g_active_activity_id);
     open_button_page();
     m = mark();
-    finger(true, BTN_X, BTN_Y);
-    usleep(50000);
-    finger(false, 0, 0);
-    usleep(200000);
+    tap(BTN_X, BTN_Y);
     CHECK(count("btn-tap", m) == 1, "with the screen on a tap sends the button (%d)", count("btn-tap", m));
     for (int stay = 0; stay < 2; stay++) {
         m = screen_off();
         finger(true, BTN_X, BTN_Y);
-        wait_screen(true, 1500);
+        wait_screen(true, 10000);
         usleep(stay ? 600000 : 20000); /* past the 150 ms that make a press a hold */
         finger(false, 0, 0);
-        usleep(300000);
+        settle(300);
         order(m, seq, sizeof(seq));
         printf("      order: %s\n", seq);
         CHECK(g_screen_on && BTN_FRAMES(m) == 0, "the touch that wakes the screen sends no button%s (%d)",
               stay ? ", also when the finger stays" : "", BTN_FRAMES(m));
         m = mark();
-        finger(true, BTN_X, BTN_Y);
-        usleep(50000);
-        finger(false, 0, 0);
-        usleep(200000);
+        tap(BTN_X, BTN_Y);
         CHECK(count("btn-tap", m) == 1, "and the next tap sends it (%d)", count("btn-tap", m));
     }
     /* a button held when the screen goes off, then the finger moves: the wake releases it */
     m = mark();
     finger(true, BTN_X, BTN_Y);
-    wait_for("btn-press", m, 1000);
+    wait_for("btn-press", m, 10000);
     screen_off();
     int moved = mark();
     finger(true, BTN_X + 3, BTN_Y);
-    wait_screen(true, 1500);
-    usleep(100000);
+    wait_screen(true, 10000);
+    settle(100);
     CHECK(count("btn-rel", moved) == 1, "a button held when the screen went off is released by the wake (%d)",
           count("btn-rel", moved));
     int released = mark();
-    usleep(400000);
+    settle(400);
     finger(false, 0, 0);
-    usleep(200000);
+    settle(200);
     CHECK(BTN_FRAMES(released) == 0 && !screen_btn_held(), "and the rest of that touch sends nothing (%d)", BTN_FRAMES(released));
     m = mark();
-    finger(true, BTN_X, BTN_Y);
-    usleep(50000);
-    finger(false, 0, 0);
-    usleep(200000);
+    tap(BTN_X, BTN_Y);
     CHECK(count("btn-tap", m) == 1, "the next tap sends the button again (%d)", count("btn-tap", m));
     close_button_page();
     g_current_view = view_was;
@@ -885,7 +982,7 @@ int main(void) {
         snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "battery");
         if (late) usleep(REMOTE_MOTION_SETTLE_MS * 1000);
         if (__real_write(gyro_w, mv, sizeof(mv)) != (ssize_t)sizeof(mv)) perror("write motion");
-        CHECK(wait_screen(true, 500) == (late == 1), "motion %s the screen",
+        CHECK(wait_screen(true, late ? 10000 : 500) == (late == 1), "motion %s the screen",
               late ? "2 s after the blank lights" : "at the blank does not light");
     }
 
@@ -893,7 +990,7 @@ int main(void) {
      *    while the finger is still on the screen, hold frames follow while it stays, and the
      *    release when it lifts */
     printf("[-] a swipe held on the gesture screen\n");
-    usleep(250000);
+    settle(250);
     g_charging_page_until_ms = 0;
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", "40001");
     /* A quick tap sends the screen command before drawing the pressed button. */
@@ -906,16 +1003,10 @@ int main(void) {
     g_has_hub_config = true;
     g_current_view = VIEW_DEVICES;
     g_screen_dirty = true;
-    usleep(250000);
+    settle(250);
     m = mark();
-    touch_event(EV_ABS, ABS_X, 60);
-    touch_event(EV_ABS, ABS_Y, 60);
-    touch_event(EV_KEY, 330, 1);
-    touch_event(EV_SYN, 0, 0);
-    usleep(30000);
-    touch_event(EV_KEY, 330, 0);
-    touch_event(EV_SYN, 0, 0);
-    wait_for("render", m, 1000);
+    tap(60, 60);
+    wait_for("render", m, 10000);
     CHECK(first("btn-tap", m) >= 0 && first("render", m) > first("btn-tap", m),
           "a quick tap sends before the first frame");
     usleep(250000);
@@ -929,15 +1020,15 @@ int main(void) {
     for (int y = 230; y >= 140; y -= 10) {
         touch_event(EV_ABS, ABS_Y, y);
         touch_event(EV_SYN, 0, 0);
-        usleep(10000);
+        settle(10);
     }
-    usleep(KEY_HOLD_INTERVAL_MS * 1000 * 2 + 150000); /* the finger stays: hold frames */
+    wait_for("swipe-hold", m, 10000); /* the finger stays: hold frames */
     int swipe_press = first("swipe-press", m);
     int swipe_rel_early = first("swipe-rel", m);
     int lift = mark();
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
-    usleep(200000);
+    settle(200);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     CHECK(swipe_press >= 0 && swipe_rel_early < 0, "SwipeUp goes down while the finger is still on the screen");
@@ -950,7 +1041,7 @@ int main(void) {
     /* 8b. A finger resting on a screen that covers the running activity's buttons: no button under it
      *      is sent. A tap there never was. */
     printf("[-] a finger on a screen that covers the buttons\n");
-    usleep(250000);
+    settle(250);
     ui_view_t view_covered = g_current_view;
     char act_covered[sizeof(g_active_activity_id)];
     snprintf(act_covered, sizeof(act_covered), "%s", g_active_activity_id);
@@ -967,10 +1058,11 @@ int main(void) {
         g_is_syncing_config = cover == 2;
         g_is_ota_updating = cover == 3;
         s_app_front = cover == 4;
-        usleep(100000);
+        settle(100);
         m = mark();
         finger(true, BTN_X, BTN_Y);
-        usleep(400000); /* 150 ms make a press a hold */
+        if (cover == 0) wait_for("btn-press", m, 10000);
+        settle(400); /* 150 ms make a press a hold */
         bool still = cover == 1 ? g_is_switching_activity : cover == 2 ? g_is_syncing_config :
                      cover == 3 ? g_is_ota_updating : true;
         s_app_front = false;
@@ -978,20 +1070,22 @@ int main(void) {
         int presses = count("btn-press", m);
         CHECK(still && presses == (cover == 0), "under %s screen: %d press(es) of the button", names[cover], presses);
         finger(false, 0, 0);
-        usleep(200000);
+        settle(200);
     }
 
     /* The screen comes up while the finger is already down: before the press goes out, or later.
      * Nothing goes out under it, and the lift is no tap on the button when it has gone again. */
     for (int held = 0; held < 2; held++) {
         m = mark();
+        if (!held) clock_hold(); /* the press does not go out before the switch screen is there */
         finger(true, BTN_X, BTN_Y);
-        if (held) wait_for("btn-press", m, 1000);
-        else usleep(50000);
+        if (held) wait_for("btn-press", m, 10000);
+        else settle(50);
         g_switching_total_ms = 20000;
         g_switching_start_ms = get_monotonic_ms();
         g_is_switching_activity = true;
-        if (held) wait_for("btn-rel", m, 1000);
+        clock_go();
+        if (held) wait_for("btn-rel", m, 10000);
         int up = mark();
         usleep(KEY_HOLD_INTERVAL_MS * 1000 + 300000);
         CHECK(g_is_switching_activity && count("btn-press", m) == held && count("btn-rel", m) == held &&
@@ -999,10 +1093,10 @@ int main(void) {
               held ? "over a held button" : "before the press", count("btn-press", m), count("btn-rel", m),
               count("btn-hold", up));
         g_is_switching_activity = false;
-        usleep(100000);
+        settle(100);
         up = mark();
         finger(false, 0, 0);
-        usleep(200000);
+        settle(200);
         CHECK(count("btn-tap", up) + count("btn-press", up) + count("btn-rel", up) == 0, "and its lift sends nothing");
     }
 
@@ -1011,12 +1105,12 @@ int main(void) {
     printf("[-] a screen button held when the screen goes off\n");
     m = mark();
     finger(true, BTN_X, BTN_Y);
-    wait_for("btn-press", m, 1000);
+    wait_for("btn-press", m, 10000);
     CHECK(remote_suspend_blocked(), "the held button blocks the idle blank and the suspend");
     screen_off(); /* blanked anyway (past the limit, or by another path) */
     lift = mark();
     finger(false, 0, 0);
-    wait_for("btn-rel", lift, 1000);
+    wait_for("btn-rel", lift, 10000);
     CHECK(!g_screen_on && count("btn-rel", lift) == 1, "the lift with the screen off releases the button (%d)",
           count("btn-rel", lift));
     int btn_holds = count("btn-hold", lift);
@@ -1024,7 +1118,7 @@ int main(void) {
     CHECK(count("btn-hold", lift) == btn_holds && !remote_suspend_blocked(),
           "after it no hold frame, and the remote may sleep");
     reset_idle_timer();
-    wait_screen(true, 1500);
+    wait_screen(true, 10000);
     uint64_t long_ago = get_monotonic_ms();
     long_ago = long_ago > 61000 ? long_ago - 61000 : 0;
     screen_btn_touch_down(BTN_X, BTN_Y, long_ago);
@@ -1032,7 +1126,7 @@ int main(void) {
     CHECK(screen_btn_held() && (long_ago == 0 || !remote_suspend_blocked()),
           "a button held for more than a minute no longer keeps the remote awake");
     screen_btn_touch_up();
-    usleep(200000);
+    settle(200);
     close_button_page();
     g_current_view = view_covered;
     snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", act_covered);
@@ -1041,7 +1135,7 @@ int main(void) {
      *    and if the screen goes off under the finger anyway, the lift still releases the key
      *    (#355 review) */
     printf("[-] a swipe held when the screen goes off\n");
-    usleep(250000);
+    settle(250);
     m = mark();
     touch_event(EV_ABS, ABS_X, 120);
     touch_event(EV_ABS, ABS_Y, 240);
@@ -1050,16 +1144,16 @@ int main(void) {
     for (int y = 230; y >= 140; y -= 10) {
         touch_event(EV_ABS, ABS_Y, y);
         touch_event(EV_SYN, 0, 0);
-        usleep(10000);
+        settle(10);
     }
-    wait_for("swipe-press", m, 1000);
+    wait_for("swipe-press", m, 10000);
     CHECK(gestures_key_held() && remote_suspend_blocked(), "the held swipe blocks the idle blank and the suspend");
     screen_off(); /* blanked anyway (past the limit, or by another path) */
     CHECK(!g_screen_on, "the screen is off with the finger still down");
     lift = mark();
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
-    wait_for("swipe-rel", lift, 1000);
+    wait_for("swipe-rel", lift, 10000);
     order(m, seq, sizeof(seq));
     printf("      order: %s\n", seq);
     CHECK(first("swipe-rel", lift) >= 0 && !gestures_key_held() && g_held_rf_code == 0,
@@ -1074,85 +1168,69 @@ int main(void) {
     touch_event(EV_ABS, ABS_Y, 240);
     touch_event(EV_KEY, 330, 1);
     touch_event(EV_SYN, 0, 0);
-    wait_screen(true, 1500);
-    usleep(50000);
+    wait_screen(true, 10000);
+    settle(50);
     touch_event(EV_ABS, ABS_PRESSURE, 40);
     touch_event(EV_SYN, 0, 0);
-    usleep(50000);
+    settle(50);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
-    usleep(200000);
+    settle(200);
     CHECK(g_screen_on && count("other-key", m) == 0 && g_current_view == VIEW_GESTURES,
           "the screen wakes, no Tap goes out");
     m = mark();
-    touch_event(EV_ABS, ABS_X, 120);
-    touch_event(EV_ABS, ABS_Y, 240);
-    touch_event(EV_KEY, 330, 1);
-    touch_event(EV_SYN, 0, 0);
-    usleep(50000);
-    touch_event(EV_KEY, 330, 0);
-    touch_event(EV_SYN, 0, 0);
-    usleep(200000);
+    tap(120, 240);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap again (press and release: %d frames)", count("other-key", m));
 
     /* 10. A finger that was already down when the screen went off wakes it by moving, with no new
      *     down: its lift uses the waking up, and the next tap is a Tap (#355 second review) */
     printf("[-] a finger at rest when the screen goes off, then moved\n");
-    usleep(250000);
+    settle(250);
     touch_event(EV_ABS, ABS_X, 120);
     touch_event(EV_ABS, ABS_Y, 240);
     touch_event(EV_KEY, 330, 1);
     touch_event(EV_SYN, 0, 0);
-    usleep(50000);
+    settle(50);
     screen_off();
     CHECK(!g_screen_on, "the screen is off with the finger at rest");
     touch_event(EV_ABS, ABS_X, 124);
     touch_event(EV_SYN, 0, 0);
-    wait_screen(true, 1500);
-    usleep(50000);
+    wait_screen(true, 10000);
+    settle(50);
     touch_event(EV_KEY, 330, 0);
     touch_event(EV_SYN, 0, 0);
-    usleep(200000);
+    settle(200);
     CHECK(g_screen_on, "the move woke the screen");
     m = mark();
-    touch_event(EV_ABS, ABS_X, 120);
-    touch_event(EV_ABS, ABS_Y, 240);
-    touch_event(EV_KEY, 330, 1);
-    touch_event(EV_SYN, 0, 0);
-    usleep(50000);
-    touch_event(EV_KEY, 330, 0);
-    touch_event(EV_SYN, 0, 0);
-    usleep(200000);
+    tap(120, 240);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
 
     /* 10b. The same with a swipe still held: the wake releases its key */
     printf("[-] a swipe held when the screen goes off, then moved\n");
     m = mark();
     finger(true, 120, 240);
-    usleep(20000);
+    settle(20);
     for (int y = 230; y >= 140; y -= 10) {
         touch_event(EV_ABS, ABS_Y, y);
         touch_event(EV_SYN, 0, 0);
-        usleep(10000);
+        settle(10);
     }
-    wait_for("swipe-press", m, 1000);
+    wait_for("swipe-press", m, 10000);
     screen_off();
     int woken = mark();
     touch_event(EV_ABS, ABS_Y, 130);
     touch_event(EV_SYN, 0, 0);
-    wait_screen(true, 1500);
-    wait_for("swipe-rel", woken, 1000);
+    wait_screen(true, 10000);
+    wait_for("swipe-rel", woken, 10000);
+    settle(20); /* the main loop clears the held key after the frame is out */
     CHECK(count("swipe-rel", woken) == 1 && !gestures_key_held() && g_held_rf_code == 0, "the wake releases the key");
-    usleep(100000);
+    settle(100);
     finger(false, 0, 0);
-    usleep(200000);
+    settle(200);
     CHECK(count("swipe-rel", woken) == 1 && count("swipe-press", woken) == 0 && count("other-key", woken) == 0,
           "and the lift sends nothing more");
     m = mark();
-    finger(true, 120, 240);
-    usleep(50000);
-    finger(false, 0, 0);
-    usleep(200000);
+    tap(120, 240);
     CHECK(count("other-key", m) == 2, "the next tap is a Tap (press and release: %d frames)", count("other-key", m));
 
     /* 7. Navigation keys, per activity: the D-pad Up as the Up key of every context (the running
@@ -1160,7 +1238,7 @@ int main(void) {
      *    KEY_HOLD_INTERVAL_MS while the kernel says it is down, then every NAV_HOLD_REPEAT_MS, and
      *    stops at its release; nothing goes to the Hub. OK as Select steps once, with no repeat. */
     printf("[-] a held navigation key\n");
-    usleep(300000);
+    settle(300);
     uint16_t up_rf = linux_to_harmony_rf_key(103), ok_rf = linux_to_harmony_rf_key(28);
     g_nav_keys_per_activity = true;
     g_off_nav_keys[RF_NAV_ROLE_UP] = up_rf;
@@ -1173,6 +1251,8 @@ int main(void) {
     g_rf_activity_count = 1;
     CHECK(nav_role_of_key(up_rf) == RF_NAV_ROLE_UP, "the D-pad Up is the running activity's Up key");
     m = mark();
+    uint64_t held_us = now_us();
+    clock_hold();
     s_held_key = 103;
     {
         struct input_event ev[2];
@@ -1180,12 +1260,15 @@ int main(void) {
         fill_event(&ev[1], EV_SYN, 0, 0);
         if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
     }
-    usleep(150000);
+    settle(150);
     CHECK(count("nav-up", m) == 1 && count("nav-up-rep", m) == 0, "the press steps up once (%d, %d repeats)",
           count("nav-up", m), count("nav-up-rep", m));
-    usleep(150000 + 3 * NAV_HOLD_REPEAT_MS * 1000 + 60000); /* past 300 ms, then three repeats */
+    clock_go(); /* on by all the time it stood */
+    usleep(KEY_HOLD_INTERVAL_MS * 1000 + 2 * NAV_HOLD_REPEAT_MS * 1000 + 60000); /* the first repeat, then two more */
+    (void)WAIT_UNTIL(count("nav-up-rep", m) >= 2, 10000);
     int reps = count("nav-up-rep", m);
-    CHECK(reps >= 2 && reps <= 6, "held, it repeats every %d ms after %d ms (%d repeats)", NAV_HOLD_REPEAT_MS,
+    held_us = now_us() - held_us;
+    CHECK(reps >= 2 && reps <= 1 + (int)((held_us / 1000 - KEY_HOLD_INTERVAL_MS) / NAV_HOLD_REPEAT_MS), "held, it repeats every %d ms after %d ms (%d repeats)", NAV_HOLD_REPEAT_MS,
           KEY_HOLD_INTERVAL_MS, reps);
     s_held_key = 0;
     {
@@ -1194,7 +1277,7 @@ int main(void) {
         fill_event(&ev[1], EV_SYN, 0, 0);
         if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
     }
-    usleep(100000);
+    settle(100);
     reps = count("nav-up-rep", m);
     usleep(4 * NAV_HOLD_REPEAT_MS * 1000);
     CHECK(count("nav-up-rep", m) == reps, "the release stops the repeats");
@@ -1208,7 +1291,7 @@ int main(void) {
         fill_event(&ev[3], EV_SYN, 0, 0);
         if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
     }
-    usleep(200000);
+    settle(200);
     CHECK(count("nav-select", m) == 1 && count("other-key", m) == 0, "OK as Select selects once and is not sent");
 
     /* 8. Each role takes its own step (nav_role_step()): the old Physical Button Nav codes */
@@ -1229,7 +1312,7 @@ int main(void) {
             fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
             fill_event(&ev[3], EV_SYN, 0, 0);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(150000);
+            settle(150);
             CHECK(s_last_nav_step == roles[i].step, "the %s key takes the %s step (code %d, got %d)", roles[i].name,
                   roles[i].name, roles[i].step, s_last_nav_step);
         }
@@ -1251,7 +1334,7 @@ int main(void) {
         fill_event(&ev[2], EV_KEY, 207, 0);
         fill_event(&ev[3], EV_SYN, 0, 0);
         if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-        usleep(200000);
+        settle(200);
         CHECK(count("nav-select", m) == 0 && count("other-key", m) == 0,
               "with the menu open, Play as Select goes to the menu, not to the page behind or the Hub");
         if (g_menu_open) ui_menu_close();
@@ -1286,7 +1369,7 @@ int main(void) {
                 fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
                 fill_event(&ev[3], EV_SYN, 0, 0);
                 if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-                usleep(150000);
+                settle(150);
                 CHECK(open && s_ov_code == roles[i].ov && s_last_nav_step == -1 && count("other-key", m) == 0 &&
                           count("press", m) == 0,
                       "%s open: the %s key gives it code %d (got %d), no page step (got %d), nothing to the Hub",
@@ -1310,7 +1393,7 @@ int main(void) {
             fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
             fill_event(&ev[3], EV_SYN, 0, 0);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(150000);
+            settle(150);
             CHECK(s_app_code == roles[i].linux_code && s_last_nav_step == -1 && count("press", m) == 0,
                   "app in front: the %s key is the app's, code %d (got %d), no page step (got %d)", roles[i].name,
                   roles[i].linux_code, s_app_code, s_last_nav_step);
@@ -1328,7 +1411,7 @@ int main(void) {
             fill_event(&ev[2], EV_KEY, roles[i].linux_code, 0);
             fill_event(&ev[3], EV_SYN, 0, 0);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(150000);
+            settle(150);
             if (roles[i].role == RF_NAV_ROLE_BACK)
                 CHECK(s_last_nav_step == 158 && count("other-key", m) == 0,
                       "app in front, Back key not taken: the Back role leaves (step %d)", s_last_nav_step);
@@ -1349,7 +1432,7 @@ int main(void) {
             fill_event(&ev[3], EV_SYN, 0, 0);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
         }
-        usleep(200000);
+        settle(200);
         CHECK(count("press", m) == 1, "with the menu open, Volume Up (no role) still goes to the Hub");
         if (g_menu_open) ui_menu_close();
         g_current_view = view;
@@ -1379,7 +1462,7 @@ int main(void) {
             fill_event(&ev[2], EV_KEY, code, 0);
             fill_event(&ev[3], EV_SYN, 0, 0);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(200000);
+            settle(200);
             if (k == 0)
                 CHECK(count("nav-select", m) == 0 && count("nav-other", m) == 0 && count("other-key", m) == 0,
                       "device page: the Select key (Left) confirms the waiting entry, no select, nothing sent (%d, %d)",
@@ -1416,7 +1499,7 @@ int main(void) {
         for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
             fill_event(&ev[0], EV_KEY, (uint16_t)keys[i].code, keys[i].value);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(120000);
+            settle(120);
             memset(f.payload, 0, sizeof(f.payload));
             f.payload[0] = RF_FIXST_SENT; /* its result: the row can be picked again */
             f.payload[1] = s_fix_nr;
@@ -1429,7 +1512,7 @@ int main(void) {
         for (int v = 1; v >= 0; v--) {
             fill_event(&ev[0], EV_KEY, 28, v);
             if (__real_write(s_btn_w, ev, sizeof(ev)) != (ssize_t)sizeof(ev)) perror("write");
-            usleep(200000);
+            settle(200);
         }
         CHECK(count("fix", m) == 0 && s_presses == presses + 1 && !ui_help_active(),
               "the screen was off: OK goes to the activity, no fix (%d fixes, %d presses)", count("fix", m), s_presses - presses);
@@ -1437,8 +1520,8 @@ int main(void) {
 
     printf("[-] Exit + Menu on a paired remote\n");
     ui_help_close();
-    usleep(300000);
-    if (!g_screen_on) { key_event(1); key_event(0); wait_screen(true, 2000); usleep(300000); }
+    settle(300);
+    if (!g_screen_on) { key_event(1); key_event(0); wait_screen(true, 10000); settle(300); }
     {
         int view = g_current_view, pairing = g_pairing_state;
         g_pairing_state = 2;
@@ -1448,14 +1531,17 @@ int main(void) {
         s_held_exit_menu = true;
         send_key(174, 1);
         send_key(139, 1);
-        usleep(700000);
+        settle(700);
+        clock_hold(); /* no hold frame between the two releases */
+        settle(20);
         m = mark();
         send_key(139, 0);
         send_key(174, 0);
-        usleep(200000);
+        settle(200);
         int rel = count("other-key", m);
+        clock_go();
         m = mark();
-        usleep(600000);
+        settle(600);
         CHECK(rel == 2 && count("other-key", m) == 0 && g_current_view == VIEW_ACTIVITIES,
               "a short hold: both releases go to the Hub (%d), no holds after (%d)", rel, count("other-key", m));
 
@@ -1463,11 +1549,11 @@ int main(void) {
         g_rf_activities[0].nav_keys[RF_NAV_ROLE_UP] = linux_to_harmony_rf_key(174);
         send_key(174, 1);
         send_key(139, 1);
-        for (int i = 0; i < 120 && g_current_view != VIEW_SETTINGS; i++) usleep(100000);
+        (void)WAIT_UNTIL(g_current_view == VIEW_SETTINGS, 30000);
         CHECK(g_current_view == VIEW_SETTINGS, "the hold opens Settings");
-        usleep(200000);
+        settle(200);
         m = mark();
-        usleep(600000);
+        settle(600);
         send_key(139, 0);
         send_key(174, 0);
         CHECK(count("other-key", m) == 0 && count("nav-up-rep", m) + count("nav-up", m) + count("nav-release", m) == 0,

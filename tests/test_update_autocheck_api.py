@@ -11,6 +11,8 @@ check (port 9158).
 - a new latest version found by a check pushes an update_state event with update_available and
   remote_version, as an install state does;
 - a channel change forgets last_check (null), keeping the time of the last try;
+- a channel change while a check runs answers at once; the check drops what it found for the old
+  channel and answers for the new one;
 - a check whose source was not read answers 502, ok false, status "source_unread" and update.sh's
   error, over the WebSocket too; last_check stays, and the next good check answers 200 again;
 - a check while the last install failed (issue #917) leaves it failed: it starts no install,
@@ -26,6 +28,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -182,6 +185,46 @@ def main():
                   "update-status: last_check null, nothing offered", u)
             with open(last_check) as f:
                 check("try_up=1000\n" in f.read(), "the hour since the last check still counts")
+
+            print("[5b] A channel change while a check runs")
+            # stands in for update.sh check: reads the channel, takes a while, writes what it found
+            channel_file, conf, runs = env["HARMONY_TEST_UPDATE_CHANNEL"], env["HARMONY_TEST_UPDATE_CONF"], os.path.join(tmp, "runs")
+            latest = os.path.join(hub.data_dir, "latest_version")
+            write(check_sh, 'ch=$(cat "%s" 2>/dev/null || echo stable)\necho $ch >> "%s"\nsleep 1.5\n'
+                            '[ $ch = beta ] && v=99.0.0 || v=98.0.0\necho $v > "%s"\n'
+                            'printf "remote_version=%%s\\nsource=%%s\\n" $v $ch > "%s"\n' % (channel_file, runs, latest, conf))
+            got = {}
+            t = threading.Thread(target=lambda: got.update(zip(("st", "c"), hub.http_post("/api/update-check", {}))))
+            t.start()
+            time.sleep(0.7)
+            t0 = time.time()
+            st, r = hub.http_post("/api/update-channel", {"channel": "stable"})
+            took = time.time() - t0
+            check(st == 200 and took < 0.6, "the change does not wait for the check", (st, took))
+            t.join(20)
+            c = got.get("c", {})
+            check(got.get("st") == 200 and (c.get("remote_version"), c.get("channel")) == ("98.0.0", "stable"),
+                  "the check answers for the new channel", got)
+            with open(runs) as f:
+                check(f.read().split() == ["beta", "stable"], "checked again, once")
+            with open(conf) as f:
+                check("source=stable" in f.read(), "the source kept is the new channel's")
+            st, u = hub.http_get("/api/update-status")
+            check(u.get("remote_version") == "98.0.0" and u.get("last_check"), "update-status: the new channel's release", u)
+            # changed during every try: given up, and nothing of any channel stays
+            write(check_sh, 'ch=$(cat "%s" 2>/dev/null || echo stable)\necho $ch >> "%s"\necho 97.0.0 > "%s"\n'
+                            '[ $ch = beta ] && rm "%s" || echo beta > "%s"\n' % (channel_file, runs, latest, channel_file, channel_file))
+            st, c = hub.http_post("/api/update-check", {})
+            check(st == 502 and c.get("status") == "source_unread" and "channel was changed" in c.get("error", ""),
+                  "changed again and again: 502", (st, c))
+            with open(runs) as f:
+                check(len(f.read().split()) == 5, "three tries, no more")
+            check(not os.path.exists(latest), "no version kept")
+            st, u = hub.http_get("/api/update-status")
+            check(u.get("last_check", 0) is None and u.get("update_available") is False, "nothing offered, last_check null", u)
+            write(check_sh, "exit 0\n")
+            st, c = hub.http_post("/api/update-check", {})
+            check(st == 200, "the next check works", (st, c))
 
             print("[6] A check after a failed install starts nothing")
             write(state, "state=failed\nrun=run-917\nsince=900\n")

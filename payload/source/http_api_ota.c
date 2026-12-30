@@ -486,6 +486,15 @@ static void forget_last_check(void) {
     pthread_mutex_unlock(&g_last_check_lock);
 }
 
+/* What the last check found goes: its version, its flag, and its source (which hub_rf and the
+ * remote commands would otherwise still use) */
+static void drop_last_check(void) {
+    unlink(config_store_path("latest_version"));
+    set_flag_file(UPDATE_FLAG, 0);
+    unlink(update_conf_path());
+    forget_last_check();
+}
+
 long ota_last_check_try_up(void) {
     long try_up, ok_at;
     read_last_check(&try_up, &ok_at);
@@ -571,6 +580,11 @@ cJSON *ota_update_status(void) {
 
 /* One check of the source at a time: two update.sh check in parallel wrote the same files */
 static pthread_mutex_t g_check_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* A channel change (the channel file, then drop_last_check) and the end of a check, which looks
+ * whether the channel is still the one it checked. Held for file reads and writes only, never
+ * while update.sh runs: a channel change does not wait for a check. */
+static pthread_mutex_t g_channel_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* The output of the last update.sh check */
 static const char *check_log_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_CHECK_LOG", "/tmp/update_check.log"); }
@@ -659,7 +673,7 @@ static cJSON *update_check(const cJSON *params, int wait, int *ok) {
     char token[128] = {0};
     char client_remote_ver[64] = {0};
     char source_err[384] = "";
-    int source_ok = 1;
+    int source_ok = 1, checked = 0;
     if (p) {
         cJSON *j_repo = cJSON_GetObjectItemCaseSensitive(p, "repo");
         if (j_repo && cJSON_IsString(j_repo) && j_repo->valuestring && j_repo->valuestring[0]) {
@@ -698,11 +712,29 @@ static cJSON *update_check(const cJSON *params, int wait, int *ok) {
             if (ok) *ok = -1;
             return NULL;
         }
-        source_ok = check_source(repo, token, source_err, sizeof(source_err));
-        pthread_mutex_unlock(&g_check_lock);
+        /* the channel changed while update.sh ran: it has just written the version and the source
+         * of the old channel over what the change removed. That goes, and the new channel is
+         * checked, so the answer is for the channel the Hub is on. */
+        for (int tries = 0; ; tries++) {
+            ota_channel_t before, after;
+            read_channel(&before);
+            source_ok = check_source(repo, token, source_err, sizeof(source_err));
+            pthread_mutex_lock(&g_channel_lock);
+            read_channel(&after);
+            if (strcmp(before.value, after.value) == 0) break;
+            drop_last_check();
+            if (tries == 2) {
+                source_ok = 0;
+                snprintf(source_err, sizeof(source_err), "The update channel was changed during the check: check again");
+                break;
+            }
+            pthread_mutex_unlock(&g_channel_lock);
+        }
         if (ok) *ok = source_ok;
+        checked = 1;
     }
 
+    /* (after a check still under g_channel_lock: the version and the flag are of one channel) */
     char remote_ver[64] = HARMONY_OTA_VERSION;
     int has_update = 0;
     FILE *rf = fopen(config_store_path("latest_version"), "r");
@@ -719,6 +751,10 @@ static cJSON *update_check(const cJSON *params, int wait, int *ok) {
             }
         }
         fclose(rf);
+    }
+    if (checked) {
+        pthread_mutex_unlock(&g_channel_lock);
+        pthread_mutex_unlock(&g_check_lock);
     }
 
     if (ota_kernel_retry()) has_update = 1;   /* the same version again finishes the kernel */
@@ -957,18 +993,18 @@ cJSON *ota_update_channel_set_unless(const cJSON *params, int *code, const char 
     ota_channel_t cur;
     read_channel(&cur);
     if (strcmp(cur.value, want.value) != 0) {
-        if (write_channel(&want) != 0) {
+        /* a check that runs now is for the other channel: it drops its result when it ends
+         * (update_check) */
+        pthread_mutex_lock(&g_channel_lock);
+        int written = write_channel(&want) == 0;
+        if (written) drop_last_check();
+        pthread_mutex_unlock(&g_channel_lock);
+        if (!written) {
             *code = 500;
             cJSON_AddBoolToObject(st, "ok", 0);
             cJSON_AddStringToObject(st, "error", "Could not write the update channel");
             return st;
         }
-        /* the last check was for the other channel: its version, its flag, and its source (which
-         * hub_rf and the remote commands would otherwise still use) */
-        unlink(config_store_path("latest_version"));
-        set_flag_file(UPDATE_FLAG, 0);
-        unlink(update_conf_path());
-        forget_last_check();
         drop_retained_remote_image();
     }
     read_channel(&cur);
@@ -986,12 +1022,11 @@ int ota_channel_drop_dev_if_auth_off(void) {
     ota_channel_t cur;
     ota_channel_read(&cur);
     if (!ota_channel_is_dev(&cur) || http_auth_is_enabled()) return 0;
+    pthread_mutex_lock(&g_channel_lock);
     unlink(ota_channel_path());
     unlink(ota_channel_switch_path());
-    unlink(config_store_path("latest_version"));
-    set_flag_file(UPDATE_FLAG, 0);
-    unlink(update_conf_path());
-    forget_last_check();
+    drop_last_check();
+    pthread_mutex_unlock(&g_channel_lock);
     drop_retained_remote_image();
     printf("[*] OTA: authentication is off, update channel %s set back to stable\n", cur.value);
     return 1;

@@ -1103,7 +1103,8 @@ v4 pre-releases; v3 releases, on branch `ota`, have no beta); the legacy web UI 
 channel select from v4 on. The channel applies to the
 default source only: a custom source is followed as it is (not on a development channel: 2.4). A
 change clears the stored latest version, the update flag, `last_check` (2.1) and the last check (`update_state.conf`,
-whose source the remote update and the remote commands read). Answers `{"ok": true, "channel":
+whose source the remote update and the remote commands read). It does not wait for a check that runs:
+that check drops what it found for the old channel, checks the new one and answers for it. Answers `{"ok": true, "channel":
 "beta", "channel_value": "beta", "channel_pr": null, "channel_branch": null}`; `400` for another
 value, and for a development channel on a firmware without a development key; `403` for a
 development channel while authentication is off; `409` while an update runs or the services

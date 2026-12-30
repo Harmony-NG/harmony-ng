@@ -524,6 +524,13 @@ void remote_rf_note_key_ack(uint8_t seq) {
     if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
+/* An empty frame the Hub does not answer: it fetches one frame the Hub has queued (RF_MSG_FETCH) */
+static void rf_send_fetch(void) {
+    rf_frame_t f;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_FETCH, 0, 0, NULL, 0);
+    rf_send_frame(&f);
+}
+
 void rf_send_button_event(uint16_t key_code, int value) {
     if (key_code == 0 || g_rf_fd < 0) return;
     if (value < 0 || value > 2) return;
@@ -546,10 +553,10 @@ void rf_send_button_event(uint16_t key_code, int value) {
     }
 
     /* Key event counter (rf_proto.h RF_KEY_COUNTER_OFF): one step per key frame, never reset
-     * while remote_ui runs (a resume from suspend keeps it). Key frames are sent once and not
-     * acknowledged; the Hub counts the gaps. The number and the write stay under one lock: the
-     * main loop sends presses and releases, the repeat thread sends holds, and two frames
-     * written out of order would be counted as lost. */
+     * while remote_ui runs (a resume from suspend keeps it). The Hub counts the gaps; it takes a
+     * press or release sent again (keyAckEnabled) once, by this number. The number and the write
+     * stay under one lock: the main loop sends presses and releases, the repeat thread sends
+     * holds, and two frames written out of order would be counted as lost. */
     static pthread_mutex_t s_key_lock = PTHREAD_MUTEX_INITIALIZER;
 
     static uint8_t s_key_counter = 0;
@@ -577,11 +584,23 @@ void rf_send_button_event(uint16_t key_code, int value) {
     link_tx_sent(value, want_ack, get_monotonic_ms());
     rf_send_frame(&f);
     if (want_ack) {
-        pthread_mutex_lock(&s_key_ack_lock);
+        /* The radio hands over the ACK only with the next frame the remote sends (RF_PM_ACTIVE,
+           docs/HARMONY_RF_PROTOCOL.md 4.2): without the fetches this wait ran out on nearly every
+           key, and the key frame sent again was what fetched it. */
         struct timespec dl = mono_deadline(LINK_TX_ACK_MS);
-        while (!s_key_ack_got) {
-            if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, &dl) == ETIMEDOUT) break;
+        for (int n = 0; n <= LINK_TX_FETCHES; n++) {
+            struct timespec next = mono_deadline(LINK_TX_FETCH_MS);
+            const struct timespec *until = n < LINK_TX_FETCHES ? &next : &dl;
+            pthread_mutex_lock(&s_key_ack_lock);
+            while (!s_key_ack_got) {
+                if (pthread_cond_timedwait(&s_key_ack_cv, &s_key_ack_lock, until) == ETIMEDOUT) break;
+            }
+            bool done = s_key_ack_got;
+            pthread_mutex_unlock(&s_key_ack_lock);
+            if (done) break;
+            if (n < LINK_TX_FETCHES) rf_send_fetch();
         }
+        pthread_mutex_lock(&s_key_ack_lock);
         bool got = s_key_ack_got;
         /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
            A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame

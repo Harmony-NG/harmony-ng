@@ -56,6 +56,11 @@
 /* Bidirectional */
 #define RF_MSG_ACK                 0x1E  /* Acknowledge by SEQ */
 #define RF_MSG_PING                0x1F  /* Keepalive */
+/* Remote -> Hub: empty, and never answered. In RF_PM_ACTIVE the remote's radio gets a Hub frame only
+ * in the acknowledgement of one it sends, so a remote that waits for an answer sends this to fetch
+ * it. The Hub drops it as an unknown type, on purpose (it is not in rf_is_valid_frame()): an answer,
+ * as to a ping or a sync query, would queue up before the next one waited for. */
+#define RF_MSG_FETCH               0x51
 
 /* OTA Binary Update */
 #define RF_MSG_OTA_START           0x22  /* Hub -> Remote: start binary OTA */

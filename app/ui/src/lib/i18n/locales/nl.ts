@@ -980,18 +980,25 @@ const nl: Catalog = {
     community_empty: '{file} heeft geen commando dat de app kan lezen.',
     readyware_tab: 'ReadyWare',
     readyware_steps:
-      'Zoek in je browser in Remote Finder, kies de juiste afstandsbediening en download „HarmonyNG batch .json”. Importeer het bestand daarna hier.',
+      'Opent Remote Finder op readyware.net, een website buiten Harmony-NG, met wat je typt. Kies daar de juiste afstandsbediening en download „HarmonyNG batch .json”, en importeer dat bestand daarna hier. Een bestand importeren verstuurt niets naar buiten.',
     readyware_search: 'Merk, model of apparaattype',
     readyware_open: 'ReadyWare openen',
     readyware_file: 'JSON importeren',
-    readyware_commands: 'Opdrachten van {file}',
-    readyware_skipped: {
-      one: '{count} opdracht is overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
-      other:
-        '{count} opdrachten zijn overgeslagen: alleen infraroodopdrachten kunnen worden geïmporteerd.',
+    readyware_commands: 'Commando’s van {file}',
+    readyware_skipped_duplicate: {
+      one: '{count} dubbele naam is overgeslagen.',
+      other: '{count} dubbele namen zijn overgeslagen.',
     },
-    readyware_not_json: 'Kies een HarmonyNG-JSON-export kleiner dan 4 MB.',
-    readyware_none: 'Het bestand bevat geen infraroodopdrachten.',
+    readyware_skipped_not_ir: {
+      one: '{count} commando is overgeslagen: geen geleerde infrarode Pronto-code.',
+      other: '{count} commando’s zijn overgeslagen: geen geleerde infrarode Pronto-codes.',
+    },
+    readyware_skipped_unusable: {
+      one: '{count} onbruikbaar item is overgeslagen.',
+      other: '{count} onbruikbare items zijn overgeslagen.',
+    },
+    readyware_not_json: 'Kies een ReadyWare „HarmonyNG batch .json”-bestand kleiner dan 4 MB.',
+    readyware_none: 'Het bestand bevat geen infraroodcommando’s.',
     community_kind_keycode: 'Harmony-keycode',
     community_kind_raw: 'Ruwe tijden',
     community_kind_pronto: 'Pronto-hex',

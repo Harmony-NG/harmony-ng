@@ -168,4 +168,24 @@ describe('SegmentedTabs', () => {
     expect(space).toHaveFocus();
     expect(space.id).not.toMatch(/\s/);
   });
+
+  it('sets the wrap class only when asked', () => {
+    const { rerender } = render(SegmentedTabs, {
+      label: 'Activity filter',
+      segments,
+      selected: 'all',
+      onselect: vi.fn(),
+    });
+    const list = screen.getByRole('tablist', { name: 'Activity filter' });
+    expect(list.className).not.toContain('wrap');
+
+    void rerender({
+      label: 'Activity filter',
+      segments,
+      selected: 'all',
+      onselect: vi.fn(),
+      wrap: true,
+    });
+    expect(list.className).toContain('wrap');
+  });
 });

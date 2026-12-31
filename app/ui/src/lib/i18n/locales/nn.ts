@@ -981,16 +981,24 @@ const nn: Catalog = {
     community_empty: '{file} har ingen kommando appen kan lese.',
     readyware_tab: 'ReadyWare',
     readyware_steps:
-      'Søk i Remote Finder i nettlesaren, vel rett fjernkontroll og last ned «HarmonyNG batch .json». Importer deretter fila her.',
+      'Opnar Remote Finder på readyware.net, ein nettstad utanfor Harmony-NG, med det du skriv inn. Vel rett fjernkontroll der og last ned «HarmonyNG batch .json», og importer fila her. Å importere ei fil sender ingenting ut.',
     readyware_search: 'Merke, modell eller einingstype',
     readyware_open: 'Opne ReadyWare',
     readyware_file: 'Importer JSON',
     readyware_commands: 'Kommandoar i {file}',
-    readyware_skipped: {
-      one: '{count} kommando vart hoppa over: berre infraraude kommandoar kan importerast.',
-      other: '{count} kommandoar vart hoppa over: berre infraraude kommandoar kan importerast.',
+    readyware_skipped_duplicate: {
+      one: '{count} gjenteke namn vart hoppa over.',
+      other: '{count} gjentekne namn vart hoppa over.',
     },
-    readyware_not_json: 'Vel ein HarmonyNG JSON-eksport under 4 MB.',
+    readyware_skipped_not_ir: {
+      one: '{count} kommando vart hoppa over: ikkje ein innlært infraraud Pronto-kode.',
+      other: '{count} kommandoar vart hoppa over: ikkje innlærte infraraude Pronto-kodar.',
+    },
+    readyware_skipped_unusable: {
+      one: '{count} ubrukeleg oppføring vart hoppa over.',
+      other: '{count} ubrukelege oppføringar vart hoppa over.',
+    },
+    readyware_not_json: 'Vel ei ReadyWare «HarmonyNG batch .json»-fil under 4 MB.',
     readyware_none: 'Fila har ingen infraraude kommandoar.',
     community_kind_keycode: 'Harmony-tastekode',
     community_kind_raw: 'Rå tidsverdiar',

@@ -973,16 +973,24 @@ const en = {
     community_empty: '{file} has no command the app can read.',
     readyware_tab: 'ReadyWare',
     readyware_steps:
-      'Search Remote Finder in your browser, choose the matching remote and download "HarmonyNG batch .json". Then import the download here.',
+      'Opens Remote Finder on readyware.net, a website outside Harmony-NG, with what you type. Choose the matching remote there and download "HarmonyNG batch .json", then import that file here. Importing a file sends nothing outside.',
     readyware_search: 'Brand, model or device type',
     readyware_open: 'Open ReadyWare',
     readyware_file: 'Import JSON',
     readyware_commands: 'Commands of {file}',
-    readyware_skipped: {
-      one: '{count} command was skipped: only infrared commands can be imported.',
-      other: '{count} commands were skipped: only infrared commands can be imported.',
+    readyware_skipped_duplicate: {
+      one: '{count} repeated name was skipped.',
+      other: '{count} repeated names were skipped.',
     },
-    readyware_not_json: 'Choose a HarmonyNG JSON export under 4 MB.',
+    readyware_skipped_not_ir: {
+      one: '{count} command was skipped: not a learned infrared Pronto code.',
+      other: '{count} commands were skipped: not learned infrared Pronto codes.',
+    },
+    readyware_skipped_unusable: {
+      one: '{count} unusable entry was skipped.',
+      other: '{count} unusable entries were skipped.',
+    },
+    readyware_not_json: 'Choose a ReadyWare "HarmonyNG batch .json" file under 4 MB.',
     readyware_none: 'The file has no infrared commands.',
     community_kind_keycode: 'Harmony keycode',
     community_kind_raw: 'Raw timings',

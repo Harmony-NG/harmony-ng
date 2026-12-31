@@ -17,9 +17,9 @@
   import { CreatorRequest } from './request.svelte';
 
   /**
-   * ReadyWare's Remote Finder opens in the
-   * browser to find the remote and download its HarmonyNG batch JSON, whose infrared commands
-   * are then imported here (`CodeImportList`). The file is read in the page only.
+   * ReadyWare's Remote Finder opens on readyware.net in the browser to find a remote and download
+   * its "HarmonyNG batch .json" (Harmony-NG commands-batch) file, whose infrared commands are
+   * then imported here (`CodeImportList`). The file is read in the page only.
    */
   interface Props {
     device: Device;
@@ -35,7 +35,7 @@
     choice,
     test,
     addAll,
-    openUrl = (url) => window.open(url, '_blank', 'noopener'),
+    openUrl = (url) => window.open(url, '_blank', 'noopener,noreferrer'),
   }: Props = $props();
 
   const request = new CreatorRequest();
@@ -55,7 +55,16 @@
         throw failure instanceof ReadyWareError ? new Error(t(failure.key)) : failure;
       }
       opened = { name: file.name, commands: found.commands };
-      return found.skipped > 0 ? t('command_add.readyware_skipped', { count: found.skipped }) : '';
+      const notes: string[] = [];
+      if (found.skipped.duplicate > 0)
+        notes.push(
+          t('command_add.readyware_skipped_duplicate', { count: found.skipped.duplicate }),
+        );
+      if (found.skipped.notIr > 0)
+        notes.push(t('command_add.readyware_skipped_not_ir', { count: found.skipped.notIr }));
+      if (found.skipped.unusable > 0)
+        notes.push(t('command_add.readyware_skipped_unusable', { count: found.skipped.unusable }));
+      return notes.join(' ');
     });
   }
 </script>

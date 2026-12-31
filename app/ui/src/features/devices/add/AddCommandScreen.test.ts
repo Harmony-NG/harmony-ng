@@ -144,6 +144,7 @@ function renderScreen(
     btStatus = btStatusFixture as BtStatusEvent | null,
     extra = [] as Device[],
     rfStatus = null as RfStatusEvent | null,
+    openUrl = undefined as ((url: string) => void) | undefined,
   } = {},
 ) {
   const devices: Device[] = [
@@ -183,6 +184,7 @@ function renderScreen(
     router,
     archive: new HarmonyArchive(download as typeof fetch),
     community: new CommunityIr(communityDownload as typeof fetch),
+    openUrl,
   };
   const view = render(AddCommandHost, props);
   /** What the shell does when the address names another transport. */
@@ -917,10 +919,11 @@ describe('AddCommandScreen', () => {
   describe('ReadyWare', () => {
     const PRONTO = '0000 006D 0002 0000 0010 0020 0030 0040';
 
-    it('opens Remote Finder on the search, then imports a HarmonyNG batch export', async () => {
+    it('opens Remote Finder on the search with noopener,noreferrer, then imports a Harmony-NG batch export', async () => {
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
       const { http } = renderScreen('2001', 'ir', async () => ({ ok: true, count: 1 }));
       await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      expect(screen.getByText(/readyware\.net, a website outside Harmony-NG/)).toBeVisible();
       await userEvent.type(
         screen.getByRole('searchbox', { name: 'Brand, model or device type' }),
         'Sony',
@@ -929,7 +932,7 @@ describe('AddCommandScreen', () => {
       expect(open).toHaveBeenCalledWith(
         'https://readyware.net/signal-editor.html?q=Sony#finder',
         '_blank',
-        'noopener',
+        'noopener,noreferrer',
       );
 
       const file = new File(
@@ -937,7 +940,9 @@ describe('AddCommandScreen', () => {
           JSON.stringify({
             commands: [
               { name: 'Netflix', raw: PRONTO },
+              { name: 'netflix', raw: PRONTO },
               { name: 'Wifi', raw: 'not infrared' },
+              { name: 'Blank', raw: '' },
             ],
           }),
         ],
@@ -948,13 +953,25 @@ describe('AddCommandScreen', () => {
       const rows = within(await screen.findByRole('list', { name: 'Commands of sony.json' }));
       expect(rows.getByRole('checkbox', { name: 'Netflix' })).toBeChecked();
       expect(status()).toHaveTextContent(
-        '1 command was skipped: only infrared commands can be imported.',
+        '1 repeated name was skipped. 1 command was skipped: not a learned infrared Pronto code. 1 unusable entry was skipped.',
       );
       await userEvent.click(screen.getByRole('button', { name: 'Import selected (1)' }));
       expect(http.post).toHaveBeenLastCalledWith('/api/commands-batch', {
         deviceId: '2001',
         commands: [{ name: 'Netflix', raw: PRONTO }],
       });
+    });
+
+    it('uses a custom openUrl prop when given', async () => {
+      const openUrl = vi.fn();
+      renderScreen('2001', 'ir', undefined, undefined, { openUrl });
+      await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
+      await userEvent.type(
+        screen.getByRole('searchbox', { name: 'Brand, model or device type' }),
+        'LG',
+      );
+      await userEvent.click(screen.getByRole('button', { name: 'Open ReadyWare' }));
+      expect(openUrl).toHaveBeenCalledWith('https://readyware.net/signal-editor.html?q=LG#finder');
     });
 
     it('rejects an oversized file before reading it', async () => {
@@ -968,13 +985,23 @@ describe('AddCommandScreen', () => {
       expect(read).not.toHaveBeenCalled();
     });
 
-    it('says why a file could not be read', async () => {
+    it('says why a file could not be read and clears the previous list', async () => {
       renderScreen('2001', 'ir');
       await userEvent.click(await screen.findByRole('tab', { name: 'ReadyWare' }));
-      const file = new File(['not json'], 'notes.json', { type: 'application/json' });
-      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), file);
+      const good = new File(
+        [JSON.stringify({ commands: [{ name: 'Netflix', raw: PRONTO }] })],
+        'good.json',
+        { type: 'application/json' },
+      );
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), good);
+      expect(await screen.findByRole('list', { name: 'Commands of good.json' })).toBeVisible();
+
+      const bad = new File(['not json'], 'notes.json', { type: 'application/json' });
+      await userEvent.upload(screen.getByLabelText('Import JSON', { selector: 'input' }), bad);
       await waitFor(() =>
-        expect(status()).toHaveTextContent('Choose a HarmonyNG JSON export under 4 MB.'),
+        expect(status()).toHaveTextContent(
+          'Choose a ReadyWare "HarmonyNG batch .json" file under 4 MB.',
+        ),
       );
       expect(screen.queryByRole('list', { name: /Commands of/ })).toBeNull();
     });

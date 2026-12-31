@@ -981,16 +981,24 @@ const it: Catalog = {
     community_empty: '{file} non ha comandi che l’app sappia leggere.',
     readyware_tab: 'ReadyWare',
     readyware_steps:
-      'Cerca in Remote Finder dal browser, scegli il telecomando corrispondente e scarica «HarmonyNG batch .json». Poi importa qui il file scaricato.',
+      'Apre Remote Finder su readyware.net, un sito esterno a Harmony-NG, con ciò che scrivi. Scegli lì il telecomando corrispondente e scarica «HarmonyNG batch .json», poi importa qui quel file. Importare un file non invia nulla all’esterno.',
     readyware_search: 'Marca, modello o tipo di dispositivo',
     readyware_open: 'Apri ReadyWare',
     readyware_file: 'Importa JSON',
     readyware_commands: 'Comandi di {file}',
-    readyware_skipped: {
-      one: '{count} comando è stato saltato: si possono importare solo comandi infrarossi.',
-      other: '{count} comandi sono stati saltati: si possono importare solo comandi infrarossi.',
+    readyware_skipped_duplicate: {
+      one: '{count} nome duplicato è stato saltato.',
+      other: '{count} nomi duplicati sono stati saltati.',
     },
-    readyware_not_json: 'Scegli un’esportazione JSON di HarmonyNG sotto i 4 MB.',
+    readyware_skipped_not_ir: {
+      one: '{count} comando è stato saltato: non è un codice Pronto infrarosso appreso.',
+      other: '{count} comandi sono stati saltati: non sono codici Pronto infrarossi appresi.',
+    },
+    readyware_skipped_unusable: {
+      one: '{count} voce inutilizzabile è stata saltata.',
+      other: '{count} voci inutilizzabili sono state saltate.',
+    },
+    readyware_not_json: 'Scegli un file ReadyWare «HarmonyNG batch .json» sotto i 4 MB.',
     readyware_none: 'Il file non contiene comandi infrarossi.',
     community_kind_keycode: 'Keycode Harmony',
     community_kind_raw: 'Tempi grezzi',

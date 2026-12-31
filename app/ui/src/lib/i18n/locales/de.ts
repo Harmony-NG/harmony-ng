@@ -996,16 +996,24 @@ const de: Catalog = {
     community_empty: '{file} hat keinen Befehl, den die App lesen kann.',
     readyware_tab: 'ReadyWare',
     readyware_steps:
-      'Suche im Browser in Remote Finder, wähle die passende Fernbedienung und lade „HarmonyNG batch .json“ herunter. Importiere die Datei dann hier.',
+      'Öffnet Remote Finder auf readyware.net, einer Website außerhalb von Harmony-NG, mit deiner Eingabe. Wähle dort die passende Fernbedienung und lade „HarmonyNG batch .json“ herunter, dann importiere die Datei hier. Beim Importieren einer Datei wird nichts nach außen gesendet.',
     readyware_search: 'Marke, Modell oder Gerätetyp',
     readyware_open: 'ReadyWare öffnen',
     readyware_file: 'JSON importieren',
     readyware_commands: 'Befehle von {file}',
-    readyware_skipped: {
-      one: '{count} Befehl wurde übersprungen: Nur Infrarotbefehle können importiert werden.',
-      other: '{count} Befehle wurden übersprungen: Nur Infrarotbefehle können importiert werden.',
+    readyware_skipped_duplicate: {
+      one: '{count} doppelter Name wurde übersprungen.',
+      other: '{count} doppelte Namen wurden übersprungen.',
     },
-    readyware_not_json: 'Wähle einen HarmonyNG-JSON-Export unter 4 MB.',
+    readyware_skipped_not_ir: {
+      one: '{count} Befehl wurde übersprungen: kein gelernter Infrarot-Pronto-Code.',
+      other: '{count} Befehle wurden übersprungen: keine gelernten Infrarot-Pronto-Codes.',
+    },
+    readyware_skipped_unusable: {
+      one: '{count} unbrauchbarer Eintrag wurde übersprungen.',
+      other: '{count} unbrauchbare Einträge wurden übersprungen.',
+    },
+    readyware_not_json: 'Wähle eine ReadyWare-Datei „HarmonyNG batch .json“ unter 4 MB.',
     readyware_none: 'Die Datei enthält keine Infrarotbefehle.',
     community_kind_keycode: 'Harmony-Keycode',
     community_kind_raw: 'Rohe Zeiten',

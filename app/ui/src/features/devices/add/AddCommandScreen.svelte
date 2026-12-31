@@ -481,7 +481,7 @@
           onselect={(segment) => (btView = segment as BtView)}
           panelId={(id) => `bt-add-${id}`}
         />
-        <!-- All stay drawn, hidden in turn: a filter or a command being typed survives a switch
+        <!-- Both stay drawn, hidden in turn: a filter or a command being typed survives a switch
              of tab, which no leave guard sees since the address stays. -->
         <div
           class="panel"
@@ -540,7 +540,7 @@
           onselect={(segment) => (pluginView = segment as PluginView)}
           panelId={(id) => `plugin-add-${id}`}
         />
-        <!-- All stay drawn, hidden in turn, as the other creators' tabs. -->
+        <!-- Both stay drawn, hidden in turn, as the other creators' tabs. -->
         <div
           class="panel"
           role="tabpanel"

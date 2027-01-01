@@ -2355,6 +2355,9 @@ const en = {
     power: 'Power',
     always_on: 'Keep powered on',
     always_on_detail: 'The Hub never turns it on or off when activities start and end.',
+    keep_until_off: 'Stay on until All Off',
+    keep_until_off_detail:
+      'Once an activity uses this device, leave it on when switching activities. All Off turns it off.',
     power_on_delay: 'Warm-up time (ms)',
     power_on_delay_hint:
       'How long the Hub waits after turning it on before it sends the next commands.',

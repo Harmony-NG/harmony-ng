@@ -2393,6 +2393,9 @@ const es: Catalog = {
     power: 'Encendido',
     always_on: 'Mantener encendido',
     always_on_detail: 'El Hub nunca lo enciende ni lo apaga al empezar y terminar las actividades.',
+    keep_until_off: 'Mantener encendido hasta apagar todo',
+    keep_until_off_detail:
+      'Tras usarlo en una actividad, el dispositivo sigue encendido al cambiar de actividad hasta que apagues todo.',
     power_on_delay: 'Tiempo de calentamiento (ms)',
     power_on_delay_hint:
       'Cuánto espera el Hub tras encenderlo antes de enviar los comandos siguientes.',

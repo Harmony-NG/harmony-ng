@@ -228,6 +228,17 @@ class StockMigrationTest(unittest.TestCase):
         self.assertFalse(self.devices["Soundbar"]["isPowerAlwaysOn"])  # type 2 uses its toggle
         self.assertFalse(self.devices["TV"]["isPowerAlwaysOn"])
 
+    def test_power_between_activities(self):
+        stock = json.loads(json.dumps(DEVICE_LIST))
+        stock["DevicesWithFeatures"][0]["DeviceFeatures"][-1]["IsPoweredOnBetweenActivities"] = True
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "DeviceList.json").write_text(json.dumps(stock))
+        mig.migrate_directory(str(root), str(root / "out"))
+        tv, bar = json.loads((root / "out/config/devices.json").read_text())["devices"][:2]
+        self.assertTrue(tv["keepUntilOff"])
+        self.assertFalse(tv["isPowerAlwaysOn"])
+        self.assertNotIn("keepUntilOff", bar)
+
     def test_manual_power_types(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "DeviceList.json"
         discrete = {"PowerOnActions": press("PowerOn"), "PowerOffActions": press("PowerOff")}

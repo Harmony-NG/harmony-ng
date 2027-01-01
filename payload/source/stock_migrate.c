@@ -1001,6 +1001,8 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
     put_num(dev, "defaultInterDeviceDelay", jint_nz(d, "DefaultInterDeviceDelay", 500));
     put_num(dev, "powerOnDelay", jint_nz(power, "PowerOnDelay", jint_nz(d, "PowerOnDelay", 1500)));
     put_bool(dev, "isPowerAlwaysOn", manual || cJSON_IsTrue(always) || (cJSON_IsNumber(always) && always->valuedouble != 0));
+    const cJSON *between = get(power, "IsPoweredOnBetweenActivities");
+    if (cJSON_IsTrue(between) || jint(between, 0) == 1) put_bool(dev, "keepUntilOff", 1);
     put_str(dev, "bdaddr", jstr(d, "BTAddress"));
     put_str(dev, "btHost", jstr(d, "BTAddress"));
     put_num(dev, "btAutoReconnect", is_bt ? 1 : -1);

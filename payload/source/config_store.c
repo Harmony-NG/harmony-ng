@@ -822,6 +822,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
             dev->default_inter_device_delay = (didd && cJSON_IsNumber(didd)) ? didd->valueint : 500;
             const cJSON *pod = cJSON_GetObjectItemCaseSensitive(d, "powerOnDelay");
             dev->power_on_delay = (pod && cJSON_IsNumber(pod)) ? pod->valueint : 1500;
+            dev->keep_until_off = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d, "keepUntilOff"));
             const cJSON *pao = cJSON_GetObjectItemCaseSensitive(d, "isPowerAlwaysOn");
             dev->is_power_always_on = (pao && (cJSON_IsTrue(pao) || (cJSON_IsNumber(pao) && pao->valueint > 0))) ? 1 : 0;
 

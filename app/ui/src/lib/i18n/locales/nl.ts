@@ -2414,6 +2414,9 @@ const nl: Catalog = {
     always_on: 'Altijd aan laten',
     always_on_detail:
       'De Hub zet het nooit aan of uit bij het starten en stoppen van activiteiten.',
+    keep_until_off: 'Aan laten tot alles wordt uitgeschakeld',
+    keep_until_off_detail:
+      'Na het eerste gebruik blijft dit apparaat aan bij het wisselen van activiteit totdat je alles uitschakelt.',
     power_on_delay: 'Opwarmtijd (ms)',
     power_on_delay_hint:
       'Hoe lang de Hub na het aanzetten wacht voordat hij de volgende commando’s stuurt.',

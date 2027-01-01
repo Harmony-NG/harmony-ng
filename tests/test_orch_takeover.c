@@ -161,6 +161,7 @@ static struct activity_step s_mute_first[] = {{.type = "Command", .device_id = "
 static struct activity_step s_input_last[] = {{.type = "Command", .device_id = "amp", .command = "PowerToggle", .delay_ms = 100},
                                               {.type = "Command", .device_id = "amp", .command = "Tuner", .delay_ms = 100}};
 static struct activity_step *s_amp_on, *s_amp_off; /* its power sequences, NULL: none, its toggle alone */
+static int keep_tv;
 int load_ir_inventory(struct ir_inventory *inv) {
     struct ir_device d[] = {
         {.id = "tv", .name = "tv", .command_count = N(c_tv), .commands = c_tv, .power_on_delay = 3000, .inter_device_delay = 100},
@@ -184,6 +185,7 @@ int load_ir_inventory(struct ir_inventory *inv) {
         {.id = "flip", .name = "flip", .command_count = N(c_flip), .commands = c_flip, .inter_device_delay = 100,
          .power_on_count = N(s_flip_on), .power_on_steps = s_flip_on, .power_off_count = N(s_flip_off), .power_off_steps = s_flip_off},
     };
+    d[0].keep_until_off = keep_tv;
     d[1].power_on_count = s_amp_on ? 2 : 0;
     d[1].power_on_steps = s_amp_on;
     d[1].power_off_count = s_amp_off ? 2 : 0;
@@ -501,6 +503,33 @@ static void t_stop_during_start(void) {
     run_out();
     check_sends("send amp/PowerToggle | send spk/close | send amp/PowerToggle",
                 "a power command of the start sequence counts too; the always-on device's link is closed");
+}
+
+static void t_keep_until_off(void) {
+    keep_tv = 1;
+    from("-1");
+    go("B");
+    run_out();
+    rec_clear();
+    go("C");
+    run_out();
+    check(at("send tv/PowerOff") < 0, "TV stays on when leaving B");
+    go("B");
+    run_out();
+    check(at("send tv/PowerOn") < 0, "a retained TV needs no second power on");
+    go("C");
+    run_out();
+    rec_clear();
+    go("-1");
+    run_out();
+    check(at("send tv/PowerOff") >= 0 && nth("send tv/PowerOff", 1) < 0, "All Off turns off the retained TV once");
+    rec_clear();
+    go("C");
+    run_out();
+    go("-1");
+    run_out();
+    check(at("send tv/PowerOff") < 0, "an unused TV is left alone");
+    keep_tv = 0;
 }
 
 static void t_switch_during_start(void) {
@@ -3717,6 +3746,7 @@ int main(void) {
     t_stop_during_start();
     t_switch_during_start();
     t_leaving();
+    t_keep_until_off();
     t_chain();
     t_tail();
     t_link();

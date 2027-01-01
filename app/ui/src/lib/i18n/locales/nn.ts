@@ -2406,6 +2406,15 @@ const nn: Catalog = {
     ha_details: 'Namnet og kommandoane kjem frå Home Assistant.',
     icon: 'Ikon',
     icon_from_name: 'Frå namnet',
+    card_picture: 'Kortbilete',
+    card_picture_help:
+      'Eit bilete av eininga til kortet på Fjernkontroll-skjermen, i staden for teikninga av typen. Fjernkontrollane viser det ikkje.',
+    card_picture_choose: 'Vel eit bilete',
+    card_picture_replace: 'Byt bilete',
+    card_picture_remove: 'Fjern biletet',
+    card_picture_not_image: 'Den fila er ikkje eit bilete denne nettlesaren kan lese.',
+    card_picture_too_large:
+      'Biletet har for mange detaljar til å halde seg under 16 KB. Prøv eit enklare bilete eller eitt med færre fargar.',
     transport: 'Blir styrt via',
     transports: 'Transportar',
     transports_help:

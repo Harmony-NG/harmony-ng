@@ -371,11 +371,12 @@ static int app_installed(void) {
     return 0;
 }
 
-/* An uploaded icon keeps its name when another picture replaces it (device_<id>.png): the browser
- * asks again. The other files under /assets/ never change under one name. */
+/* An uploaded icon or card picture keeps its name when another picture replaces it (device_<id>.png,
+ * card_<id>.png): the browser asks again. The other files under /assets/ never change under one name. */
 static const char *cache_header(const char *rel_path) {
     const char *icon = strncmp(rel_path, "/assets/icons/", 14) == 0 ? rel_path + 14 : "";
-    if (strncmp(icon, "device_", 7) == 0 || strncmp(icon, "activity_", 9) == 0 || strncmp(icon, "custom_", 7) == 0)
+    if (strncmp(icon, "device_", 7) == 0 || strncmp(icon, "activity_", 9) == 0 || strncmp(icon, "custom_", 7) == 0 ||
+        strncmp(icon, "card_", 5) == 0)
         return "Cache-Control: no-cache\r\n";
     return strstr(rel_path, "/assets/") ?
         "Cache-Control: public, max-age=31536000, immutable\r\n" :

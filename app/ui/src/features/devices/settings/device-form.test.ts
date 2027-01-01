@@ -267,6 +267,18 @@ describe('formChanges', () => {
     ).toEqual({ icon: 'fan' });
   });
 
+  it('sends a new card picture, and "" to remove it (docs/API.md 3.2)', () => {
+    expect(edited(tv, (form) => (form.cardPicture = 'card_2001.png'))).toEqual({
+      cardPicture: 'card_2001.png',
+    });
+    const pictured = { ...tv, cardPicture: 'card_2001.png' };
+    expect(edited(pictured, () => {})).toEqual({});
+    expect(edited(pictured, (form) => (form.cardPicture = ''))).toEqual({ cardPicture: '' });
+    expect(edited(lamp, (form) => (form.cardPicture = 'card_7.png'))).toEqual({
+      cardPicture: 'card_7.png',
+    });
+  });
+
   it('stores the steps of the power mode chosen, and none for Automatic', () => {
     expect(edited(tv, (form) => (form.powerMode = 'discrete'))).toEqual({
       powerOnSequence: [{ type: 'Command', deviceId: '2001', command: 'PowerOn' }],

@@ -136,6 +136,18 @@ describe('RemoteScreen', () => {
     );
   });
 
+  it('shows a device’s card picture on its card, a drawing of its kind without one', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png');
+    const player = screen.getByRole('link', { name: /^Media Player\b/ });
+    expect(player.querySelector('img')).toBeNull();
+    expect(player.querySelector('svg')).not.toBeNull();
+  });
+
   it('has Edit remotes beside the title under the activity bar, after the devices on a phone', async () => {
     const rfStatus = rfStatusFixture as RfStatusEvent;
     setup({ rfStatus });

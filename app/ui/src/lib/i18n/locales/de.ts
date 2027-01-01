@@ -2448,6 +2448,15 @@ const de: Catalog = {
     ha_details: 'Name und Befehle kommen aus Home Assistant.',
     icon: 'Symbol',
     icon_from_name: 'Aus dem Namen',
+    card_picture: 'Kartenbild',
+    card_picture_help:
+      'Ein Bild des Geräts für seine Karte auf dem Fernbedienungs-Bildschirm, anstelle der Zeichnung seiner Art. Die Fernbedienungen zeigen es nicht.',
+    card_picture_choose: 'Bild wählen',
+    card_picture_replace: 'Bild ersetzen',
+    card_picture_remove: 'Bild entfernen',
+    card_picture_not_image: 'Diese Datei ist kein Bild, das dieser Browser lesen kann.',
+    card_picture_too_large:
+      'Das Bild hat zu viele Details, um unter 16 KB zu bleiben. Versuche ein einfacheres Bild oder eines mit weniger Farben.',
     transport: 'Gesteuert über',
     transports: 'Übertragungswege',
     transports_help:

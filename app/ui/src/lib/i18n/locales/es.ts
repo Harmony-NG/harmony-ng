@@ -2409,6 +2409,15 @@ const es: Catalog = {
     ha_details: 'Su nombre y sus comandos vienen de Home Assistant.',
     icon: 'Icono',
     icon_from_name: 'Según su nombre',
+    card_picture: 'Imagen de la tarjeta',
+    card_picture_help:
+      'Una imagen del dispositivo para su tarjeta en la pantalla Mando, en lugar del dibujo de su tipo. Los mandos no la muestran.',
+    card_picture_choose: 'Elegir una imagen',
+    card_picture_replace: 'Cambiar la imagen',
+    card_picture_remove: 'Quitar la imagen',
+    card_picture_not_image: 'Ese archivo no es una imagen que este navegador pueda leer.',
+    card_picture_too_large:
+      'La imagen tiene demasiado detalle para quedarse por debajo de 16 KB. Prueba con una imagen más sencilla o con menos colores.',
     transport: 'Controlado por',
     transports: 'Transportes',
     transports_help:

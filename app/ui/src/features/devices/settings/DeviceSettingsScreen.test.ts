@@ -1113,6 +1113,36 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
     });
   });
 
+  describe('card picture (docs/API.md 1.8 and 3.2)', () => {
+    it('is not offered by a Hub without it', async () => {
+      setup('2001', undefined, undefined, [], snapshotWith());
+      await screen.findByRole('textbox', { name: 'Name' });
+      expect(screen.queryByRole('button', { name: 'Choose a picture' })).toBeNull();
+    });
+
+    it('shows the stored one, and Remove saves "" in its place', async () => {
+      const user = userEvent.setup();
+      const { http } = setup(
+        '2001',
+        undefined,
+        (device) => ({ ...device, cardPicture: 'card_2001.png' }),
+        [],
+        snapshotWith('device_card_picture'),
+      );
+      const picture = await screen.findByRole('img', { name: 'Card picture' });
+      expect(picture).toHaveAttribute('src', '/assets/icons/card_2001.png');
+      await user.click(screen.getByRole('button', { name: 'Remove picture' }));
+      expect(screen.queryByRole('img', { name: 'Card picture' })).toBeNull();
+      await user.click(save());
+      await vi.waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith(
+          '/api/device-save',
+          expect.objectContaining({ deviceId: '2001', cardPicture: '' }),
+        ),
+      );
+    });
+  });
+
   describe('linked devices (docs/API.md 3.12)', () => {
     const hub = snapshotWith('linked_devices');
     const links = () => screen.findByRole('region', { name: 'Linked devices' });

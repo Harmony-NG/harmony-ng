@@ -141,7 +141,8 @@
         listCustomIcons(appHubHttp),
         getCustomIconLimits(appHubHttp),
       ]);
-      hubIcons = res.icons ?? [];
+      // A device's card picture (type card) is for its card on the Remote screen, not an icon.
+      hubIcons = (res.icons ?? []).filter((icon) => icon.type !== 'card');
       maxIconBytes = activeLimits.max_icon_bytes;
     } catch (error) {
       hubError = error instanceof Error ? error.message : String(error);

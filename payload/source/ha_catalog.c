@@ -1060,6 +1060,9 @@ int ha_device_save_apply(cJSON *dev, const cJSON *p, char *err, size_t err_len) 
         else if (cJSON_IsNumber(j)) set_item(dev, "icon", cJSON_CreateNumber(j->valueint));
         else set_item(dev, "icon", NULL);
     }
+    /* checked by the device save before it gets here: a file name, or null / "" to remove it */
+    if ((j = cJSON_GetObjectItemCaseSensitive(p, "cardPicture")))
+        set_item(dev, "cardPicture", cJSON_IsString(j) && j->valuestring[0] ? cJSON_CreateString(j->valuestring) : NULL);
     static const char *const flags[] = {"hideOnRemote", "hideInDevicesTab", NULL};
     for (int i = 0; flags[i]; i++) {
         if (!(j = cJSON_GetObjectItemCaseSensitive(p, flags[i]))) continue;

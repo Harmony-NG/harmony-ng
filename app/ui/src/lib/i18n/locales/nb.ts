@@ -2400,6 +2400,15 @@ const nb: Catalog = {
     ha_details: 'Navnet og kommandoene kommer fra Home Assistant.',
     icon: 'Ikon',
     icon_from_name: 'Fra navnet',
+    card_picture: 'Kortbilde',
+    card_picture_help:
+      'Et bilde av enheten til kortet på Fjernkontroll-skjermen, i stedet for tegningen av typen. Fjernkontrollene viser det ikke.',
+    card_picture_choose: 'Velg et bilde',
+    card_picture_replace: 'Bytt bilde',
+    card_picture_remove: 'Fjern bildet',
+    card_picture_not_image: 'Den filen er ikke et bilde denne nettleseren kan lese.',
+    card_picture_too_large:
+      'Bildet har for mange detaljer til å holde seg under 16 KB. Prøv et enklere bilde eller et med færre farger.',
     transport: 'Styres via',
     transports: 'Transporter',
     transports_help:

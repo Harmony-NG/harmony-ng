@@ -3479,7 +3479,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "es": [
     "remote_map.swipe_order",
@@ -6955,7 +6962,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "fr": [
     "remote_map.swipe_order",
@@ -10449,7 +10463,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "it": [
     "remote_map.swipe_order",
@@ -13925,7 +13946,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nl": [
     "remote_map.swipe_order",
@@ -17414,7 +17442,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nb": [
     "remote_map.swipe_order",
@@ -20978,7 +21013,14 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nn": [
     "remote_map.swipe_order",
@@ -24542,6 +24584,13 @@
     "remote_diag.bytes",
     "remote_diag.ready",
     "remote_diag.failed",
-    "remote_diag.error"
+    "remote_diag.error",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ]
 }

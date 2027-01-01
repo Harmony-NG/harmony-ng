@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions", "plugin_events", "linked_devices", "activity_target", "activity_pages", "device_groups", "global_sequences", "open_app_key", "plugin_controls", "plugin_light_color", "plugin_value_by"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "fsm", "step_conditions", "plugin_events", "linked_devices", "activity_target", "activity_pages", "device_groups", "global_sequences", "open_app_key", "plugin_controls", "plugin_light_color", "plugin_value_by", "device_card_picture"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -173,7 +173,8 @@ use it to decide whether an install or update fits.
     `value` in the slider's unit or as an option, 5.1 and 12.4, and `assumed` on `device_state` entries, 13.4;
     `docs/PLUGINS.md`), `plugin_light_color` (a plugin's slider may be a light's white or colour: `stateField`
     `color_temp` or `hue`, `docs/PLUGINS.md`), `plugin_value_by` (a key may change a plugin's slider by a step,
-    for the sliders the manifest marks with `by`, 12.4 and `docs/PLUGINS.md`), `backup_secrets` (exports leave the
+    for the sliders the manifest marks with `by`, 12.4 and `docs/PLUGINS.md`), `device_card_picture` (a device's
+    `cardPicture` and uploads of type `card`, 1.8 and 3.2), `backup_secrets` (exports leave the
     passwords and keys out unless `?secrets=1` asks for them, and an import keeps the Hub's, 9.1 and 9.2),
     `fsm` (the steps of a sequence take `complete`, `verify` and `on_fail`, 4.6, and a command `class`, 3.5;
     the device state leaves steps out, 4.6b;
@@ -580,7 +581,7 @@ same device or activity gets the same name. `build/deploy_hub.py --icon-archive`
 
 #### `GET /api/custom-icons`
 Lists the uploaded icons, as an array: `[{"filename", "url", "size", "type", "id"}]` (`type`
-`activity` or `device` when the file name tells it).
+`activity`, `device` or `card` when the file name tells it).
 
 #### `POST /api/custom-icons`
 Uploads one PNG: `{"type": "activity", "id": "12", "image_base64": "<base64 PNG>"}` (or `name`
@@ -590,6 +591,12 @@ paired touchscreen remotes. Reply `{"ok": true, "filename", "url", "size"}`; `40
 field or data that is not a PNG image, `413` when the decoded image is larger than 16 KB, `507`
 when the upload would give more than 128 uploaded icons or more than 512 KB of them (an icon of
 the same name is replaced and does not count).
+
+`"type": "card"` (capability `device_card_picture`) uploads a device's **card picture**: the wider
+picture the web app shows on the device's card on its Remote screen, in place of a drawing of the kind of
+device. It is stored as `card_<id>.png` under the same limits, served with `Cache-Control: no-cache`
+like the other uploaded pictures, and not sent to the remotes, which never show it. The device names it
+in its `cardPicture` (3.2); its small icon (`icon`) stays as it is.
 
 #### `DELETE /api/custom-icons?filename=<file>` (or `?type=<type>&id=<id>`)
 Deletes an uploaded icon. Reply `{"ok": true, "deleted": "<file>"}`.
@@ -1507,7 +1514,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
   }
   ```
   The object is `devices.json` as the Hub stores it. Every device has the fields above, and `icon`
-  when one was set. By kind of device:
+  and `cardPicture` (3.2) when one was set. By kind of device:
   - infrared (every `type` that is not Bluetooth or MQTT): `controlPort` (the IR port mask, 0 to 127:
     bit 0 is the Hub internal emitter, bit 1 is precision blaster jack 1, bit 2 is jack 2, and on a
     Hub Pro 2400 bits 3 to 6 are jacks 3 to 6; `127` is every output of the Hub, the same as `7` on a
@@ -1557,7 +1564,11 @@ credentials of HTTP devices are hidden and the `inputs` of `HomeAssistant` devic
 ### 3.2 Save Device
 #### `POST /api/device-save` or `POST /ir/device`
 Creates or updates a device definition. A field that is left out keeps its stored value; a field
-with another name than those below is ignored without an error. Also read: `icon`, `powerOnDelay`,
+with another name than those below is ignored without an error. Also read: `icon`, `cardPicture`
+(capability `device_card_picture`: the file name of the device's uploaded card picture, 1.8, such as
+`card_12.png`: `card_`, then letters, digits, `_` and `-`, ending in `.png`, at most 63 bytes; `""` or `null`
+removes it, any other value is refused with `400` and nothing is changed; a picture the save replaces or
+removes is deleted when no other device names it; a Home Assistant device takes it too), `powerOnDelay`,
 `isPowerAlwaysOn`, `hideOnRemote` (true leaves the device out of the Elite's device pages and
 activity cards at the next config push; its commands still work from activity screen buttons
 and keys), `hideInDevicesTab` (true leaves the device out of the Devices tab of both web UIs
@@ -1852,7 +1863,8 @@ them, so a large map stays under the 262144 bytes `GET /api/rf-mapping` and `hub
 file compared with the map once more right before the rename: an editor save in the meantime is
 read again instead of being overwritten (one in the last instant before the rename can still be
 lost: the editors take no lock). The web remote layouts (`web_remote_layouts.json`) are not
-scanned: the web remote drops buttons of a device that no longer exists by itself.
+scanned: the web remote drops buttons of a device that no longer exists by itself. The device's
+card picture (`cardPicture`, 3.2) is deleted with it, unless another device names the same file.
 - **Request Body**: `{"deviceId": "70321456"}`. `DELETE` is accepted as well as `POST`, `id` as
   well as `deviceId` (a string or a number), and the body may also be form fields
   (`deviceId=70321456`). Without a body the id comes from the query (`?deviceId=` or `?id=`).
@@ -7341,7 +7353,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_audio", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate", "plugin_events", "linked_devices", "activity_target", "ha_value_by", "activity_pages", "device_groups", "global_sequences", "open_app_key", "plugin_controls", "plugin_light_color", "plugin_value_by"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "device_state_commands", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_command", "device_state_audio", "device_state_media", "fsm", "step_conditions", "ha_light_color", "ha_climate", "plugin_events", "linked_devices", "activity_target", "ha_value_by", "activity_pages", "device_groups", "global_sequences", "open_app_key", "plugin_controls", "plugin_light_color", "plugin_value_by", "device_card_picture"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "update_available": false, "remote_version": "v2.2.0",
           "last_check": 1762380000, "auth_enabled": false, "uptime_sec": 34821},

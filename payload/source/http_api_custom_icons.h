@@ -9,6 +9,10 @@ void http_ensure_icons_extracted(void);
 
 /* 1 when /data is on a USB stick (a U-Boot-NG stick system, or the old data-on-stick mode) */
 
+/* Removes an uploaded picture by file name (the checked names of POST /api/custom-icons only)
+ * from storage and from the web folders. 1 when it was stored. */
+int custom_icon_remove(const char *fn);
+
 int http_api_custom_icons_handle(int client_fd, const char *method, const char *clean_path,
                                  const char *query, const char *body, const char *req);
 

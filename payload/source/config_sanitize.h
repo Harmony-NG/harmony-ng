@@ -24,6 +24,10 @@ int input_targets_valid(const cJSON *targets);
  * a negative number: the Hub's default applies) and -1 for anything else. */
 int press_min_repeats_value(const cJSON *j, int *out);
 
+/* A device's "cardPicture": the file name of an uploaded card picture (API.md 1.8), "card_" then
+ * letters, digits, '-' and '_', ending in ".png", at most 63 bytes, no path. 1 when it is one. */
+int device_card_picture_ok(const char *name);
+
 #include "cmd_class.h"
 
 int sanitize_macro_steps(const cJSON *cmds, const cJSON *raw_steps, cJSON *out_steps,

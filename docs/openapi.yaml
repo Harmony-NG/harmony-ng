@@ -253,7 +253,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate, plugin_events, linked_devices, activity_target, ha_value_by, activity_pages, device_groups, global_sequences, open_app_key, plugin_controls, plugin_light_color, plugin_value_by], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate, plugin_events, linked_devices, activity_target, ha_value_by, activity_pages, device_groups, global_sequences, open_app_key, plugin_controls, plugin_light_color, plugin_value_by, device_card_picture], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle, update_available: false, remote_version: v2.2.0, last_check: 1762380000}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -294,7 +294,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate, plugin_events, linked_devices, activity_target, ha_value_by, activity_pages, device_groups, global_sequences, open_app_key, plugin_controls, plugin_light_color, plugin_value_by]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_help_fix, activity_keys, favorites, ha_bridge, sleep_timer_actions, device_command, device_state_media, fsm, step_conditions, ha_light_color, ha_climate, plugin_events, linked_devices, activity_target, ha_value_by, activity_pages, device_groups, global_sequences, open_app_key, plugin_controls, plugin_light_color, plugin_value_by, device_card_picture]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -665,7 +665,7 @@ paths:
       tags:
         - Custom Icons
       summary: List custom PNG icons
-      description: Returns array of custom uploaded icons stored in /data/harmony/custom_icons. type is activity or device for the files named activity_<id>.png and device_<id>.png (id is then the part after the prefix); any other file has no type and its id is the file name without .png.
+      description: Returns array of custom uploaded icons stored in /data/harmony/custom_icons. type is activity, device or card for the files named activity_<id>.png, device_<id>.png and card_<id>.png (id is then the part after the prefix); any other file has no type and its id is the file name without .png.
       responses:
         '200':
           description: Custom icons list
@@ -687,7 +687,9 @@ paths:
       summary: Upload custom PNG icon
       description: |
         Uploads base64-encoded PNG image (enforces <= 16 KB size limit) and saves to /data/harmony/custom_icons.
-        Automatically notifies hub_rf over local socket (port 8092) to propagate icon to paired touchscreen remotes.
+        Automatically notifies hub_rf over local socket (port 8092) to propagate icon to paired touchscreen remotes,
+        except for type card (capability device_card_picture): a device's card picture, card_<id>.png, which only
+        the web app's Remote screen shows; the device names it in its cardPicture (POST /api/device-save).
         One of id and name is required. With name the file is custom_<name>.png (name in lower
         case, every character other than a letter, a digit, - or _ becomes _) and type and id do
         not name the file; without name the file is <type>_<id>.png.
@@ -701,7 +703,7 @@ paths:
                 type:
                   type: string
                   default: activity
-                  description: Target entity type (activity, device, or custom)
+                  description: Target entity type (activity, device, card or custom). card is a device's card picture, not sent to the remotes
                 id:
                   type: string
                   description: Entity identifier or icon identifier (required when name is not given)
@@ -1809,6 +1811,7 @@ paths:
                 holdInterKeyDelay: {type: integer, minimum: 0, maximum: 10000, default: 200, description: "ms between repeats of the same command"}
                 pressMinRepeats: {oneOf: [{type: integer}, {type: string}, {type: "null"}], description: "Infrared devices: frames a press sends after the first, as the Logitech account's PressMinRepeats; at 0 a held key repeats only from the remote's first hold, as on a stock Hub: 0 to 20 (a larger number is lowered to 20; numeric text accepted). null, an empty string or a negative number removes it (the Hub then uses 3); left out, the stored value is kept; other text answers 400"}
                 icon: {oneOf: [{type: string}, {type: integer}]}
+                cardPicture: {oneOf: [{type: string, maxLength: 63, pattern: "^card_[A-Za-z0-9_-]+\\.png$"}, {type: string, maxLength: 0}, {type: "null"}], description: "Capability device_card_picture: the file name of the device's uploaded card picture (POST /api/custom-icons with type card), shown on its card on the web app's Remote screen. \"\" or null removes it; a picture replaced or removed is deleted when no other device names it; left out, the stored value is kept; any other value answers 400"}
                 powerOnDelay: {type: integer}
                 isPowerAlwaysOn: {type: boolean}
                 repeatPerHold: {type: boolean, description: "Infrared devices: a held key steps instead of streaming: after the press, one step (the code's press at pressMinRepeats 0) per hold of the remote that comes after at least a step's length of silence (holds that come sooner are dropped), so the silence before every step is at least a step long; a code with a toggle bit flips it at every step; a timed hold still streams. true, 1 or the text true sets it; any other value removes it; left out, the stored value is kept"}

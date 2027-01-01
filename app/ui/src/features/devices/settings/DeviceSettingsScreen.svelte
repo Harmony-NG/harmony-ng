@@ -218,6 +218,8 @@
         {plugins}
         {dirty}
         onconvert={() => (converting = true)}
+        cardPictures={hub.snapshot?.hub.capabilities.includes('device_card_picture') ?? false}
+        {http}
       />
 
       <PowerSection

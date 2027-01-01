@@ -121,6 +121,19 @@ static int custom_icon_name_ok(const char *fn) {
     return 1;
 }
 
+int custom_icon_remove(const char *fn) {
+    if (!fn || !custom_icon_name_ok(fn)) return 0;
+    char path_buf[256];
+    snprintf(path_buf, sizeof(path_buf), "/data/harmony/custom_icons/%s", fn);
+    if (unlink(path_buf) != 0) return 0;
+    snprintf(path_buf, sizeof(path_buf), "/cache/www/assets/icons/%s", fn);
+    unlink(path_buf);
+    snprintf(path_buf, sizeof(path_buf), HARMONY_TMP_WWW "/assets/icons/%s", fn);
+    unlink(path_buf);
+    static_cache_flush();
+    return 1;
+}
+
 /* An extraction runs: set by the one HTTP worker that wins the compare-and-swap, cleared by the
  * extraction thread when it ends */
 static volatile int g_icons_extracting = 0;
@@ -362,6 +375,13 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
                         char *dot = strrchr(id_buf, '.');
                         if (dot) *dot = '\0';
                         cJSON_AddStringToObject(item, "id", id_buf);
+                    } else if (strncmp(de->d_name, "card_", 5) == 0) {
+                        cJSON_AddStringToObject(item, "type", "card");
+                        char id_buf[64] = {0};
+                        strncpy(id_buf, de->d_name + 5, sizeof(id_buf) - 1);
+                        char *dot = strrchr(id_buf, '.');
+                        if (dot) *dot = '\0';
+                        cJSON_AddStringToObject(item, "id", id_buf);
                     } else {
                         char id_buf[64] = {0};
                         strncpy(id_buf, de->d_name, sizeof(id_buf) - 1);
@@ -523,8 +543,9 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
 
         static_cache_flush();
 
-        /* Notify RF daemon on local port 8092 to push icon over RF */
-        int rfsock = socket(AF_INET, SOCK_STREAM, 0);
+        /* Notify RF daemon on local port 8092 to push icon over RF. A card picture is for the
+         * web app's Remote screen only: the remotes never show it. */
+        int rfsock = strcmp(type_str, "card") == 0 ? -1 : socket(AF_INET, SOCK_STREAM, 0);
         if (rfsock >= 0) {
             struct sockaddr_in sin;
             memset(&sin, 0, sizeof(sin));

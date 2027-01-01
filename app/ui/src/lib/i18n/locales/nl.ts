@@ -2430,6 +2430,15 @@ const nl: Catalog = {
     ha_details: 'De naam en commando’s komen uit Home Assistant.',
     icon: 'Pictogram',
     icon_from_name: 'Op basis van de naam',
+    card_picture: 'Kaartafbeelding',
+    card_picture_help:
+      'Een afbeelding van het apparaat voor zijn kaart op het scherm Afstandsbediening, in plaats van de tekening van zijn soort. De afstandsbedieningen tonen haar niet.',
+    card_picture_choose: 'Kies een afbeelding',
+    card_picture_replace: 'Afbeelding vervangen',
+    card_picture_remove: 'Afbeelding verwijderen',
+    card_picture_not_image: 'Dat bestand is geen afbeelding die deze browser kan lezen.',
+    card_picture_too_large:
+      'De afbeelding heeft te veel details om onder 16 KB te blijven. Probeer een eenvoudigere afbeelding of een met minder kleuren.',
     transport: 'Bediend via',
     transports: 'Transporten',
     transports_help:

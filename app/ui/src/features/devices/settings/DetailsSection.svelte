@@ -13,6 +13,8 @@
   import type { Device, InstalledPlugin } from '../../../lib/services/types';
   import { deviceIconChoices, deviceIconName, drawDeviceIcon } from '../device-icons';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, transportBadge } from '../devices';
+  import type { HubHttpClient } from '../../../lib/services/http';
+  import CardPictureField from './CardPictureField.svelte';
   import type { DeviceForm, DeviceKinds } from './device-form';
 
   /**
@@ -29,9 +31,21 @@
     /** The form has unsaved changes: the conversion, saved at once, waits for them. */
     dirty: boolean;
     onconvert: () => void;
+    /** The Hub keeps a card picture for the device (capability `device_card_picture`). */
+    cardPictures?: boolean;
+    http?: Pick<HubHttpClient, 'post'>;
   }
 
-  let { device, kinds, form = $bindable(), plugins, dirty, onconvert }: Props = $props();
+  let {
+    device,
+    kinds,
+    form = $bindable(),
+    plugins,
+    dirty,
+    onconvert,
+    cardPictures = false,
+    http,
+  }: Props = $props();
 
   let choosingIcon = $state(false);
 
@@ -86,6 +100,15 @@
       <ListRow title={t('device_settings.transport')} value={transportBadge(device)} />
     </ListGroup>
   </div>
+
+  {#if cardPictures}
+    <CardPictureField
+      deviceId={device.id}
+      value={form.cardPicture}
+      onchange={(file) => (form.cardPicture = file)}
+      {http}
+    />
+  {/if}
 
   {#if kinds.combined}
     <SectionLabel label={t('device_settings.transports')} id="ds-transports" level={3} />

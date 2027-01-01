@@ -1102,5 +1102,105 @@ rm() { cut_at rm "$@"; }
             self.assertEqual(len((self.root / "writes").read_text().splitlines()), 2, new)
 
 
+class WifiDisableOption(ScriptCase):
+    """Opt-in WIFI_DISABLED=1: stops wpa_supplicant, refreshes gateway ARP, unloads ath9k while
+    Ethernet is active; auto-falls back to Wi-Fi on regular Hubs without an Ethernet adapter;
+    always honored on Pro 2400."""
+
+    def test_wifi_disabled_read_from_conf_defaults_off(self):
+        self.conf.write_text('ETH_MODE="dhcp"\n')
+        out = self.run_sh('load_config; echo "W=$WIFI_DISABLED"')
+        self.assertIn("W=0", out)
+        self.conf.write_text('WIFI_DISABLED=1\nETH_MODE="dhcp"\n')
+        out = self.run_sh('load_config; echo "W=$WIFI_DISABLED"')
+        self.assertIn("W=1", out)
+
+    def test_disable_wifi_refreshes_arp_stops_wpa_and_unloads_ath9k(self):
+        (self.root / "sys/class/net/ath0").mkdir(parents=True)
+        (self.root / "sys/class/net/eth2").mkdir(parents=True)
+        (self.root / "proc").mkdir(parents=True, exist_ok=True)
+        (self.root / "proc/modules").write_text("ath9k 86016 0 - Live 0xc0230000\n")
+        (self.root / "run/udhcpc.ath0.pid").write_text("555\n")
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="static"\nETH_IP="192.0.2.10"\nETH_GATEWAY="192.0.2.1"\n')
+        stubs = (
+            "NET_DIR=sys/class/net\nPROC_MODULES=proc/modules\nWIFI_ADAPTER_FILE=tmp/no_adp\n"
+            "is_pro_2400() { return 1; }\nfind_eth_interface() { echo eth2; }\n"
+            "trial_running() { return 1; }\n"
+            "pidof() { [ \"$1\" = wpa_supplicant ]; }\n"
+            "find_arping() { ARP_BB=fake_bb; }\n"
+            "fake_bb() { echo \"ARP $*\" >> events; }\n"
+            "killall() { echo \"KILLALL $*\" >> events; }\nkill() { echo \"KILL $*\" >> events; }\n"
+            "flush_iface_routes() { :; }\nifconfig() { echo \"IFCFG $*\" >> events; }\nip() { echo \"IP $*\" >> events; }\n"
+            "modprobe() { echo \"MODPROBE $*\" >> events; }\n"
+            "load_config\ndisable_wifi_for_eth eth2 192.0.2.1\ncat events\n"
+        )
+        out = self.run_sh(stubs).splitlines()
+        self.assertIn("ARP arping -f -q -c 2 -w 2 -I eth2 192.0.2.1", out)
+        self.assertIn("KILLALL -15 wpa_supplicant", out)
+        self.assertIn("KILLALL -9 wpa_supplicant", out)
+        self.assertIn("IFCFG ath0 0.0.0.0 down", out)
+        self.assertIn("MODPROBE -r ath9k", out)
+        self.assertIn("MODPROBE -r mac80211", out)
+        self.assertIn("MODPROBE -r cfg80211", out)
+        # Active ARP refresh happens BEFORE wpa_supplicant is killed
+        self.assertLess(out.index("ARP arping -f -q -c 2 -w 2 -I eth2 192.0.2.1"),
+                        out.index("KILLALL -15 wpa_supplicant"))
+
+    def test_disable_wifi_skipped_during_trial(self):
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="static"\n')
+        stubs = (
+            "is_pro_2400() { return 0; }\ntrial_running() { return 0; }\n"
+            "killall() { echo \"KILLALL $*\"; }\nload_config\ndisable_wifi_for_eth eth1 192.0.2.1\n"
+        )
+        self.assertEqual(self.run_sh(stubs).strip(), "")
+
+    def test_regular_hub_without_adapter_auto_falls_back_to_wifi(self):
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="dhcp"\n')
+        stubs = (
+            "is_pro_2400() { return 1; }\nis_onboard_eth() { return 1; }\n"
+            "find_eth_interface() { return 1; }\n"
+            "start_eth() { return 1; }\nensure_wifi() { echo ENSURE_WIFI; }\n"
+            "start_monitor() { :; }\nkillall() { :; }\n"
+            "usb_computer_attached() { return 1; }\n"
+        )
+        out = self.run_sh(stubs + "do_boot")
+        self.assertIn("ENSURE_WIFI", out)
+        self.assertIn("automatically falling back to Wi-Fi enabled", self.netlog())
+
+    def test_pro_2400_keeps_wifi_disabled_without_link(self):
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="dhcp"\n')
+        stubs = (
+            "is_pro_2400() { return 0; }\nis_onboard_eth() { return 0; }\n"
+            "find_eth_interface() { echo eth1; }\n"
+            "start_eth() { return 2; }\nensure_wifi() { echo ENSURE_WIFI; }\n"
+            "start_monitor() { :; }\nkillall() { :; }\n"
+        )
+        out = self.run_sh(stubs + "do_boot")
+        self.assertNotIn("ENSURE_WIFI", out)
+
+    def test_monitor_no_carrier_keeps_ethernet_when_wifi_disabled(self):
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="dhcp"\n')
+        stubs = (
+            "is_pro_2400() { return 0; }\nfind_eth_interface() { echo eth1; }\n"
+            "load_config\neth_down_polls=1\neth_down_should_fail_over eth1 && echo FAILOVER || echo STAY\n"
+        )
+        self.assertIn("STAY", self.run_sh(stubs))
+
+    def test_ensure_wifi_reloads_ath9k_when_missing(self):
+        (self.root / "proc").mkdir(parents=True, exist_ok=True)
+        (self.root / "proc/modules").write_text("")
+        stubs = (
+            "NET_DIR=sys/class/net\nPROC_MODULES=proc/modules\nWIFI_ADAPTER_FILE=tmp/no_adp\n"
+            "modprobe() { echo \"MODPROBE $*\"; mkdir -p sys/class/net/wlan0; }\n"
+            "ip() { echo \"IP $*\"; mv sys/class/net/wlan0 sys/class/net/ath0; }\n"
+            "ifconfig() { echo \"inet addr:192.0.2.10\"; }\n"
+            "pidof() { return 0; }\n"
+            "ensure_wifi\n"
+        )
+        out = self.run_sh(stubs)
+        self.assertIn("MODPROBE ath9k", out)
+        self.assertIn("IP link set wlan0 name ath0", out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,6 +10,10 @@
 eth_down_should_fail_over() {
   eth_down_polls=$(( ${eth_down_polls:-0} + 1 ))
   [ "$eth_down_polls" -ge 2 ] || return 1
+  if wifi_disabled_active; then
+    [ "$eth_down_polls" -eq 2 ] && log "Ethernet ($1) has no link, and Wi-Fi is disabled: the address stays on $1"
+    return 1
+  fi
   if [ "$ETH_FALLBACK_WIFI" != "1" ] || ! grep -q '^[[:space:]]*ssid=' "$WPA_CONF" 2>/dev/null; then
     [ "$eth_down_polls" -eq 2 ] && log "Ethernet ($1) has no link, and the Wi-Fi fallback is off or no Wi-Fi network is stored: the address stays on $1"
     return 1
@@ -20,7 +24,8 @@ eth_down_should_fail_over() {
 # What the monitor remembers from one cycle to the next
 MONITOR_VARS="wifi_disc_count dhcp_fail_count gw_fail_count no_gw_count ping_check_cycle gw_seen
   eth_down_polls eth_client fallback_scan_cycle target_ip
-  adapter_fallback_seen adapter_fallback_err_unload adapter_fallback_err_ath9k"
+  adapter_fallback_seen adapter_fallback_err_unload adapter_fallback_err_ath9k
+  wifi_auto_fallback_logged"
 MONITOR_SAVED=/tmp/harmony_net_monitor.vars
 
 monitor_init() {
@@ -101,10 +106,12 @@ monitor_cycle() {
 
       if [ "$carrier" = "1" ]; then
         eth_down_polls=0
+        wifi_auto_fallback_logged=""
         echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
         case "$cur_state" in
           "$cur_eth:ethernet:"*)
             # Already active on Ethernet; ensure ath0 has no lingering IP or subnet routes
+            disable_wifi_for_eth "$cur_eth"
             if ifconfig ath0 2>/dev/null | grep -q 'inet addr'; then
               flush_iface_routes "ath0"
               ifconfig ath0 0.0.0.0 2>/dev/null || true
@@ -148,8 +155,11 @@ monitor_cycle() {
               if [ -n "$e_ip" ]; then
                 route del default dev ath0 2>/dev/null || true
                 send_garp "$cur_eth" "$e_ip"
+                _egw=$(route -n 2>/dev/null | awk -v dev="$cur_eth" '$1=="0.0.0.0" && $8==dev {print $2; exit}')
+                refresh_gateway_arp "$cur_eth" "$_egw"
                 echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
                 echo "$cur_eth:ethernet:$e_ip" > "$STATE_FILE"
+                disable_wifi_for_eth "$cur_eth" "$_egw"
                 log "Ethernet connected via DHCP: $cur_eth has IP $e_ip"
               else
                 case "$cur_state" in ath0:*) monitor_wifi ;; esac
@@ -176,22 +186,26 @@ monitor_cycle() {
             ;;
           *)
             echo 0 > /tmp/eth_conn_pipe 2>/dev/null || true
-            # If ETH_FALLBACK_WIFI=1 and static IP configured, ensure ath0 has the fallback IP
-            target_ip="${ETH_IP:-$canonical_ip}"
-            if [ "$ETH_FALLBACK_WIFI" = "1" ] && [ -n "$target_ip" ]; then
-              cur_wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
-              if [ "$cur_wifi_ip" != "$target_ip" ]; then
-                log "Ethernet carrier 0: migrating ath0 ($cur_wifi_ip) to fallback IP $target_ip..."
-                migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
+            if wifi_disabled_active; then
+              disable_wifi_for_eth "$cur_eth"
+            else
+              # If ETH_FALLBACK_WIFI=1 and static IP configured, ensure ath0 has the fallback IP
+              target_ip="${ETH_IP:-$canonical_ip}"
+              if [ "$ETH_FALLBACK_WIFI" = "1" ] && [ -n "$target_ip" ]; then
+                cur_wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
+                if [ "$cur_wifi_ip" != "$target_ip" ]; then
+                  log "Ethernet carrier 0: migrating ath0 ($cur_wifi_ip) to fallback IP $target_ip..."
+                  migrate_to_wifi "$cur_eth" "$target_ip" "$(effective_netmask "$cur_eth")" "$ETH_GATEWAY"
+                fi
               fi
+              # Wi-Fi active: verify default gateway route is present
+              if ! route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
+                gw=$(get_current_gw)
+                [ -z "$gw" ] && [ -n "$target_ip" ] && gw=$(echo "$target_ip" | sed 's/\.[0-9]*$/.1/')
+                [ -n "$gw" ] && route add default gw "$gw" dev ath0 2>/dev/null || true
+              fi
+              monitor_wifi
             fi
-            # Wi-Fi active: verify default gateway route is present
-            if ! route -n 2>/dev/null | grep -q '^0\.0\.0\.0'; then
-              gw=$(get_current_gw)
-              [ -z "$gw" ] && [ -n "$target_ip" ] && gw=$(echo "$target_ip" | sed 's/\.[0-9]*$/.1/')
-              [ -n "$gw" ] && route add default gw "$gw" dev ath0 2>/dev/null || true
-            fi
-            monitor_wifi
             ;;
         esac
       fi
@@ -200,16 +214,25 @@ monitor_cycle() {
       eth_down_polls=0
       eth_client=""
       cur_state=$(cat "$STATE_FILE" 2>/dev/null)
-      case "$cur_state" in
-        *:ethernet:*)
-          log "Ethernet interface disappeared! Triggering Wi-Fi fallback..."
-          ensure_wifi
-          echo "ath0:wifi-fallback:" > "$STATE_FILE"
-          ;;
-        *)
-          monitor_wifi
-          ;;
-      esac
+      if wifi_disabled_active; then
+        # Pro 2400 only (regular Hubs auto-fallback to Wi-Fi when Ethernet adapter is absent)
+        disable_wifi_for_eth
+      else
+        if [ "${WIFI_DISABLED:-0}" = "1" ] && ! is_pro_2400 && [ -z "$wifi_auto_fallback_logged" ]; then
+          log "No USB Ethernet adapter present on regular Hub; automatically falling back to Wi-Fi enabled."
+          wifi_auto_fallback_logged=1
+        fi
+        case "$cur_state" in
+          *:ethernet:*)
+            log "Ethernet interface disappeared! Triggering Wi-Fi fallback..."
+            ensure_wifi
+            echo "ath0:wifi-fallback:" > "$STATE_FILE"
+            ;;
+          *)
+            monitor_wifi
+            ;;
+        esac
+      fi
     fi
     trial_check
 }

@@ -1155,6 +1155,10 @@ int wifi_usb_adapter_setting(const char *conf_path) {
     return conf_switch(conf_path, "USB_WIFI_ADAPTER", 0);
 }
 
+int wifi_disabled_setting(const char *conf_path) {
+    return conf_switch(conf_path, "WIFI_DISABLED", 0);
+}
+
 int wifi_country_valid(const char *cc) {
     if (!cc || !cc[0] || strcmp(cc, "00") == 0) return 1;
     return (cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z' && cc[2] == '\0');

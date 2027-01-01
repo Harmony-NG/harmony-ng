@@ -49,6 +49,12 @@ def main():
             st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp"})
             check(st == 200 and not [ln for ln in open(rec).read().splitlines() if "network_manager.sh" in ln],
                   "a save without apply runs nothing", open(rec).read())
+            st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp", "wifi_disabled": True})
+            check(st == 400 and isinstance(r, dict) and r.get("ok") is False,
+                  "disabling Wi-Fi without active Ethernet is refused on a regular Hub", "%s %s" % (st, r))
+            st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": False, "eth_mode": "dhcp", "wifi_disabled": True})
+            check(st == 400 and isinstance(r, dict) and r.get("ok") is False,
+                  "disabling both Wi-Fi and Ethernet is refused", "%s %s" % (st, r))
     finally:
         os.unlink(rec)
 

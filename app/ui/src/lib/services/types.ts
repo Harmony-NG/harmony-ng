@@ -1520,6 +1520,8 @@ export interface EthernetConfig {
   eth_dns?: string;
   usb_wifi_setup: boolean;
   usb_wifi_adapter?: boolean;
+  /** Opt-in: disable Wi-Fi (wpa_supplicant + ath9k) to save RAM when Ethernet is active. */
+  wifi_disabled?: boolean;
 }
 
 /** A new fixed address the Hub tries, or gave up since it started (docs/API.md 8.3). */
@@ -1547,6 +1549,8 @@ export interface NetworkStatus {
   eth_present?: boolean;
   /** An Ethernet port of the Hub itself rather than a USB adapter. */
   eth_onboard?: boolean;
+  /** Harmony Pro 2400 (skin 115 / onboard Ethernet switch). */
+  is_pro_2400?: boolean;
   eth_carrier?: boolean;
   /** `none` without an adapter. */
   eth_interface?: string;
@@ -1583,6 +1587,7 @@ export interface EthernetSaveRequest {
   /** Left out: the stored value stays. */
   usb_wifi_setup?: boolean;
   usb_wifi_adapter?: boolean;
+  wifi_disabled?: boolean;
   apply?: 'save' | 'apply' | 'reboot';
 }
 

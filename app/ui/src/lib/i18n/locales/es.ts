@@ -3349,6 +3349,27 @@ const es: Catalog = {
     usb_adapter_in_use: 'El adaptador es ahora el Wi-Fi del Hub.',
     usb_adapter_not_found:
       'Activado, pero no se usó ningún adaptador en el último arranque. Los adaptadores Wi-Fi 6 y 7 solo funcionan cuando el sistema está en una memoria USB.',
+    wifi_disable: 'Desactivar Wi-Fi (ahorrar RAM)',
+    wifi_disable_hint:
+      'Detiene wpa_supplicant y descarga el controlador Wi-Fi mientras Ethernet está activo para liberar unos 2 MB de RAM. Vuelve a activar Wi-Fi automáticamente si un Hub estándar no tiene adaptador Ethernet.',
+    wifi_disable_hint_pro:
+      'Detiene wpa_supplicant y descarga el controlador Wi-Fi para liberar unos 2 MB de RAM. Siempre disponible en Harmony Pro 2400 (Ethernet integrado).',
+    wifi_disable_eth_only:
+      'Conéctese primero por Ethernet para desactivar el Wi-Fi (siempre disponible en Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Advertencia: el respaldo Wi-Fi está desactivado mientras Ethernet esté presente. Si se desconecta el cable o falla el switch, el Hub quedará sin conexión hasta que vuelva Ethernet (o desconecte el adaptador USB en un Hub estándar).',
+    wifi_disable_no_eth_banner:
+      'Advertencia: Ethernet no está activo actualmente. Desactivar Wi-Fi ahora desconectará este Hub hasta que se conecte Ethernet.',
+    wifi_auto_fallback_banner:
+      'El Wi-Fi se reactivó automáticamente porque no hay ningún adaptador Ethernet en este Hub estándar.',
+    wifi_disable_confirm_title: '¿Desactivar Wi-Fi para ahorrar RAM?',
+    wifi_disable_confirm_message:
+      'Esto detiene wpa_supplicant y descarga el controlador Wi-Fi mientras usa Ethernet. No habrá respaldo automático a Wi-Fi si falla el cable o el switch. En un Hub estándar, desconecte el adaptador USB Ethernet para reactivar Wi-Fi automáticamente; de lo contrario, use Ethernet, SSH o serie.',
+    wifi_disable_confirm_arp:
+      'En algunos routers o switches, las conexiones enrutadas (como MQTT en otra subred) con IP estática movida desde Wi-Fi pueden pausarse hasta que ARP se actualice.',
+    wifi_disable_confirm_button: 'Entendido, desactivar Wi-Fi',
+    wifi_disable_apply_warning:
+      'El Wi-Fi se desactivará cuando se apliquen estos ajustes. Asegúrese de poder acceder al Hub por Ethernet.',
     save_apply: 'Guardar y aplicar',
     save_reboot: 'Guardar y reiniciar',
     ethernet_saved: 'Guardado: se usa a partir del próximo arranque del Hub.',

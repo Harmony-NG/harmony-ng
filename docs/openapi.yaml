@@ -466,7 +466,8 @@ paths:
                 wifi_mac: 02:00:00:00:00:02
                 wifi_ssid: ExampleSSID
                 wifi_country: DE
-                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false}
+                is_pro_2400: {type: boolean}
+                config: {eth_enabled: true, eth_fallback_wifi: true, eth_mode: dhcp, usb_wifi_setup: true, usb_wifi_adapter: false, wifi_disabled: false}
                 wifi_usb_adapter: false
                 wifi_fallbacks: [OldNetwork]
                 ifconfig: "eth0      Link encap:Ethernet ..."
@@ -6485,6 +6486,7 @@ paths:
                 eth_dns: {type: string}
                 usb_wifi_setup: {type: boolean, description: "Wi-Fi setup over USB (USB_WIFI_SETUP in ethernet.conf, default true). Left out = the stored value is kept. false refuses every USB request; the next service start or boot starts no hub_usbwifi and does not wait for a computer on the USB port."}
                 usb_wifi_adapter: {type: boolean, description: "Linux 6.18 system: a USB Wi-Fi 5 adapter plugged in at boot becomes the Hub's Wi-Fi (USB_WIFI_ADAPTER in ethernet.conf, default false). Left out = the stored value is kept. Applies at the next boot; an adapter unplugged at runtime hands over to the built-in 2.4 GHz Wi-Fi."}
+                wifi_disabled: {type: boolean, description: "Opt-in Wi-Fi disable (WIFI_DISABLED in ethernet.conf, default false). Stops wpa_supplicant and unloads ath9k/mac80211/cfg80211 while Ethernet is active (~2 MB RAM saved). Left out = the stored value is kept. Always allowed on Pro 2400; standard Hubs require active Ethernet (400 otherwise) and auto-fallback to Wi-Fi enabled when no Ethernet adapter is present."}
                 apply: {type: string, description: "apply, 1, reconfigure or restart applies the settings now; anything else or nothing only saves them"}
             example:
               eth_mode: dhcp

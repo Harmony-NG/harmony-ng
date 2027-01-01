@@ -3393,6 +3393,27 @@ const fr: Catalog = {
     usb_adapter_in_use: 'L’adaptateur est maintenant le Wi-Fi du Hub.',
     usb_adapter_not_found:
       'Activé, mais aucun adaptateur pris au dernier démarrage. Les adaptateurs Wi-Fi 6 et 7 fonctionnent uniquement quand le système est sur une clé USB.',
+    wifi_disable: 'Désactiver le Wi-Fi (économiser la RAM)',
+    wifi_disable_hint:
+      'Arrête wpa_supplicant et décharge le pilote Wi-Fi tant qu’Ethernet est actif pour libérer environ 2 Mo de RAM. Réactive automatiquement le Wi-Fi si un Hub standard n’a pas d’adaptateur Ethernet.',
+    wifi_disable_hint_pro:
+      'Arrête wpa_supplicant et décharge le pilote Wi-Fi pour libérer environ 2 Mo de RAM. Toujours disponible sur Harmony Pro 2400 (Ethernet intégré).',
+    wifi_disable_eth_only:
+      'Connectez-vous d’abord via Ethernet pour désactiver le Wi-Fi (toujours disponible sur Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Attention : le basculement Wi-Fi est désactivé tant qu’Ethernet est présent. Si le câble est débranché ou si le switch tombe en panne, le Hub reste hors ligne jusqu’au retour d’Ethernet (ou au retrait de l’adaptateur USB sur un Hub standard).',
+    wifi_disable_no_eth_banner:
+      'Attention : Ethernet n’est pas actif actuellement. Désactiver le Wi-Fi maintenant déconnectera ce Hub jusqu’à ce qu’Ethernet soit connecté.',
+    wifi_auto_fallback_banner:
+      'Le Wi-Fi a été automatiquement réactivé car aucun adaptateur Ethernet n’est présent sur ce Hub standard.',
+    wifi_disable_confirm_title: 'Désactiver le Wi-Fi pour économiser la RAM ?',
+    wifi_disable_confirm_message:
+      'Cela arrête wpa_supplicant et décharge le pilote Wi-Fi sous Ethernet. Il n’y aura aucun basculement automatique vers le Wi-Fi si le câble ou le switch échoue. Sur un Hub standard, débranchez l’adaptateur USB Ethernet pour réactiver le Wi-Fi ; sinon utilisez Ethernet, SSH ou la liaison série.',
+    wifi_disable_confirm_arp:
+      'Sur certains routeurs ou switches, les connexions routées (comme MQTT sur un autre sous-réseau) avec une IP statique déplacée depuis le Wi-Fi peuvent se mettre en pause jusqu’à la mise à jour ARP.',
+    wifi_disable_confirm_button: 'J’ai compris, désactiver le Wi-Fi',
+    wifi_disable_apply_warning:
+      'Le Wi-Fi sera coupé à l’application de ces réglages. Assurez-vous de pouvoir joindre le Hub par Ethernet.',
     save_apply: 'Enregistrer et appliquer',
     save_reboot: 'Enregistrer et redémarrer',
     ethernet_saved: 'Enregistré : utilisé dès le prochain démarrage du Hub.',

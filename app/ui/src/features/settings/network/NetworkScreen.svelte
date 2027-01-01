@@ -13,7 +13,7 @@
   import DiscoverySwitch from '../DiscoverySwitch.svelte';
   import KernelPackagesPanel from '../KernelPackagesPanel.svelte';
   import EthernetSection from './EthernetSection.svelte';
-  import type { MoveNotice } from './network-form';
+  import { isOnEthernet, isPro2400Hub, type MoveNotice } from './network-form';
   import StatusSection from './StatusSection.svelte';
   import WayBack from './WayBack.svelte';
   import WifiSection from './WifiSection.svelte';
@@ -42,6 +42,14 @@
 
   const reverted = $derived(status?.eth_trial?.state === 'reverted' ? status.eth_trial : null);
   const hubInfo = $derived(hub.snapshot?.hub);
+  const isPro2400 = $derived(status ? isPro2400Hub(status) : false);
+  const onEthernet = $derived(status ? isOnEthernet(status) : false);
+  const wifiAutoFallback = $derived(
+    status !== null &&
+      status.config?.wifi_disabled === true &&
+      !isPro2400 &&
+      status.eth_present !== true,
+  );
 
   async function load(): Promise<void> {
     loadError = '';
@@ -101,6 +109,9 @@
     <WayBack addresses={notice.addresses} />
   {/if}
 
+  {#if wifiAutoFallback}
+    <Banner tone="warning" message={t('network.wifi_auto_fallback_banner')} />
+  {/if}
   {#if loadError}
     <p class="error" role="alert">{t('network.load_failed', { error: loadError })}</p>
   {/if}
@@ -111,6 +122,8 @@
       {http}
       config={status.config}
       adapterInUse={status.wifi_usb_adapter === true}
+      {isPro2400}
+      {onEthernet}
       hubId={hubInfo?.hub_id}
       mdns={hubInfo?.mdns_enabled ?? false}
       onsaved={saved}

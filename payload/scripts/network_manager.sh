@@ -219,6 +219,7 @@ ETH_GATEWAY=""
 ETH_DNS=""
 USB_WIFI_SETUP=1
 USB_WIFI_ADAPTER=${_adp}
+WIFI_DISABLED=0
 EOF
 }
 
@@ -231,6 +232,7 @@ load_config() {
   ETH_GATEWAY=""
   ETH_DNS=""
   USB_WIFI_SETUP=1
+  WIFI_DISABLED=0
   _seen_any=0
   # an address saved but not tried yet waits for the next start or apply
   _conf="$CONF"
@@ -245,6 +247,7 @@ load_config() {
         ETH_FALLBACK_WIFI) case "$val" in 0|1) ETH_FALLBACK_WIFI="$val"; _seen_any=1 ;; esac ;;
         USB_WIFI_SETUP) case "$val" in 0|1) USB_WIFI_SETUP="$val"; _seen_any=1 ;; esac ;;
         USB_WIFI_ADAPTER) case "$val" in 0|1) _seen_any=1 ;; esac ;;
+        WIFI_DISABLED) case "$val" in 0|1) WIFI_DISABLED="$val"; _seen_any=1 ;; esac ;;
         ETH_MODE) case "$val" in dhcp|static) ETH_MODE="$val"; _seen_any=1 ;; esac ;;
         ETH_IP) ETH_IP="$val"; _seen_any=1 ;;
         ETH_NETMASK) ETH_NETMASK="$val"; _seen_any=1 ;;
@@ -343,9 +346,80 @@ find_eth_interface() {
   echo "$_usb_eth01"
 }
 
+# Opt-in Wi-Fi disable (WIFI_DISABLED=1):
+# - Always honored on Pro 2400 (onboard RJ45/PoE Ethernet).
+# - On a regular Hub, honored only when Ethernet is enabled and an Ethernet adapter is present;
+#   without an Ethernet adapter the Hub automatically falls back to Wi-Fi enabled.
+wifi_disabled_active() {
+  [ "${WIFI_DISABLED:-0}" = "1" ] || return 1
+  is_pro_2400 && return 0
+  [ "$ETH_ENABLED" = "1" ] || return 1
+  [ -n "$(find_eth_interface)" ]
+}
+
+# Active ARP request to the gateway from the Ethernet interface ($1: eth iface, $2: gateway).
+# Updates the gateway's ARP table with the Ethernet MAC even on routers/switches that ignore
+# unsolicited gratuitous ARP, preventing routed return traffic from targeting ath0's old MAC
+# when wpa_supplicant stops.
+refresh_gateway_arp() {
+  _rif="$1"
+  _rgw="$2"
+  [ -n "$_rif" ] && [ -n "$_rgw" ] || return 0
+  find_arping
+  if [ -n "$ARP_BB" ]; then
+    "$ARP_BB" arping -f -q -c 2 -w 2 -I "$_rif" "$_rgw" >/dev/null 2>&1 || true
+  fi
+}
+
+# Stop wpa_supplicant, bring ath0 down, and unload the built-in ath9k stack to free RAM while
+# Ethernet is active and WIFI_DISABLED=1. Never stops Wi-Fi during a fixed-address trial.
+disable_wifi_for_eth() {
+  _dw_if="$1"
+  _dw_gw="$2"
+  wifi_disabled_active || return 0
+  trial_running && return 0
+  if pidof wpa_supplicant >/dev/null 2>&1; then
+    if [ -n "$_dw_if" ]; then
+      [ -z "$_dw_gw" ] && _dw_gw=$(route -n 2>/dev/null | awk -v dev="$_dw_if" '$1=="0.0.0.0" && $8==dev {print $2; exit}')
+      refresh_gateway_arp "$_dw_if" "$_dw_gw"
+    fi
+    log "Ethernet active and WIFI_DISABLED=1: stopping wpa_supplicant to save RAM"
+    killall -15 wpa_supplicant 2>/dev/null || true
+    killall -9 wpa_supplicant 2>/dev/null || true
+  fi
+  if [ -f /var/run/udhcpc.ath0.pid ]; then
+    kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || true
+    rm -f /var/run/udhcpc.ath0.pid
+  fi
+  if [ -e "$NET_DIR/ath0" ]; then
+    flush_iface_routes "ath0"
+    ifconfig ath0 0.0.0.0 down 2>/dev/null || true
+    ip link set ath0 down 2>/dev/null || true
+  fi
+  if [ ! -s "$WIFI_ADAPTER_FILE" ] && grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
+    log "WIFI_DISABLED=1: unloading ath9k/mac80211/cfg80211 modules to save RAM"
+    for _m in ath9k ath9k_common ath9k_hw ath mac80211 libarc4 cfg80211; do
+      modprobe -r "$_m" 2>/dev/null || true
+    done
+  fi
+}
+
 ensure_wifi() {
   load_config
   log "Ensuring Wi-Fi connection (ath0)..."
+  # Reload built-in ath9k if it was unloaded by WIFI_DISABLED=1 (e.g. Ethernet adapter removed)
+  if [ ! -e "$NET_DIR/ath0" ] && [ ! -s "$WIFI_ADAPTER_FILE" ] && ! grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
+    if modprobe ath9k 2>/dev/null; then
+      _i=0
+      while [ ! -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ] && [ $_i -lt 25 ]; do
+        sleep 0.2
+        _i=$((_i + 1))
+      done
+      if [ -e "$NET_DIR/wlan0" ] && [ ! -e "$NET_DIR/ath0" ]; then
+        ip link set wlan0 name ath0 2>/dev/null || true
+      fi
+    fi
+  fi
   if ! ifconfig ath0 >/dev/null 2>&1; then
     /sbin/wlanconfig ath0 create wlandev wifi0 wlanmode sta 2>/dev/null || true
   fi
@@ -482,7 +556,9 @@ start_eth() {
     fi
     write_resolv_conf
     send_garp "$eth_if" "$ETH_IP"
+    refresh_gateway_arp "$eth_if" "$ETH_GATEWAY"
     set_state "$eth_if:ethernet:$ETH_IP"
+    disable_wifi_for_eth "$eth_if" "$ETH_GATEWAY"
     log "Ethernet configured statically: $eth_if has IP $ETH_IP"
     return 0
   else
@@ -498,7 +574,10 @@ start_eth() {
     if [ -n "$eth_ip" ]; then
       route del default dev ath0 2>/dev/null || true
       send_garp "$eth_if" "$eth_ip"
+      _egw=$(route -n 2>/dev/null | awk -v dev="$eth_if" '$1=="0.0.0.0" && $8==dev {print $2; exit}')
+      refresh_gateway_arp "$eth_if" "$_egw"
       set_state "$eth_if:ethernet:$eth_ip"
+      disable_wifi_for_eth "$eth_if" "$_egw"
       log "Ethernet connected via DHCP: $eth_if has IP $eth_ip"
       return 0
     else
@@ -858,8 +937,10 @@ migrate_to_ethernet() {
 
   configure_arp_isolation
   send_garp "$eth_if" "$target_ip"
+  refresh_gateway_arp "$eth_if" "$target_gw"
   echo 1 > /tmp/eth_conn_pipe 2>/dev/null || true
   set_state "$eth_if:ethernet:$target_ip"
+  disable_wifi_for_eth "$eth_if" "$target_gw"
   log "Migration complete: Ethernet ($eth_if) active with IP $target_ip, GW $target_gw"
 }
 
@@ -1044,8 +1125,16 @@ do_boot() {
     rm -f /var/run/udhcpc.*.pid
   fi
 
-  # 1. Initialize Wi-Fi immediately
-  ensure_wifi
+  # 1. Initialize Wi-Fi immediately unless opted out (WIFI_DISABLED=1).
+  # On a regular Hub with WIFI_DISABLED=1, Ethernet is probed first without the 30 s Wi-Fi wait;
+  # if no Ethernet adapter is found, Wi-Fi is automatically re-enabled below.
+  if [ "$WIFI_DISABLED" != "1" ]; then
+    ensure_wifi
+  elif is_pro_2400; then
+    log "WIFI_DISABLED=1 on Pro 2400: skipping Wi-Fi initialization"
+  else
+    log "WIFI_DISABLED=1: checking for Ethernet adapter before enabling Wi-Fi"
+  fi
 
   # 2. Initialize Ethernet (Onboard eth1 on Pro 2400, or USB Host mode on standard Hub)
   if is_onboard_eth; then
@@ -1057,7 +1146,7 @@ do_boot() {
   # Linux 6.18: probing for a USB Ethernet adapter (host mode) loads drivers from flash for
   # several seconds, which starved the Wi-Fi handshake (connected at 97 s instead of about 40 s).
   # With a Wi-Fi network configured, it connects first (up to 30 s).
-  if [ "$ETH_ENABLED" = "1" ] && ! is_onboard_eth && [ -e /sys/class/udc/ci_hdrc.0 ] &&
+  if [ "$WIFI_DISABLED" != "1" ] && [ "$ETH_ENABLED" = "1" ] && ! is_onboard_eth && [ -e /sys/class/udc/ci_hdrc.0 ] &&
      grep -q '^[[:space:]]*ssid=' /etc/wpa_supplicant.conf 2>/dev/null; then
     _w=0
     while [ "$_w" -lt 30 ] && ! ifconfig ath0 2>/dev/null | grep -q 'inet addr'; do
@@ -1071,10 +1160,18 @@ do_boot() {
     # Ethernet turned off in the settings: the USB port stays in device mode
     log "Ethernet is disabled in the settings; not starting it."
     is_onboard_eth || set_usb_port_mode device
+    if [ "$WIFI_DISABLED" = "1" ] && ! is_pro_2400; then
+      log "Ethernet disabled on regular Hub; automatically falling back to Wi-Fi enabled."
+      ensure_wifi
+    fi
     false
   elif [ "$USB_WIFI_SETUP" = "1" ] && ! is_onboard_eth && usb_computer_attached; then
     log "A computer is using the USB port: it stays a USB device for this boot (Wi-Fi setup over USB); Ethernet over USB is not started. Restart the Hub with the Ethernet adapter plugged in to use it."
     set_usb_port_mode device
+    if [ "$WIFI_DISABLED" = "1" ] && ! is_pro_2400; then
+      log "No Ethernet adapter active on regular Hub; automatically falling back to Wi-Fi enabled."
+      ensure_wifi
+    fi
     false
   elif start_eth; then
     if is_onboard_eth; then
@@ -1085,7 +1182,12 @@ do_boot() {
   else
     log "No active Ethernet link on boot; evaluating Wi-Fi fallback."
     cur_eth=$(find_eth_interface)
-    if [ "$ETH_FALLBACK_WIFI" = "1" ] && [ -n "$ETH_IP" ]; then
+    if [ "$WIFI_DISABLED" = "1" ] && ! is_pro_2400 && [ -z "$cur_eth" ]; then
+      log "No USB Ethernet adapter present on regular Hub; automatically falling back to Wi-Fi enabled."
+      ensure_wifi
+    elif wifi_disabled_active; then
+      log "WIFI_DISABLED=1: keeping Wi-Fi disabled (Ethernet adapter present or Pro 2400)."
+    elif [ "$ETH_FALLBACK_WIFI" = "1" ] && [ -n "$ETH_IP" ]; then
       log "ETH_FALLBACK_WIFI active: assigning static fallback IP $ETH_IP to ath0..."
       migrate_to_wifi "$cur_eth" "$ETH_IP" "${ETH_NETMASK:-255.255.255.0}" "$ETH_GATEWAY"
     fi
@@ -1168,9 +1270,18 @@ apply_config() {
   [ -n "$cur_eth" ] && release_old_address "$cur_eth"
 
   if [ "$_link" = ath0 ]; then
-    ensure_wifi
+    if wifi_disabled_active; then
+      log "WIFI_DISABLED=1 on Pro 2400: keeping Wi-Fi disabled"
+    else
+      ensure_wifi
+    fi
   else
     start_eth || true
+    if wifi_disabled_active; then
+      disable_wifi_for_eth "$_link"
+    elif ! pidof wpa_supplicant >/dev/null 2>&1; then
+      ensure_wifi
+    fi
   fi
 }
 
@@ -1220,6 +1331,7 @@ case "$1" in
     load_config
     echo "ETH_ENABLED=$ETH_ENABLED"
     echo "ETH_FALLBACK_WIFI=$ETH_FALLBACK_WIFI"
+    echo "WIFI_DISABLED=$WIFI_DISABLED"
     echo "ETH_MODE=$ETH_MODE"
     cat "$STATE_FILE" 2>/dev/null
     ;;

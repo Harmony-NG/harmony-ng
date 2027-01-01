@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Banner from '../../../lib/components/Banner.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
   import RadioGroup from '../../../lib/components/RadioGroup.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
@@ -36,6 +37,10 @@
     config: EthernetConfig | undefined;
     /** A USB Wi-Fi adapter is the Hub's Wi-Fi now. */
     adapterInUse: boolean;
+    /** Harmony Pro 2400: always allowed to disable Wi-Fi. */
+    isPro2400?: boolean;
+    /** Currently connected via Ethernet. */
+    onEthernet?: boolean;
     hubId: string | undefined;
     mdns: boolean;
     /** After a save: the page reads the network again and says where the Hub went. */
@@ -43,13 +48,24 @@
     onsaved: (notice?: MoveNotice) => Promise<void>;
   }
 
-  let { http, config, adapterInUse, hubId, mdns, onsaved }: Props = $props();
+  let {
+    http,
+    config,
+    adapterInUse,
+    isPro2400 = false,
+    onEthernet = false,
+    hubId,
+    mdns,
+    onsaved,
+  }: Props = $props();
 
   const saved = untrack(() => ethernetForm(config));
   let form = $state({ ...saved });
 
   let running = $state<ApplyMode | null>(null);
   let confirming = $state<'apply' | 'reboot' | null>(null);
+  let confirmingWifiDisable = $state(false);
+  const canTurnWifiOff = $derived(isPro2400 || onEthernet);
 
   const errors = $derived(ethernetErrors(form));
   const firstError = $derived(Object.values(errors)[0]);
@@ -171,6 +187,30 @@
         bind:checked={() => form.usbWifiAdapter ?? false, (on) => (form.usbWifiAdapter = on)}
       />
     {/if}
+    {#if form.wifiDisabled !== null}
+      <SwitchRow
+        label={t('network.wifi_disable')}
+        description={canTurnWifiOff || form.wifiDisabled
+          ? t(isPro2400 ? 'network.wifi_disable_hint_pro' : 'network.wifi_disable_hint')
+          : t('network.wifi_disable_eth_only')}
+        disabled={!canTurnWifiOff && !form.wifiDisabled}
+        bind:checked={
+          () => form.wifiDisabled ?? false,
+          (on) => {
+            if (on && !form.wifiDisabled) confirmingWifiDisable = true;
+            else form.wifiDisabled = false;
+          }
+        }
+      />
+      {#if form.wifiDisabled}
+        <div class="warnings">
+          <Banner tone="warning" message={t('network.wifi_disable_warning_banner')} />
+          {#if isPro2400 && !onEthernet}
+            <Banner tone="error" message={t('network.wifi_disable_no_eth_banner')} />
+          {/if}
+        </div>
+      {/if}
+    {/if}
   </div>
 
   <ApplyActions
@@ -183,8 +223,29 @@
 </div>
 
 <Dialog
+  open={confirmingWifiDisable}
+  destructive
+  title={t('network.wifi_disable_confirm_title')}
+  message={t('network.wifi_disable_confirm_message')}
+  confirmLabel={t('network.wifi_disable_confirm_button')}
+  cancelLabel={t('actions.cancel')}
+  onconfirm={() => {
+    form.wifiDisabled = true;
+    confirmingWifiDisable = false;
+  }}
+  oncancel={() => (confirmingWifiDisable = false)}
+>
+  <div class="warnings">
+    <Banner tone="warning" message={t('network.wifi_disable_confirm_arp')} />
+    {#if isPro2400 && !onEthernet}
+      <Banner tone="error" message={t('network.wifi_disable_no_eth_banner')} />
+    {/if}
+  </div>
+</Dialog>
+
+<Dialog
   open={confirming !== null}
-  destructive={confirming === 'reboot'}
+  destructive={confirming === 'reboot' || form.wifiDisabled === true}
   title={t(confirming === 'reboot' ? 'network.reboot_confirm' : 'network.apply_confirm')}
   message={t(form.mode === 'static' ? 'network.moves_to_static' : 'network.moves_to_dhcp')}
   confirmLabel={t(confirming === 'reboot' ? 'network.save_reboot' : 'network.save_apply')}
@@ -192,6 +253,11 @@
   onconfirm={() => void save(confirming ?? 'apply')}
   oncancel={() => (confirming = null)}
 >
+  {#if form.wifiDisabled}
+    <div class="warnings dialog-warning">
+      <Banner tone="warning" message={t('network.wifi_disable_apply_warning')} />
+    </div>
+  {/if}
   <WayBack {addresses} />
 </Dialog>
 
@@ -213,5 +279,15 @@
     flex-direction: column;
     gap: var(--space-2);
     margin-top: var(--space-4);
+  }
+
+  .warnings {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .dialog-warning {
+    margin-bottom: var(--space-3);
   }
 </style>

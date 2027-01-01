@@ -141,8 +141,10 @@ int main(void) {
     heard(1, RF_MSG_VERSION_REPORT);
     assert(s_calls == 1 && show(100, both, 2) == RF_BLOB_SENT && s_shown_by == 3);
     /* one that is silent for long is gone: the Hub calls it again */
+    assert(rf_mcast_listens(1) && rf_mcast_listens(2) && !rf_mcast_listens(3) && !rf_mcast_listens(0));
     s_calls = 0;
     g_paired_remotes[1].last_seen_mono_s -= 80;
+    assert(!rf_mcast_listens(2));
     s_now += 3000;
     show(100, both, 2);
     assert(s_calls == 1 && s_shown_by == 3);

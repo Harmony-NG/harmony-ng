@@ -47,6 +47,12 @@ static bool frame_in_stream(uint8_t slot, const uint8_t *frame) {
     return air(out);
 }
 
+bool rf_mcast_listens(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES || !(__atomic_load_n(&s_listens, __ATOMIC_ACQUIRE) & (1u << (slot - 1)))) return false;
+    uint32_t seen = __atomic_load_n(&g_paired_remotes[slot - 1].last_seen_mono_s, __ATOMIC_RELAXED);
+    return (int32_t)((uint32_t)(get_monotonic_ms() / 1000) - seen) <= SILENT_S;
+}
+
 /* Any frame does: a radio that left to send one of its own listens again from the next of ours on */
 static void back(uint8_t slot) {
     rf_frame_t f;
@@ -132,9 +138,7 @@ rf_blob_result_t rf_mcast_picture(FILE *f, uint32_t size, const uint8_t *slots, 
     if (state) s_state_ms = now;
     for (int i = 0; i < n; i++) {
         uint8_t bit = (uint8_t)(1u << (slots[i] - 1));
-        if (!(__atomic_load_n(&s_listens, __ATOMIC_ACQUIRE) & bit)) continue;
-        uint32_t seen = __atomic_load_n(&g_paired_remotes[slots[i] - 1].last_seen_mono_s, __ATOMIC_RELAXED);
-        if ((int32_t)((uint32_t)(now / 1000) - seen) > SILENT_S) __atomic_and_fetch(&s_listens, (uint8_t)~bit, __ATOMIC_ACQ_REL);
+        if (!rf_mcast_listens(slots[i])) __atomic_and_fetch(&s_listens, (uint8_t)~bit, __ATOMIC_ACQ_REL);
         else if (state) rf_send_hub_activity_query_reply(++g_tx_seq, slots[i]);
     }
     uint8_t here = __atomic_load_n(&s_listens, __ATOMIC_ACQUIRE) | __atomic_load_n(&s_closed, __ATOMIC_ACQUIRE);

@@ -870,7 +870,7 @@ The step goes by its name, not by its place in the list of `RF_MSG_STEP_LIST_CHU
 hub_daemon writes the step to `/tmp/activity_step` (in RAM), and hub_rf reads it in the same 200 ms loop as the activity state, only while a switch runs. These frames give way to everything else:
 - one frame per change and only for the newest step; steps that came and went between two looks are left out, except the last one that failed, which goes first;
 - the newest step once more after every `0x03` answer to the remote's `RF_MSG_SYNC_REQUEST`, for a frame that was lost and for a remote that wakes up (one in its cradle also asks with the screen off); the last failure goes with it once;
-- only to a remote heard in the last 2 to 3 seconds with its link up, never during a config push, a plugin transfer or the push of a remote's IR config (`0x40`..`0x42`);
+- only to a remote heard in the last 2 to 3 seconds, or one that listens to multicast video (`RF_MSG_MCAST_VIDEO`), with its link up, never during a config push, a plugin transfer or the push of a remote's IR config (`0x40`..`0x42`);
 - the last failure goes once more before the end notice, and before the `0x01` answer to a query that comes between the end of the switch and that notice: both close the switch screen.
 
 The remote shows its own estimate, as before, until the first of these frames comes. It keeps the last failure in sight during the switch and names it once more after the end.

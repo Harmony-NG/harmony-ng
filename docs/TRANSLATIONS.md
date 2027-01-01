@@ -1,14 +1,16 @@
 # Translating the web app
 
 The web app (`app/ui`, served by the Hub at `/app/`) shows its texts in English, German, French,
-Dutch, Spanish, Italian and Norwegian (Bokmål and Nynorsk). This page is for translators and for
+Dutch, Spanish, Italian and Norwegian (Bokmål and Nynorsk). This fork additionally has a
+**machine-translated Simplified Chinese (`zh`)** catalogue; it is listed in
+`machine-translated.json` until a fluent speaker reviews it. This page is for translators and for
 contributors who add or change a text.
 
 | UI | Language files | Look-up function |
 |---|---|---|
 | Web app (served by the Hub at `/app/`) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb` or `nn`. Each catalogue is a TypeScript
+`<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb`, `nn` or `zh`. Each catalogue is a TypeScript
 module with nested keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English
 one, and [`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English
 is the reference: every key in it must exist in the other files.
@@ -41,6 +43,10 @@ Rules for texts:
   file already uses for the same thing (device, activity, remote, slot).
 - French: type normal spaces inside « » and before `:`, `;`, `?` and `!`. The build makes them
   no-break spaces (`withFrenchSpaces` in `app/ui/src/lib/i18n/catalog-pack.ts`).
+- Simplified Chinese uses the terms in `terms.*`: 活动、设备、命令、输入、遥控器、Hub、关闭、修复它.
+  Keep product names and protocol names (Harmony, Logitech, Home Assistant, Wi-Fi, MQTT) and button
+  codes as they are. The initial `zh.ts` was produced by machine translation; `npm run i18n:check`
+  keeps all its keys listed for review.
 
 ## Machine translations still to check
 

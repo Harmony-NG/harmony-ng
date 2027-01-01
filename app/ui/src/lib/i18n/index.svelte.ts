@@ -15,7 +15,7 @@ import type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn' | 'zh';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -36,6 +36,7 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'nl', name: 'Nederlands' },
   { code: 'nb', name: 'Norsk bokmål' },
   { code: 'nn', name: 'Norsk nynorsk' },
+  { code: 'zh', name: '简体中文' },
 ];
 
 /** Key within the app storage prefix. */
@@ -57,6 +58,7 @@ const loaders: Record<Locale, () => Promise<{ default: Catalog }>> = {
   nl: () => import('./locales/nl'),
   nb: () => import('./locales/nb'),
   nn: () => import('./locales/nn'),
+  zh: () => import('./locales/zh'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;

@@ -155,9 +155,10 @@ describe('locale', () => {
     await expect(setLocale('ja' as Locale)).rejects.toThrow('Unsupported locale "ja"');
   });
 
-  it('accepts the eight languages only', () => {
+  it('accepts the nine languages only', () => {
     expect(isLocale('de')).toBe(true);
     expect(isLocale('nn')).toBe(true);
+    expect(isLocale('zh')).toBe(true);
     expect(isLocale('no')).toBe(false);
     expect(isLocale('pseudo')).toBe(false);
     expect(isLocale(null)).toBe(false);

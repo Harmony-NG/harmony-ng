@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
-const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn'];
+const LOCALES = ['en', 'de', 'es', 'fr', 'it', 'nl', 'nb', 'nn', 'zh'];
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
 const DEFAULT_ROOT = fileURLToPath(new URL('..', import.meta.url));
 

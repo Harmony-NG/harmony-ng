@@ -142,6 +142,7 @@ STOCK_GESTURE_REMOVED = 4  # ButtonState of a gesture the user cleared on the re
 # The config push carries 255 entries per remote (RF_BUTTON_LIST_MAX in rf_proto.h); room is kept
 # for the activity start/stop keys, so 240 of them are on-screen buttons (rf_button_list.c)
 SCREEN_BUTTONS_PER_REMOTE = 240
+DEVICE_PAGE_MAX = 255  # RF_MSG_DEVICE_CMD_CHUNK, independent of the activity list
 
 # Fallback map when a stock activity has no ButtonMap: hub button -> stock command names to try
 DEFAULT_BUTTON_COMMANDS: Dict[str, List[str]] = {
@@ -1414,7 +1415,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
 
     Activity maps become activities -> id -> button, device maps (device browser) become
-    devices -> id -> button, an activity's screen buttons become its screen_buttons list, except
+    devices -> id -> button and its ordered screen_buttons. An activity's screen_buttons exclude
     its number pad buttons (FunctionGroupType 2, commands 0-9, the dash and Enter: see
     STOCK_NUMPAD_KEYS), which bind its keys Number0..Number9, NumberPlus and NumberEnter. A
     remote's Root map (the keys with nothing running) becomes the "-1" entry, and a key that
@@ -1507,7 +1508,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                     continue
                 target[hub_key] = entry
             elif btype == "SoftRemoteButton":
-                if kind != "Activity":
+                if kind == "Root" or (kind == "Device" and not cmd):
                     continue
                 act = short_raw or {}
                 group = _int(b.get("FunctionGroupType"), 0)
@@ -1516,9 +1517,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 # the position in the map is the last sort key: buttons of one group and index keep
                 # the map's order, also one that goes back to the screen after the loop
                 fallback_cmd = cmd or (long_e or dbl_e or {}).get("command") or ""
+                limit = 32 if kind == "Device" else 12
                 on_screen = ((group, _int(menu.get("IndexInMenu"), 0), pos),
-                             dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:12]))
-                if group == STOCK_NUMPAD_GROUP and pad_key:
+                             dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:limit]))
+                if kind == "Activity" and group == STOCK_NUMPAD_GROUP and pad_key:
                     numpad.append((pad_key, entry, on_screen))
                 else:
                     soft.append(on_screen)
@@ -1546,7 +1548,14 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
             target["startPage"] = "numpad"
         if soft:
             soft.sort(key=lambda x: x[0])
-            rmap["_screen"][ctx] = [e for _, e in soft]
+            if kind == "Device":
+                # No array means show all device commands. Never replace that fallback with [].
+                if len(soft) > DEVICE_PAGE_MAX:
+                    warnings.append(f"device {ctx}: {len(soft)} screen buttons, kept the first {DEVICE_PAGE_MAX}")
+                target["screen_buttons"] = [e for _, e in soft[:DEVICE_PAGE_MAX]]
+                rmap["_device_count"] = rmap.get("_device_count", 0) + len(soft)
+            else:
+                rmap["_screen"][ctx] = [e for _, e in soft]
         if not target and not soft:
             # A map with nothing left to import (empty, or every button skipped above) counts as
             # none: an activity then gets the default keys (_complete_remote_map()), and an
@@ -1572,6 +1581,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         # The pad keys came from screen buttons: they count, so that the touchscreen remote keeps
         # slot 1 also when its only screen buttons were the number pad
         rmap["_screen_count"] = sum(len(v) for v in screen.values()) + rmap.pop("_pad_count", 0)
+        rmap["_screen_count"] += rmap.pop("_device_count", 0)
         rmap["remote"] = f"Stock remote {rid}"
         maps.append(rmap)
     maps.sort(key=lambda r: -r["_screen_count"])

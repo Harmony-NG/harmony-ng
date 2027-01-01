@@ -151,6 +151,10 @@ MAP_LIST = {"ButtonMaps": [
     {"ButtonMapIdentifier": f"16417Device{TV}", "RemoteId-": 1234567, "Buttons": [
         hard("PrevChannel", TV, "Return"),
         hard("VolumeMute", TV, "Mute"),
+        soft(0, TV, "1", group=2),
+        soft(3, TV, "Exit"),
+        {**soft(0, TV, "SmartHub"), "TextOnRemote": "Apps & streaming"},
+        soft(3, TV, "Return"),
         # the stock pad had gestures in activity maps only: one here is reported, not imported
         gesture("SwipeUp", TV, "VolumeUp"),
     ]},
@@ -560,6 +564,29 @@ class StockMigrationTest(unittest.TestCase):
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")
         self.assertEqual(self.slot1["devices"]["1"]["VolumeMute"]["command"], "Mute")
+
+    def test_device_page_keeps_its_own_order_labels_and_digits(self):
+        page = self.slot1["devices"]["1"]
+        self.assertEqual([(b["label"], b["command"], b["deviceId"]) for b in page["screen_buttons"]],
+                         [("Apps & streaming", "SmartHub", "1"), ("Exit", "Exit", "1"),
+                          ("Return", "Return", "1"), ("1", "1", "1")])
+        self.assertNotIn("Number1", page)
+        self.assertNotIn("Apps & streaming", str(self.slot1["activities"]))
+
+    def test_device_screen_limit_and_empty_page_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "DeviceList.json").write_text(json.dumps(DEVICE_LIST))
+            (src / "ActivityList.json").write_text(json.dumps(ACTIVITY_LIST))
+            maps = [{"ButtonMapIdentifier": f"5Device{TV}", "Buttons": [soft(i, TV, "Exit") for i in range(256)]},
+                    {"ButtonMapIdentifier": f"5Device{PLAYER}", "Buttons": [hard("Back", PLAYER, "Back"),
+                                                                            soft(0, PLAYER, "Unknown")]}]
+            (src / "MapList.json").write_text(json.dumps({"ButtonMaps": maps}))
+            stats = mig.migrate_directory(str(src), str(src / "out"))
+            pages = json.loads((src / "out/remote_slot1_map.json").read_text())["devices"]
+            self.assertEqual(len(pages["1"]["screen_buttons"]), 255)
+            self.assertIn("device 1: 256 screen buttons, kept the first 255", stats["warnings"])
+            self.assertNotIn("screen_buttons", pages["3"])
 
     def test_default_map_uses_roles(self):
         player_id = self.activities["Player"]["id"]

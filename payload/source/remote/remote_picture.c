@@ -15,7 +15,7 @@
 
 /* MPEG-1 video: integers only, and a third of a JPEG's bytes and decoding time for the same picture */
 #pragma GCC push_options
-#pragma GCC optimize("O2")
+#pragma GCC optimize("O3")
 #define PLM_NO_STDIO
 #define PLM_MALLOC(sz) malloc((sz) + 1024) /* a damaged stream's half pixels read a row past a plane */
 #define PLM_FREE(p) free(p)

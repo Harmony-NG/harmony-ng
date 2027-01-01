@@ -144,6 +144,14 @@ static void test_mpeg_more(void) {
     assert(put_data(&k_mpeg_first[20], sizeof(k_mpeg_first) - 20) == RF_BLOB_OK);
     WAIT(RED(shown(x, y)));
 
+    /* of a multicast: what comes while one is decoded waits, the newest of them */
+    decoded();
+    remote_picture_put(&k_mpeg_rest[BLUE_AT], BLUE_LEN);
+    remote_picture_put(&k_mpeg_rest[BLUE_AT], BLUE_LEN);
+    remote_picture_put(k_mpeg_first, sizeof(k_mpeg_first));
+    decoded();
+    assert(RED(shown(x, y)) && access(PIC_WAITS, F_OK) != 0);
+
     /* the stream goes on after the user closed the view and it stopped for a while: it begins again */
     decoded();
     assert(remote_picture_close());

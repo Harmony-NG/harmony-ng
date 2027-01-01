@@ -544,9 +544,11 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_PICTURE_MAX_BYTES       (64u * 1024u)
 /* Video for several remotes at once (rf_mcast.h), only to remotes that report RF_CAP13_MCAST.
  * RF_MSG_MCAST_VIDEO, no ACK: [0] RF_MCAST_LISTENS, [1] channel, [2] address prefix, [3] stream. The remote
- * answers with the same type, [0] one of RF_MCAST_*, [3] stream, and again when it stops. Then large frames
- * without an ACK come there: [0] RF_MCAST_DATA_MAGIC | the picture's number modulo 16, [1] stream, [2] part, [3..4]
- * size of the picture (LE), [5..60] data. */
+ * answers with the same type, [0] one of RF_MCAST_*, [3] stream, and again when it stops or hears nothing. The Hub
+ * answers RF_MCAST_LISTENS with an empty one. Then large frames without an ACK come there:
+ * [0] RF_MCAST_DATA_MAGIC | the picture's number modulo 16, [1] stream, [2] part, [3..4] size of the picture (LE),
+ * [5..60] data; or a frame for one remote, as it does not hear the others: [0] RF_MCAST_FRAME_MAGIC, [1] stream,
+ * [2] slot, [3..30] the frame from its header byte on. */
 #define RF_MSG_MCAST_VIDEO         0x54
 #define RF_MCAST_LEFT              0x00  /* no frame came for a while, or an update or another transfer runs */
 #define RF_MCAST_LISTENS           0x01
@@ -554,6 +556,7 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_MCAST_CHANNEL           65
 #define RF_MCAST_PREFIX            0xFE
 #define RF_MCAST_DATA_MAGIC        0xA0
+#define RF_MCAST_FRAME_MAGIC       0xB0
 #define RF_MCAST_DATA_BYTES        56
 #define RF_MCAST_MAX_BYTES         (255u * RF_MCAST_DATA_BYTES)
 #define RF_MCAST_END_MS            5000  /* a stream without a picture for this long is over */

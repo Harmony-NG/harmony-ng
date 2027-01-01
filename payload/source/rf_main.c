@@ -162,6 +162,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         if (!rf_slot_takes_frames(f->dev_slot)) return; /* released: no remote on its pipe (#935) */
         mark_remote_slot_active(f->dev_slot);
         rf_slot_saw_protocol_frame(f->dev_slot);
+        rf_mcast_heard(f->dev_slot, f->msg_type);
     }
     switch (f->msg_type) {
         case RF_MSG_ACK: {

@@ -574,7 +574,13 @@ with multicast (USB `bcdDevice` `0x0110` or newer) and remotes whose CC2544 has 
   `[0]` number modulo 64, bit 7: last one; `[1]` `0xA0` + the picture's number modulo 16; `[2]` stream; `[3]` part, from 0;
   `[4..5]` size of the picture (LE, at most 14280); `[6..61]` data. A remote that misses a part leaves the picture out, so every picture
   has to be an I picture.
-- A remote that listens hears the Hub's other frames only after it sent one of its own, such as a key. It goes back to the multicast by itself.
+- The remote's CC2544 goes to the multicast with the next frame it gets from the Hub, and leaves it for each frame it sends. So the Hub
+  answers every `1` with an empty `RF_MSG_MCAST_VIDEO`, and sends one as well when the remote sent something else, such as a key. A remote
+  that hears nothing for 0.2 s sends `1` again.
+- A remote that listens hears no other frame, so the Hub puts those into the stream, as large frames without an ACK: `[0]` `0xB0`,
+  `[1]` stream, `[2]` slot, `[3..30]` the frame from its header byte on. The remote takes it like any frame, and sends the ACK if one is asked for.
+- A remote that listens does not ask for the activity every 0.8 s: the Hub tells it once a second in the stream. It still asks every 30 s;
+  a remote that was silent for 75 s is called again.
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report

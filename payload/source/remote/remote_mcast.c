@@ -6,6 +6,7 @@
 #include "remote_radio.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
+#include "remote_rf_sync.h"
 #include "remote_state.h"
 
 #include <pthread.h>
@@ -15,6 +16,7 @@
 #include <unistd.h>
 
 #define QUIET_MS 6000 /* without a frame the radio goes back; the view stays for a moment longer */
+#define AGAIN_MS 200 /* the chip listens from the next frame of the Hub on, and not after a frame of ours */
 /* the chip's setting (mcast_on, mcast_ch, mcast_pfx) and the command that writes its RAM */
 #define POKE     0x2E
 #define MCAST_ON 0x044B
@@ -25,7 +27,8 @@ static bool s_on;
 static uint8_t s_stream, s_picture, s_next; /* s_next: the part that comes now, 0: wait for a first one */
 static uint32_t s_size;
 static uint8_t *s_data;
-static uint64_t s_heard_ms;
+static uint64_t s_heard_ms, s_told_ms;
+static unsigned s_begun, s_whole, s_late; /* pictures of this stream */
 
 static void radio(const uint8_t *cmd, size_t len) {
     if (g_rf_fd < 0) return;
@@ -62,18 +65,35 @@ void remote_mcast_start(const rf_frame_t *f) {
     s_on = s_data != NULL;
     s_stream = stream;
     s_next = 0;
+    s_begun = s_whole = s_late = 0;
     s_heard_ms = get_monotonic_ms();
     bool on = s_on;
     pthread_mutex_unlock(&s_lock);
     if (!on) return;
-    tell(RF_MCAST_LISTENS, stream); /* before the radio leaves the Hub's channel: it sends first */
     if (g_rf_pm != RF_PM_TRANSFER) remote_rf_set_power_mode(RF_PM_TRANSFER); /* else it does not listen */
     const uint8_t cmd[] = { POKE, MCAST_ON >> 8, MCAST_ON & 0xff, 3, 1, (uint8_t)((f->payload[1] + CHANNEL_0) & 0x7f), f->payload[2] };
     radio(cmd, sizeof(cmd));
+    tell(RF_MCAST_LISTENS, stream); /* the Hub's answer starts it */
     printf("[*] Multicast video: listening\n");
 }
 
+/* A frame that the Hub put into the stream: [2] slot, then the frame from its header byte on */
+static void frame_for(const uint8_t *data) {
+    pthread_mutex_lock(&s_lock);
+    bool mine = s_on && data[1] == s_stream && data[2] == (g_remote_slot & 0x0F);
+    pthread_mutex_unlock(&s_lock);
+    if (!mine) return;
+    rf_frame_t f;
+    rf_build_frame(&f, data[2], data[4], data[3] & 0x0F, data[5], &data[6], sizeof(f.payload));
+    f.hdr_flag = data[3];
+    handle_hub_frame_remote(&f);
+}
+
 bool remote_mcast_data(const uint8_t *data) {
+    if (data[0] == RF_MCAST_FRAME_MAGIC) {
+        frame_for(data);
+        return true;
+    }
     if ((data[0] & 0xf0) != RF_MCAST_DATA_MAGIC) return false;
     uint8_t part = data[2];
     uint32_t size = data[3] | (uint32_t)data[4] << 8, at = (uint32_t)part * RF_MCAST_DATA_BYTES;
@@ -83,6 +103,7 @@ bool remote_mcast_data(const uint8_t *data) {
         s_heard_ms = get_monotonic_ms();
         if (part == 0) {
             s_picture = data[0];
+            s_begun++;
             s_size = size;
         }
         if (part != s_next && part != 0) {
@@ -92,7 +113,8 @@ bool remote_mcast_data(const uint8_t *data) {
             memcpy(s_data + at, &data[5], n);
             s_next = (uint8_t)(part + 1);
             if (at + n == size) {
-                remote_picture_put(s_data, size);
+                s_whole++;
+                s_late += !remote_picture_put(s_data, size);
                 s_next = 0;
             }
         } else {
@@ -103,26 +125,35 @@ bool remote_mcast_data(const uint8_t *data) {
     return mine;
 }
 
+bool remote_mcast_listens(void) {
+    pthread_mutex_lock(&s_lock);
+    bool on = s_on;
+    pthread_mutex_unlock(&s_lock);
+    return on;
+}
+
 void remote_mcast_tick(uint64_t now_ms) {
     pthread_mutex_lock(&s_lock);
     bool closed = s_on && remote_picture_refused();
     bool stop = s_on && (closed || busy() || ms_since(now_ms, s_heard_ms) > QUIET_MS);
     uint8_t stream = s_stream;
     if (stop) {
+        printf("[*] Multicast video: %s, %u pictures begun, %u whole, %u of them left out for a newer one\n", closed ? "closed" : "ended", s_begun, s_whole, s_late);
         s_on = false;
         free(s_data);
         s_data = NULL;
     }
-    bool on = s_on;
+    bool on = s_on, again = on && ms_since(now_ms, s_heard_ms) > AGAIN_MS && ms_since(now_ms, s_told_ms) > AGAIN_MS;
+    if (again) s_told_ms = now_ms;
     pthread_mutex_unlock(&s_lock);
     if (stop) {
         radio_back();
         if (!busy()) remote_rf_set_power_mode(RF_PM_ACTIVE);
         tell(closed ? RF_MCAST_CLOSED : RF_MCAST_LEFT, stream);
-        printf("[*] Multicast video: %s\n", closed ? "closed" : "ended");
     } else if (on && g_rf_pm != RF_PM_TRANSFER) {
         remote_rf_set_power_mode(RF_PM_TRANSFER); /* a transfer ended meanwhile */
     }
+    if (again) tell(RF_MCAST_LISTENS, stream);
 }
 
 void remote_mcast_init(void) {

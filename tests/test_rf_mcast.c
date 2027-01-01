@@ -20,19 +20,27 @@ void remote_mcast_tick(uint64_t now_ms);
 remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 uint8_t g_tx_seq;
 static bool s_dongle = true;
+static int s_normal; /* frames sent the normal way */
 static int s_drop = -1, s_sent, s_calls, s_copies[7];
 static rf_blob_result_t s_copy_result = RF_BLOB_SENT;
 static uint8_t s_copy_status;
 
 uint64_t get_monotonic_ms(void) { return s_now; }
 const char *rf_blob_status_text(uint8_t st) { (void)st; return "closed"; }
+bool (*volatile g_rf_mcast_frame)(uint8_t slot, const uint8_t *frame);
+paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
+static int s_states[7];
+void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot) { (void)seq; s_states[slot]++; }
 bool is_ota_busy(void) { return false; }
 bool rf_radio_mcast(void) { return s_dongle; }
+static void heard(uint8_t slot, uint8_t type);
 int rf_send_frame(rf_frame_t *f) {
-    assert(f->msg_type == RF_MSG_MCAST_VIDEO);
+    if (g_rf_mcast_frame && g_rf_mcast_frame(f->dev_slot, &((uint8_t *)f)[4])) return 0;
+    if (f->msg_type != RF_MSG_MCAST_VIDEO) return ++s_normal;
+    if (f->payload[0] != RF_MCAST_LISTENS) return 0; /* the answer to a remote that listens */
     s_calls++;
     if (f->dev_slot == 1) remote_mcast_start(f); /* slot 1 is the real remote code, slot 2 answers below */
-    if (f->dev_slot == 2) rf_mcast_note(2, (uint8_t[]){ RF_MCAST_LISTENS, 0, 0, f->payload[3] });
+    if (f->dev_slot == 2) heard(2, RF_MSG_MCAST_VIDEO), rf_mcast_note(2, (uint8_t[]){ RF_MCAST_LISTENS, 0, 0, f->payload[3] });
     return 0;
 }
 int rf_send_mcast(uint8_t channel, const uint8_t frame[62]) {
@@ -55,7 +63,13 @@ extern uint8_t g_shown[];
 extern uint32_t g_shown_size;
 extern int g_shown_count, g_listening, g_power;
 extern bool g_user_closed;
-void remote_said(const uint8_t *payload) { rf_mcast_note(1, payload); }
+extern rf_frame_t g_got;
+extern int g_got_count;
+static void heard(uint8_t slot, uint8_t type) {
+    g_paired_remotes[slot - 1].last_seen_mono_s = (uint32_t)(s_now / 1000);
+    rf_mcast_heard(slot, type);
+}
+void remote_said(const uint8_t *payload) { heard(1, RF_MSG_MCAST_VIDEO); rf_mcast_note(1, payload); }
 
 static uint8_t s_shown_by, s_closed_by;
 static uint8_t s_pic[RF_MCAST_MAX_BYTES + 1];
@@ -94,6 +108,44 @@ int main(void) {
         show(200, both, 2);
         assert(g_shown_count == before + 1 && memcmp(g_shown, s_pic, 200) == 0);
     }
+
+    /* other frames to a remote that listens go into the stream, but not the first one after a frame of its own */
+    rf_frame_t f;
+    rf_build_frame(&f, 1, RF_MSG_ACK, 9, 3, (const uint8_t *)"0123456789abcdefghijklmno", 25);
+    assert(rf_send_frame(&f) == 0 && g_got_count == 1 && !s_normal);
+    assert(memcmp(&f.hdr_flag, &g_got.hdr_flag, 28) == 0 && g_got.dev_slot == 1 && g_got.seq == 9);
+    heard(1, RF_MSG_BUTTON_PRESS);
+    rf_send_frame(&f);
+    assert(s_normal == 1 && g_got_count == 1);
+    rf_send_frame(&f);
+    assert(s_normal == 1 && g_got_count == 2);
+    f.dev_slot = 2; /* the radio of remote 1 hears it too */
+    rf_send_frame(&f);
+    assert(s_normal == 1 && g_got_count == 2);
+    f.dev_slot = 3;
+    rf_send_frame(&f);
+    assert(s_normal == 2);
+    heard(1, RF_MSG_BUTTON_PRESS); /* a key without an answer: the next picture brings the radio back */
+    show(100, both, 2);
+    rf_send_frame(&f);
+    f.dev_slot = 1;
+    rf_send_frame(&f);
+    assert(g_got_count == 3);
+    /* each listener is told the state once a second; one that started again is called at once */
+    int states = s_states[1];
+    s_now += 1000;
+    show(100, both, 2);
+    show(100, both, 2);
+    assert(s_states[1] == states + 1 && s_states[2] && !s_states[3]);
+    s_calls = 0;
+    heard(1, RF_MSG_VERSION_REPORT);
+    assert(s_calls == 1 && show(100, both, 2) == RF_BLOB_SENT && s_shown_by == 3);
+    /* one that is silent for long is gone: the Hub calls it again */
+    s_calls = 0;
+    g_paired_remotes[1].last_seen_mono_s -= 80;
+    s_now += 3000;
+    show(100, both, 2);
+    assert(s_calls == 1 && s_shown_by == 3);
 
     /* too large for the stream, or no dongle that can: copies. A third remote without it: its copy only */
     show(RF_MCAST_MAX_BYTES + 1, both, 2);

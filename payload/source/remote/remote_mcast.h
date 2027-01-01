@@ -14,6 +14,8 @@
 void remote_mcast_start(const rf_frame_t *f);
 /* The 61 bytes of a large frame; false: none of these, or nothing listens */
 bool remote_mcast_data(const uint8_t *data);
+/* The radio listens: the Hub sends its state in the stream, and each frame that the remote sends costs a picture */
+bool remote_mcast_listens(void);
 /* Main loop: the radio goes back when the user closed the picture, when no frame came for a while, and
  * when something else needs it */
 void remote_mcast_tick(uint64_t now_ms);

@@ -179,6 +179,8 @@ int rf_write_cmd(const uint8_t *cmd, size_t len) {
     return 0;
 }
 
+bool (*volatile g_rf_mcast_frame)(uint8_t slot, const uint8_t *frame);
+
 int rf_send_frame(rf_frame_t *frame) {
     uint8_t out[30];
     memset(out, 0, sizeof(out));
@@ -189,6 +191,7 @@ int rf_send_frame(rf_frame_t *frame) {
     out[3] = frame->msg_type;
     out[4] = frame->flags;
     memcpy(&out[5], frame->payload, 25);
+    if (g_rf_mcast_frame && g_rf_mcast_frame(slot, &out[2])) return 0;
     return rf_write_cmd(out, sizeof(out));
 }
 

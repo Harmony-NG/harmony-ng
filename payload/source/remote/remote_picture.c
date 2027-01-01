@@ -25,6 +25,7 @@
 
 #define PIC_PART      "/tmp/.picture.part"
 #define PIC_DECODE    "/tmp/.picture.new"
+#define PIC_WAITS     "/tmp/.picture.waits" /* of a multicast, for the decoder */
 #define MPEG_PAD      136   /* zeros after the data: pl_mpeg wants this much behind a sequence header */
 #define PIC_SHOW_MS   15000 /* without a new picture the view closes */
 #define PIC_CLOSED_MS 5000  /* the Hub's stream, still going, is refused this long after a close */
@@ -199,7 +200,7 @@ static void *decoder(void *arg) {
             s_next = NULL;
             video_drop();
         }
-        s_decoding = false;
+        s_decoding = rename(PIC_WAITS, PIC_DECODE) == 0;
         pthread_cond_signal(&s_changed);
         pthread_mutex_unlock(&s_lock);
     }
@@ -222,17 +223,21 @@ static uint8_t show_picture(const char *path, uint8_t *detail) {
     return ok ? RF_BLOB_OK : RF_BLOB_INSTALL_FAILED;
 }
 
-void remote_picture_put(const uint8_t *data, size_t len) {
+bool remote_picture_put(const uint8_t *data, size_t len) {
+    bool replaced = false;
     pthread_mutex_lock(&s_lock);
-    FILE *f = s_decoding || closed_lately(get_monotonic_ms()) ? NULL : fopen(PIC_DECODE, "wb");
+    FILE *f = closed_lately(get_monotonic_ms()) ? NULL : fopen(PIC_PART, "wb");
     if (f) {
         bool ok = fwrite(data, 1, len, f) == len;
-        if (fclose(f) == 0 && ok) {
+        ok = fclose(f) == 0 && ok;
+        replaced = ok && s_decoding && access(PIC_WAITS, F_OK) == 0;
+        if (ok && rename(PIC_PART, s_decoding ? PIC_WAITS : PIC_DECODE) == 0 && !s_decoding) {
             s_decoding = true;
             pthread_cond_signal(&s_changed);
         }
     }
     pthread_mutex_unlock(&s_lock);
+    return !replaced;
 }
 
 bool remote_picture_refused(void) {

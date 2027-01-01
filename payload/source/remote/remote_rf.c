@@ -8,6 +8,7 @@
 #include "mono_cond.h"
 #include "remote_ir.h"
 #include "remote_ha.h"
+#include "remote_mcast.h"
 #include "remote_radio.h"
 #include <sys/utsname.h>
 
@@ -528,8 +529,12 @@ void remote_rf_note_key_ack(uint8_t seq) {
     if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
+/* without remote_mcast.c (the tests) */
+__attribute__((weak)) bool remote_mcast_listens(void) { return false; }
+
 /* An empty frame the Hub does not answer: it fetches one frame the Hub has queued (RF_MSG_FETCH) */
 void rf_send_fetch(void) {
+    if (remote_mcast_listens()) return; /* the stream brings them */
     rf_frame_t f;
     rf_build_frame(&f, g_remote_slot, RF_MSG_FETCH, 0, 0, NULL, 0);
     rf_send_frame(&f);

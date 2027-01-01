@@ -16,6 +16,9 @@
 rf_blob_result_t rf_mcast_picture(FILE *f, uint32_t size, const uint8_t *slots, int n, uint8_t *shown,
                                   uint8_t *closed, char *err, size_t err_sz);
 
+/* Any frame of a remote (the receive thread): its radio left the multicast to send it, until the Hub's next frame */
+void rf_mcast_heard(uint8_t slot, uint8_t type);
+
 /* A remote's RF_MSG_MCAST_VIDEO (the receive thread) */
 void rf_mcast_note(uint8_t slot, const uint8_t *payload);
 

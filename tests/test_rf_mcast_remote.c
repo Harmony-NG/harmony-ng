@@ -27,6 +27,9 @@ static ssize_t radio_write(int fd, const void *cmd, size_t len) {
     if (c[0] == POKE) g_listening = c[4];
     return (ssize_t)len;
 }
+rf_frame_t g_got;
+int g_got_count;
+void handle_hub_frame_remote(const rf_frame_t *f) { g_got = *f, g_got_count++; }
 int remote_send_frame(rf_frame_t *f) {
     remote_said(f->payload);
     return 0;
@@ -35,8 +38,9 @@ void remote_rf_set_power_mode(uint8_t mode) { g_rf_pm = mode, g_power = mode; }
 bool remote_blob_streaming(void) { return false; }
 bool remote_plugin_blob_active(void) { return false; }
 bool remote_picture_refused(void) { return g_user_closed; }
-void remote_picture_put(const uint8_t *data, size_t len) {
+bool remote_picture_put(const uint8_t *data, size_t len) {
     memcpy(g_shown, data, len);
     g_shown_size = (uint32_t)len;
     g_shown_count++;
+    return true;
 }

@@ -833,7 +833,7 @@ int main(int argc, char **argv) {
         if (g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating) {
             /* Keep the screen dark during background polls so docked/standby remotes sync silently.
              * Off the dock, poll every 60 s in light standby to preserve Elite battery life. */
-            uint64_t sync_interval_ms = g_screen_on ? 800 : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
+            uint64_t sync_interval_ms = g_screen_on ? (remote_mcast_listens() ? 30000 : 800) : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
             if (sync_interval_ms > 0 && now_ms - last_sync_query_ms >= sync_interval_ms) {
                 rf_send_sync_query();
                 last_sync_query_ms = now_ms;

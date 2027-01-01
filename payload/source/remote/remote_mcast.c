@@ -20,6 +20,7 @@
 /* the chip's setting (mcast_on, mcast_ch, mcast_pfx) and the command that writes its RAM */
 #define POKE     0x2E
 #define MCAST_ON 0x044B
+#define COLLECT_US 600
 #define CHANNEL_0 21 /* of the stock firmware's channel numbers */
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -37,7 +38,17 @@ static void radio(const uint8_t *cmd, size_t len) {
     pthread_mutex_unlock(&g_rf_write_mutex);
 }
 
+/* The driver reads several frames at once, which leaves the processor more time for the picture. An older
+ * kernel does not have it. */
+static void collect(unsigned us) {
+    FILE *f = fopen("/sys/module/harmony_cc2544/parameters/remote_collect_us", "w");
+    if (!f) return;
+    fprintf(f, "%u", us);
+    fclose(f);
+}
+
 static void radio_back(void) {
+    collect(0);
     static const uint8_t off[] = { POKE, MCAST_ON >> 8, MCAST_ON & 0xff, 1, 0 };
     radio(off, sizeof(off));
 }
@@ -73,6 +84,7 @@ void remote_mcast_start(const rf_frame_t *f) {
     if (g_rf_pm != RF_PM_TRANSFER) remote_rf_set_power_mode(RF_PM_TRANSFER); /* else it does not listen */
     const uint8_t cmd[] = { POKE, MCAST_ON >> 8, MCAST_ON & 0xff, 3, 1, (uint8_t)((f->payload[1] + CHANNEL_0) & 0x7f), f->payload[2] };
     radio(cmd, sizeof(cmd));
+    collect(COLLECT_US);
     tell(RF_MCAST_LISTENS, stream); /* the Hub's answer starts it */
     printf("[*] Multicast video: listening\n");
 }

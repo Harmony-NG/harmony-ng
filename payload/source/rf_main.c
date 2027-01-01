@@ -18,6 +18,7 @@
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
+#include "rf_mcast.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -516,6 +517,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_BLOB_END:
             /* a code learned on the remote (rf_blob.h, rf_ir_push.h) */
             rf_blob_handle_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            break;
+
+        case RF_MSG_MCAST_VIDEO:
+            rf_mcast_note(f->dev_slot & 0x0F, f->payload);
             break;
 
         case RF_MSG_PLUGIN_CTRL:

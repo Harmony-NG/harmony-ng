@@ -77,6 +77,12 @@ rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind
     snprintf(err, err_sz, "stub");
     return RF_BLOB_LOCAL;
 }
+rf_blob_result_t rf_mcast_picture(FILE *f, uint32_t size, const uint8_t *slots, int n, uint8_t *shown,
+                                  uint8_t *closed, char *err, size_t err_sz) {
+    (void)f; (void)size; (void)slots; (void)n; (void)shown; (void)closed;
+    snprintf(err, err_sz, "stub");
+    return RF_BLOB_LOCAL;
+}
 void rf_keymap_invalidate_devices_cache(void) {}
 void rf_keymap_invalidate_activities_cache(void) {}
 void rf_keymap_invalidate_map(uint8_t slot) { (void)slot; }

@@ -222,6 +222,26 @@ static uint8_t show_picture(const char *path, uint8_t *detail) {
     return ok ? RF_BLOB_OK : RF_BLOB_INSTALL_FAILED;
 }
 
+void remote_picture_put(const uint8_t *data, size_t len) {
+    pthread_mutex_lock(&s_lock);
+    FILE *f = s_decoding || closed_lately(get_monotonic_ms()) ? NULL : fopen(PIC_DECODE, "wb");
+    if (f) {
+        bool ok = fwrite(data, 1, len, f) == len;
+        if (fclose(f) == 0 && ok) {
+            s_decoding = true;
+            pthread_cond_signal(&s_changed);
+        }
+    }
+    pthread_mutex_unlock(&s_lock);
+}
+
+bool remote_picture_refused(void) {
+    pthread_mutex_lock(&s_lock);
+    bool refused = closed_lately(get_monotonic_ms());
+    pthread_mutex_unlock(&s_lock);
+    return refused;
+}
+
 static const remote_blob_kind_t s_kind = { RF_BLOB_KIND_PICTURE, PIC_PART, accept_picture, show_picture, true };
 
 void remote_picture_init(void) {

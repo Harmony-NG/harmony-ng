@@ -26,6 +26,10 @@ bool rf_radio_pairs(void);
 /* The radio has a channel for large frames (RF_LARGE_DATA_BYTES). rf_send_ota_large(): 1 = taken, 0 = no
  * room now, -1 = the channel is gone. */
 bool rf_radio_large(void);
+/* The radio is a dongle that sends large frames to several remotes at once (RF_MSG_MCAST_VIDEO). rf_send_mcast():
+ * the 62 bytes on the air, with the results of rf_send_ota_large(). */
+bool rf_radio_mcast(void);
+int rf_send_mcast(uint8_t channel, const uint8_t frame[62]);
 int rf_send_ota_large(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *data, size_t len);
 /* CC2544 power mode (RF_PM_ACTIVE / RF_PM_TRANSFER); writes only on change */
 int rf_set_power_mode(uint8_t mode);

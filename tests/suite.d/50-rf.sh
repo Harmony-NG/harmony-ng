@@ -13,6 +13,9 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 python3 "$SCRIPT_DIR/test_remote_system_update.py"
 # Pictures from the Hub on a remote's screen (remote_picture.c)
 build_test -Wall -O2 -fsanitize=address -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_picture" "$SCRIPT_DIR/test_remote_picture.c" -lpthread && "$BUILD_DIR/test_remote_picture"
+# One video picture for several remotes: the Hub's multicast sender against the remote's receiver
+build_test -Wall -O2 -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_rf_mcast" \
+    "$SCRIPT_DIR/test_rf_mcast.c" "$SCRIPT_DIR/test_rf_mcast_remote.c" -lpthread && "$BUILD_DIR/test_rf_mcast"
 # When the remote takes one: the RAM, /tmp and flash it needs, power, the last update confirmed
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_system_accept" "$SCRIPT_DIR/test_remote_system_accept.c" \
     && "$BUILD_DIR/test_remote_system_accept"

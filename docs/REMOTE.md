@@ -599,6 +599,10 @@ screen on a remote with a screen (Linux 6.18):
   with the reason in `error` (another picture or a config push runs, the remote does not answer, the
   picture before was damaged). `400`: no such remote, one without a screen, or a `keys` list of 399
   characters or more.
+- `slots=1,2` in place of `slot=N` shows the picture on several remotes. Remotes with faster radio transfers get it at the same
+  time when the radio is a dongle with multicast (`docs/HARMONY_RF_PROTOCOL.md`, `RF_MSG_MCAST_VIDEO`); for that each picture has to
+  be an I picture of at most 14 KB. The others get a copy each, one after the other. The answer is `ok` when one remote or more got it, and `closed`
+  when the users of all of them closed it.
 - `keys` (optional) names the remote's keys that the source takes, such as `Select,DirectionUp`. They
   come as datagrams `<slot> <name> press` and `<slot> <name> release` on the Unix socket
   `/tmp/rf_picture_keys.sock`, which the source makes. This ends 5 s after the last picture. The other

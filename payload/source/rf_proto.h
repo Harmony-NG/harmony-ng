@@ -542,6 +542,21 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_BLOB_FMT_TAR            0x03  /* tar, not compressed (what is in it is) */
 #define RF_BLOB_MAX_BYTES          (16u * 1024u * 1024u) /* the largest blob either side takes */
 #define RF_PICTURE_MAX_BYTES       (64u * 1024u)
+/* Video for several remotes at once (rf_mcast.h), only to remotes that report RF_CAP13_MCAST.
+ * RF_MSG_MCAST_VIDEO, no ACK: [0] RF_MCAST_LISTENS, [1] channel, [2] address prefix, [3] stream. The remote
+ * answers with the same type, [0] one of RF_MCAST_*, [3] stream, and again when it stops. Then large frames
+ * without an ACK come there: [0] RF_MCAST_DATA_MAGIC | the picture's number modulo 16, [1] stream, [2] part, [3..4]
+ * size of the picture (LE), [5..60] data. */
+#define RF_MSG_MCAST_VIDEO         0x54
+#define RF_MCAST_LEFT              0x00  /* no frame came for a while, or an update or another transfer runs */
+#define RF_MCAST_LISTENS           0x01
+#define RF_MCAST_CLOSED            0x02  /* the user closed the picture */
+#define RF_MCAST_CHANNEL           65
+#define RF_MCAST_PREFIX            0xFE
+#define RF_MCAST_DATA_MAGIC        0xA0
+#define RF_MCAST_DATA_BYTES        56
+#define RF_MCAST_MAX_BYTES         (255u * RF_MCAST_DATA_BYTES)
+#define RF_MCAST_END_MS            5000  /* a stream without a picture for this long is over */
 #define RF_PLUGIN_MAX_BYTES        (4u * 1024u * 1024u)  /* the largest plugin package (received in RAM) */
 #define RF_BLOB_STOP_WAIT_MAX_BYTES (65535u * RF_BLOB_CHUNK_BYTES) /* RF_MSG_BLOB_CHUNK has a 16-bit index */
 #define RF_BLOB_CHUNK_BYTES        22    /* data bytes of one RF_MSG_BLOB_CHUNK */
@@ -874,6 +889,7 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_CAP13_TOUCH_KEYS        0x02  /* takes RF_MSG_TOUCH_KEY_BIND (0x50), sends RF_KEY_STAR / RF_KEY_HOME */
 #define RF_CAP13_DEV_GROUPS        0x04  /* takes RF_MSG_DEV_GROUP and RF_ACT_FLAG_HIDDEN; an update to it brings a push */
 #define RF_CAP13_ACT_SWIPE_ORDER   0x08  /* accepts RF_MSG_ACT_SWIPE_ORDER */
+#define RF_CAP13_MCAST             0x10  /* takes RF_MSG_MCAST_VIDEO: its radio has the changed firmware */
 
 /* The keys of the touch remotes' gesture screen (RF_MSG_BUTTON_PRESS), named by the Hub as the stock
  * remote named them (rf_keymap.c map_button_code()): a key map binds them like any other key */
@@ -954,7 +970,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_MEDIA_CONTROL) || (t == RF_MSG_RECEIVER_INFO) ||
                    (t >= RF_MSG_STEP_STATE && t <= RF_MSG_TOUCH_KEY_BIND) || (t == RF_MSG_DEV_GROUP) ||
-                   (t == RF_MSG_ACT_SWIPE_ORDER) ||
+                   (t == RF_MSG_ACT_SWIPE_ORDER) || (t == RF_MSG_MCAST_VIDEO) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_NOW_PLAYING) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -969,7 +985,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
                    (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_MEDIA_CONTROL) || (t == RF_MSG_RECEIVER_INFO) ||
                    (t >= RF_MSG_STEP_STATE && t <= RF_MSG_TOUCH_KEY_BIND) || (t == RF_MSG_DEV_GROUP) ||
-                   (t == RF_MSG_ACT_SWIPE_ORDER) ||
+                   (t == RF_MSG_ACT_SWIPE_ORDER) || (t == RF_MSG_MCAST_VIDEO) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_NOW_PLAYING) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }

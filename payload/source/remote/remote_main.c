@@ -1,6 +1,7 @@
 #include "remote_ir.h"
 #include "remote_system.h"
 #include "remote_picture.h"
+#include "remote_mcast.h"
 #include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
@@ -654,6 +655,7 @@ int main(int argc, char **argv) {
      */
     g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
+        remote_mcast_init();
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
         if (write(g_rf_fd, pkt_init, sizeof(pkt_init)) < 0) {}
@@ -950,6 +952,7 @@ int main(int argc, char **argv) {
         touch_inhibit_sync();
         remote_system_tick(now_ms);
         remote_picture_tick();
+        remote_mcast_tick(now_ms);
         remote_ir_tick(now_ms);
         ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);

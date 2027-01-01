@@ -4,6 +4,7 @@
 #include "rf_keymap.h"
 #include "rf_ota.h"
 #include "rf_blob.h"
+#include "rf_mcast.h"
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
@@ -690,7 +691,8 @@ static size_t req_cap(const char *buf) {
 static volatile int s_picture_in_progress = 0;
 typedef struct {
     int fd;
-    uint8_t slot;
+    uint8_t slots[MAX_PAIRED_REMOTES];
+    int nslots;
     char keys[RF_PICTURE_KEYS_MAX]; /* "": none */
 } picture_req_t;
 
@@ -698,17 +700,24 @@ static void *picture_worker(void *arg) {
     picture_req_t r = *(picture_req_t *)arg;
     free(arg);
     char err[96] = "no picture", res[320];
-    rf_picture_keys_set(r.slot, r.keys);
-    uint8_t status = 0;
+    for (int i = 0; i < r.nslots; i++) rf_picture_keys_set(r.slots[i], r.keys);
+    uint8_t status = 0, shown = 0, closed = 0;
     rf_blob_result_t rc = RF_BLOB_LOCAL;
     int fd = open(RF_PICTURE_FILE, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd >= 0) {
         FILE *f = fdopen(fd, "rb");
         if (f) {
             struct stat st;
-            if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (off_t)RF_PICTURE_MAX_BYTES)
-                rc = rf_blob_send(f, (uint32_t)st.st_size, r.slot, RF_BLOB_KIND_PICTURE, RF_BLOB_FMT_RAW, NULL, "picture",
-                                  &status, NULL, err, sizeof(err));
+            if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (off_t)RF_PICTURE_MAX_BYTES) {
+                if (r.nslots > 1) {
+                    rc = rf_mcast_picture(f, (uint32_t)st.st_size, r.slots, r.nslots, &shown, &closed, err, sizeof(err));
+                } else {
+                    rc = rf_blob_send(f, (uint32_t)st.st_size, r.slots[0], RF_BLOB_KIND_PICTURE, RF_BLOB_FMT_RAW, NULL, "picture",
+                                      &status, NULL, err, sizeof(err));
+                    if (rc == RF_BLOB_SENT) shown = (uint8_t)(1u << (r.slots[0] - 1));
+                    if (status == RF_BLOB_CLOSED) closed = (uint8_t)(1u << (r.slots[0] - 1));
+                }
+            }
             fclose(f);
         } else {
             // cppcheck-suppress doubleFree ; fdopen() failed, so fd is still ours to close, once
@@ -716,19 +725,39 @@ static void *picture_worker(void *arg) {
         }
     }
     bool ok = rc == RF_BLOB_SENT;
-    if (!ok || status == RF_BLOB_CLOSED) rf_picture_keys_set(r.slot, NULL);
+    bool all_closed = true;
+    for (int i = 0; i < r.nslots; i++) {
+        uint8_t bit = (uint8_t)(1u << (r.slots[i] - 1));
+        if (!(shown & bit) || (closed & bit)) rf_picture_keys_set(r.slots[i], NULL);
+        if (!(closed & bit)) all_closed = false;
+    }
     __sync_lock_release(&s_picture_in_progress); /* after the keys: the next request sets its own */
     int n = snprintf(res, sizeof(res),
         "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
         "{\"ok\":%s,\"closed\":%s,\"error\":\"%s\"}",
-        ok ? "200 OK" : "409 Conflict", ok ? "true" : "false", status == RF_BLOB_CLOSED ? "true" : "false", ok ? "" : err);
+        ok ? "200 OK" : "409 Conflict", ok ? "true" : "false", all_closed ? "true" : "false", ok ? "" : err);
     if (write(r.fd, res, (size_t)n) < 0) { /* the caller left */ }
     close(r.fd);
     return NULL;
 }
 
+/* slots=1,2 or the one of slot=: how many, each once, or 0 for a bad one or one without a screen */
+static int picture_slots(const char *buf, int slot, uint8_t slots[MAX_PAIRED_REMOTES]) {
+    char list[32];
+    int n = 0;
+    if (!query_param(buf, "slots", list, sizeof(list))) snprintf(list, sizeof(list), "%d", slot);
+    for (char *save = NULL, *p = strtok_r(list, ",", &save); p; p = strtok_r(NULL, ",", &save)) {
+        int s = p[1] ? 0 : p[0] - '0';
+        if (s < 1 || s > MAX_PAIRED_REMOTES || !g_paired_remotes[s - 1].active || is_companion_slot((uint8_t)s)) return 0;
+        bool twice = false;
+        for (int i = 0; i < n; i++) twice |= slots[i] == s;
+        if (!twice) slots[n++] = (uint8_t)s;
+    }
+    return n;
+}
+
 /* 1: the thread has the connection and closes it, 0: busy, -1: out of memory / pthread failed */
-static int picture_start(int fd, int slot, const char *keys) {
+static int picture_start(int fd, const uint8_t *slots, int nslots, const char *keys) {
     if (!__sync_bool_compare_and_swap(&s_picture_in_progress, 0, 1)) return 0;
     picture_req_t *r = malloc(sizeof(*r));
     if (!r) {
@@ -736,7 +765,8 @@ static int picture_start(int fd, int slot, const char *keys) {
         return -1;
     }
     r->fd = fd;
-    r->slot = (uint8_t)slot;
+    memcpy(r->slots, slots, sizeof(r->slots));
+    r->nslots = nslots;
     snprintf(r->keys, sizeof(r->keys), "%s", keys);
     pthread_t t;
     if (rf_create_thread(&t, 64 * 1024, picture_worker, r) != 0) {
@@ -1492,10 +1522,11 @@ void *api_server_worker(void *arg) {
                 }
                 write(cli, res, rlen);
             } else if (route_is(buf, "POST /api/rf/picture")) {
-                int slot = qslot > 0 ? qslot : 1;
+                uint8_t slots[MAX_PAIRED_REMOTES] = { 0 };
+                int nslots = picture_slots(buf, qslot > 0 ? qslot : 1, slots);
                 char keys[RF_PICTURE_KEYS_MAX];
                 bool has_keys = query_param(buf, "keys", keys, sizeof(keys));
-                if (slot < 1 || slot > MAX_PAIRED_REMOTES || !g_paired_remotes[slot - 1].active || is_companion_slot((uint8_t)slot)) {
+                if (!nslots) {
                     const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"invalid or screenless slot\"}";
                     write(cli, res, strlen(res));
                 } else if (has_keys && strlen(keys) >= sizeof(keys) - 1) {
@@ -1505,7 +1536,7 @@ void *api_server_worker(void *arg) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"config push running\"}";
                     write(cli, res, strlen(res));
                 } else {
-                    int prc = picture_start(cli, slot, has_keys ? keys : "");
+                    int prc = picture_start(cli, slots, nslots, has_keys ? keys : "");
                     if (prc == 1) { free(buf); continue; }
                     const char *res = (prc == 0)
                         ? "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"busy\"}"

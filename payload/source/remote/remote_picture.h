@@ -7,6 +7,8 @@
  * picture it closes by itself. */
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 void remote_picture_init(void);
 /* A picture is in front: it owns the screen (render_frame draws it) */
@@ -15,6 +17,10 @@ bool remote_picture_active(void);
 void remote_picture_draw(void);
 /* Closes the view for the user; true when there was one (the key or touch does nothing else then) */
 bool remote_picture_close(void);
+/* A picture of a multicast stream (remote_mcast.h): left out while the one before is decoded */
+void remote_picture_put(const uint8_t *data, size_t len);
+/* The user closed the view, and the stream may still go on */
+bool remote_picture_refused(void);
 /* Main loop: the view ends when no picture came for a while */
 void remote_picture_tick(void);
 

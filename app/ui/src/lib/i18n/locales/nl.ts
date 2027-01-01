@@ -3420,9 +3420,9 @@ const nl: Catalog = {
       'Aan, maar bij de laatste start is geen adapter gebruikt. Wifi 6- en 7-adapters werken alleen als het systeem op een USB-stick staat.',
     wifi_disable: 'Wifi uitschakelen (RAM besparen)',
     wifi_disable_hint:
-      'Stopt wpa_supplicant en verwijdert de wifi-driver zolang ethernet actief is om circa 2 MB RAM vrij te maken. Schakelt wifi automatisch weer in als een standaard Hub geen ethernetadapter heeft.',
+      'Stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver zolang ethernet actief is om circa 2 MB RAM vrij te maken. Schakelt wifi automatisch weer in als een standaard Hub geen ethernetadapter heeft.',
     wifi_disable_hint_pro:
-      'Stopt wpa_supplicant en verwijdert de wifi-driver om circa 2 MB RAM vrij te maken. Altijd beschikbaar op Harmony Pro 2400 (ingebouwd ethernet).',
+      'Stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver om circa 2 MB RAM vrij te maken. Altijd beschikbaar op Harmony Pro 2400 (ingebouwd ethernet).',
     wifi_disable_eth_only:
       'Maak eerst verbinding via ethernet om wifi uit te schakelen (altijd beschikbaar op Harmony Pro 2400).',
     wifi_disable_warning_banner:
@@ -3433,7 +3433,7 @@ const nl: Catalog = {
       'Wifi is automatisch weer ingeschakeld omdat er geen ethernetadapter aanwezig is op deze standaard Hub.',
     wifi_disable_confirm_title: 'Wifi uitschakelen om RAM te besparen?',
     wifi_disable_confirm_message:
-      'Dit stopt wpa_supplicant en verwijdert de wifi-driver op ethernet. Er is geen automatische wifi-terugval als de kabel of switch uitvalt. Koppel op een standaard Hub de USB-ethernetadapter los om wifi automatisch te herstellen; gebruik anders ethernet, SSH of serieel.',
+      'Dit stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver op ethernet. Er is geen automatische wifi-terugval als de kabel of switch uitvalt. Koppel op een standaard Hub de USB-ethernetadapter los om wifi automatisch te herstellen; gebruik anders ethernet, SSH of serieel.',
     wifi_disable_confirm_arp:
       'Op sommige routers of switches kunnen gerouteerde verbindingen (zoals MQTT in een ander subnet) met een vast IP dat vanaf wifi is overgezet pauzeren tot ARP is bijgewerkt.',
     wifi_disable_confirm_button: 'Ik begrijp het, wifi uitschakelen',

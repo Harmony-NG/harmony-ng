@@ -1117,6 +1117,7 @@ class WifiDisableOption(ScriptCase):
 
     def test_disable_wifi_refreshes_arp_stops_wpa_and_unloads_ath9k(self):
         (self.root / "sys/class/net/ath0").mkdir(parents=True)
+        (self.root / "sys/class/net/ath0/address").write_text("00:04:20:aa:bb:cc\n")
         (self.root / "sys/class/net/eth2").mkdir(parents=True)
         (self.root / "proc").mkdir(parents=True, exist_ok=True)
         (self.root / "proc/modules").write_text("ath9k 86016 0 - Live 0xc0230000\n")
@@ -1124,6 +1125,7 @@ class WifiDisableOption(ScriptCase):
         self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="static"\nETH_IP="192.0.2.10"\nETH_GATEWAY="192.0.2.1"\n')
         stubs = (
             "NET_DIR=sys/class/net\nPROC_MODULES=proc/modules\nWIFI_ADAPTER_FILE=tmp/no_adp\n"
+            "ATH0_MAC_FILE=tmp/ath0_mac\nWIFI_UNLOAD_FAILED=tmp/unload_failed\n"
             "is_pro_2400() { return 1; }\nfind_eth_interface() { echo eth2; }\n"
             "trial_running() { return 1; }\n"
             "pidof() { [ \"$1\" = wpa_supplicant ]; }\n"
@@ -1145,6 +1147,37 @@ class WifiDisableOption(ScriptCase):
         # Active ARP refresh happens BEFORE wpa_supplicant is killed
         self.assertLess(out.index("ARP arping -f -q -c 2 -w 2 -I eth2 192.0.2.1"),
                         out.index("KILLALL -15 wpa_supplicant"))
+        # the MAC of ath0 stays for bt_pskeys.sh and the hub_id fallback
+        self.assertEqual((self.root / "tmp/ath0_mac").read_text(), "00:04:20:aa:bb:cc\n")
+
+    def unload_case(self, address, still_loaded):
+        net = self.root / "sys/class/net/ath0"
+        net.mkdir(parents=True)
+        if address:
+            (net / "address").write_text("00:04:20:aa:bb:cc\n")
+        (self.root / "proc").mkdir(parents=True, exist_ok=True)
+        (self.root / "proc/modules").write_text("ath9k 86016 0 - Live 0xc0230000\n")
+        self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="dhcp"\n')
+        stubs = (
+            "NET_DIR=sys/class/net\nPROC_MODULES=proc/modules\nWIFI_ADAPTER_FILE=tmp/no_adp\n"
+            "ATH0_MAC_FILE=tmp/ath0_mac\nWIFI_UNLOAD_FAILED=tmp/unload_failed\n"
+            "is_pro_2400() { return 0; }\ntrial_running() { return 1; }\npidof() { return 1; }\n"
+            "flush_iface_routes() { :; }\nifconfig() { :; }\nip() { :; }\n"
+            f"modprobe() {{ echo \"MODPROBE $*\" >> events; {'' if still_loaded else ': > proc/modules;'} }}\n"
+            "log() { echo \"LOG $*\" >> events; }\n"
+            "load_config\ndisable_wifi_for_eth eth1\ndisable_wifi_for_eth eth1\ncat events\n"
+        )
+        return self.run_sh(stubs).splitlines()
+
+    def test_no_unload_without_the_mac_of_ath0(self):
+        out = self.unload_case(address=False, still_loaded=False)
+        self.assertFalse([line for line in out if line.startswith("MODPROBE")], out)
+        self.assertEqual(len([line for line in out if "could not be kept" in line]), 1, out)
+
+    def test_a_failed_unload_is_logged_and_tried_once(self):
+        out = self.unload_case(address=True, still_loaded=True)
+        self.assertEqual(out.count("MODPROBE -r ath9k"), 1, out)
+        self.assertEqual(len([line for line in out if "did not unload" in line]), 1, out)
 
     def test_disable_wifi_skipped_during_trial(self):
         self.conf.write_text('ETH_ENABLED=1\nWIFI_DISABLED=1\nETH_MODE="static"\n')

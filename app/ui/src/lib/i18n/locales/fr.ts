@@ -3436,9 +3436,9 @@ const fr: Catalog = {
       'Activé, mais aucun adaptateur pris au dernier démarrage. Les adaptateurs Wi-Fi 6 et 7 fonctionnent uniquement quand le système est sur une clé USB.',
     wifi_disable: 'Désactiver le Wi-Fi (économiser la RAM)',
     wifi_disable_hint:
-      'Arrête wpa_supplicant et décharge le pilote Wi-Fi tant qu’Ethernet est actif pour libérer environ 2 Mo de RAM. Réactive automatiquement le Wi-Fi si un Hub standard n’a pas d’adaptateur Ethernet.',
+      'Arrête wpa_supplicant et sous Linux 6.18 décharge aussi le pilote Wi-Fi tant qu’Ethernet est actif pour libérer environ 2 Mo de RAM. Réactive automatiquement le Wi-Fi si un Hub standard n’a pas d’adaptateur Ethernet.',
     wifi_disable_hint_pro:
-      'Arrête wpa_supplicant et décharge le pilote Wi-Fi pour libérer environ 2 Mo de RAM. Toujours disponible sur Harmony Pro 2400 (Ethernet intégré).',
+      'Arrête wpa_supplicant et sous Linux 6.18 décharge aussi le pilote Wi-Fi pour libérer environ 2 Mo de RAM. Toujours disponible sur Harmony Pro 2400 (Ethernet intégré).',
     wifi_disable_eth_only:
       'Connectez-vous d’abord via Ethernet pour désactiver le Wi-Fi (toujours disponible sur Harmony Pro 2400).',
     wifi_disable_warning_banner:
@@ -3449,7 +3449,7 @@ const fr: Catalog = {
       'Le Wi-Fi a été automatiquement réactivé car aucun adaptateur Ethernet n’est présent sur ce Hub standard.',
     wifi_disable_confirm_title: 'Désactiver le Wi-Fi pour économiser la RAM ?',
     wifi_disable_confirm_message:
-      'Cela arrête wpa_supplicant et décharge le pilote Wi-Fi sous Ethernet. Il n’y aura aucun basculement automatique vers le Wi-Fi si le câble ou le switch échoue. Sur un Hub standard, débranchez l’adaptateur USB Ethernet pour réactiver le Wi-Fi ; sinon utilisez Ethernet, SSH ou la liaison série.',
+      'Cela arrête wpa_supplicant et sous Linux 6.18 décharge aussi le pilote Wi-Fi sous Ethernet. Il n’y aura aucun basculement automatique vers le Wi-Fi si le câble ou le switch échoue. Sur un Hub standard, débranchez l’adaptateur USB Ethernet pour réactiver le Wi-Fi ; sinon utilisez Ethernet, SSH ou la liaison série.',
     wifi_disable_confirm_arp:
       'Sur certains routeurs ou switches, les connexions routées (comme MQTT sur un autre sous-réseau) avec une IP statique déplacée depuis le Wi-Fi peuvent se mettre en pause jusqu’à la mise à jour ARP.',
     wifi_disable_confirm_button: 'J’ai compris, désactiver le Wi-Fi',

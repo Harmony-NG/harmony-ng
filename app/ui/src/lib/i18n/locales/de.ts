@@ -3447,9 +3447,9 @@ const de: Catalog = {
       'Ein, aber beim letzten Start wurde kein Adapter übernommen. Wi-Fi-6- und -7-Adapter funktionieren nur, wenn das System auf einem USB-Stick läuft.',
     wifi_disable: 'WLAN deaktivieren (RAM sparen)',
     wifi_disable_hint:
-      'Stoppt wpa_supplicant und entlädt den WLAN-Treiber bei aktivem Ethernet, um ca. 2 MB RAM freizugeben. Schaltet WLAN automatisch wieder ein, wenn ein Standard-Hub keinen Ethernet-Adapter hat.',
+      'Stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber bei aktivem Ethernet, um ca. 2 MB RAM freizugeben. Schaltet WLAN automatisch wieder ein, wenn ein Standard-Hub keinen Ethernet-Adapter hat.',
     wifi_disable_hint_pro:
-      'Stoppt wpa_supplicant und entlädt den WLAN-Treiber, um ca. 2 MB RAM freizugeben. Auf dem Harmony Pro 2400 (integriertes Ethernet) immer verfügbar.',
+      'Stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber, um ca. 2 MB RAM freizugeben. Auf dem Harmony Pro 2400 (integriertes Ethernet) immer verfügbar.',
     wifi_disable_eth_only:
       'Zuerst über Ethernet verbinden, um WLAN zu deaktivieren (auf Harmony Pro 2400 immer verfügbar).',
     wifi_disable_warning_banner:
@@ -3460,7 +3460,7 @@ const de: Catalog = {
       'WLAN wurde automatisch wieder aktiviert, da an diesem Standard-Hub kein Ethernet-Adapter vorhanden ist.',
     wifi_disable_confirm_title: 'WLAN deaktivieren, um RAM zu sparen?',
     wifi_disable_confirm_message:
-      'Dies stoppt wpa_supplicant und entlädt den WLAN-Treiber im Ethernet-Betrieb. Bei Kabel- oder Switch-Ausfall gibt es keinen automatischen WLAN-Fallback. Zur Wiederherstellung am Standard-Hub den USB-Ethernet-Adapter abziehen, sonst Ethernet, SSH oder seriell nutzen.',
+      'Dies stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber im Ethernet-Betrieb. Bei Kabel- oder Switch-Ausfall gibt es keinen automatischen WLAN-Fallback. Zur Wiederherstellung am Standard-Hub den USB-Ethernet-Adapter abziehen, sonst Ethernet, SSH oder seriell nutzen.',
     wifi_disable_confirm_arp:
       'Bei manchen Routern oder Switches können geroutete Verbindungen (z. B. MQTT in einem anderen Subnetz) mit statischer IP pausieren, bis ARP aktualisiert ist.',
     wifi_disable_confirm_button: 'Verstanden, WLAN deaktivieren',

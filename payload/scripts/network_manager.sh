@@ -111,6 +111,11 @@ USB_GADGET_SH=/usr/lib/kernel6/usb_gadget.sh
 # Linux 6.18: a USB Wi-Fi adapter plugged in at boot is the Hub's Wi-Fi (build/kernel6/rc.sh
 # writes its driver here): the port stays in host mode for the boot, never back to a USB device
 WIFI_ADAPTER_FILE=/tmp/harmony_wifi_adapter
+# The MAC of ath0, kept before WIFI_DISABLED=1 unloads its driver: bt_pskeys.sh derives the Bluetooth
+# address from it, and hub_daemon its hub_id when the mfg partition has none
+ATH0_MAC_FILE=/tmp/harmony_ath0_mac
+# The unload failed (or the MAC could not be kept): not tried again until Wi-Fi is on again
+WIFI_UNLOAD_FAILED=/tmp/harmony_wifi_unload_failed
 # Linux 6.18: a USB Bluetooth adapter (bt_adapters.json, rc.sh writes btusb here) keeps host mode too
 BT_ADAPTER_FILE=/tmp/harmony_bt_adapter
 
@@ -396,17 +401,28 @@ disable_wifi_for_eth() {
     ifconfig ath0 0.0.0.0 down 2>/dev/null || true
     ip link set ath0 down 2>/dev/null || true
   fi
-  if [ ! -s "$WIFI_ADAPTER_FILE" ] && grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
+  if [ ! -s "$WIFI_ADAPTER_FILE" ] && [ ! -f "$WIFI_UNLOAD_FAILED" ] && grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
+    [ -s "$NET_DIR/ath0/address" ] && cat "$NET_DIR/ath0/address" > "$ATH0_MAC_FILE" 2>/dev/null
+    if [ ! -s "$ATH0_MAC_FILE" ]; then
+      : > "$WIFI_UNLOAD_FAILED"
+      log "WIFI_DISABLED=1: the MAC of ath0 could not be kept, so the Wi-Fi driver stays loaded (the Bluetooth address needs it)"
+      return 0
+    fi
     log "WIFI_DISABLED=1: unloading ath9k/mac80211/cfg80211 modules to save RAM"
     for _m in ath9k ath9k_common ath9k_hw ath mac80211 libarc4 cfg80211; do
       modprobe -r "$_m" 2>/dev/null || true
     done
+    if grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
+      : > "$WIFI_UNLOAD_FAILED"
+      log "WIFI_DISABLED=1: ath9k did not unload; not tried again until Wi-Fi is turned on again"
+    fi
   fi
 }
 
 ensure_wifi() {
   load_config
   log "Ensuring Wi-Fi connection (ath0)..."
+  rm -f "$WIFI_UNLOAD_FAILED"
   # Reload built-in ath9k if it was unloaded by WIFI_DISABLED=1 (e.g. Ethernet adapter removed)
   if [ ! -e "$NET_DIR/ath0" ] && [ ! -s "$WIFI_ADAPTER_FILE" ] && ! grep -q "^ath9k " "$PROC_MODULES" 2>/dev/null; then
     if modprobe ath9k 2>/dev/null; then
@@ -1271,7 +1287,7 @@ apply_config() {
 
   if [ "$_link" = ath0 ]; then
     if wifi_disabled_active; then
-      log "WIFI_DISABLED=1 on Pro 2400: keeping Wi-Fi disabled"
+      log "WIFI_DISABLED=1: keeping Wi-Fi disabled"
     else
       ensure_wifi
     fi

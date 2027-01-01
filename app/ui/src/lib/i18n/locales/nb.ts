@@ -3373,9 +3373,9 @@ const nb: Catalog = {
       'På, men ingen adapter ble brukt ved forrige oppstart. Wi-Fi 6- og 7-adaptere fungerer bare når systemet er på en USB-pinne.',
     wifi_disable: 'Deaktiver Wi-Fi (spar RAM)',
     wifi_disable_hint:
-      'Stopper wpa_supplicant og laster ut Wi-Fi-driveren mens Ethernet er aktivt for å frigjøre ca. 2 MB RAM. Slår Wi-Fi på igjen automatisk hvis en standard hub ikke har Ethernet-adapter.',
+      'Stopper wpa_supplicant og laster på Linux 6.18 også ut Wi-Fi-driveren mens Ethernet er aktivt for å frigjøre ca. 2 MB RAM. Slår Wi-Fi på igjen automatisk hvis en standard hub ikke har Ethernet-adapter.',
     wifi_disable_hint_pro:
-      'Stopper wpa_supplicant og laster ut Wi-Fi-driveren for å frigjøre ca. 2 MB RAM. Alltid tilgjengelig på Harmony Pro 2400 (innebygd Ethernet).',
+      'Stopper wpa_supplicant og laster på Linux 6.18 også ut Wi-Fi-driveren for å frigjøre ca. 2 MB RAM. Alltid tilgjengelig på Harmony Pro 2400 (innebygd Ethernet).',
     wifi_disable_eth_only:
       'Koble til via Ethernet først for å slå av Wi-Fi (alltid tilgjengelig på Harmony Pro 2400).',
     wifi_disable_warning_banner:
@@ -3386,7 +3386,7 @@ const nb: Catalog = {
       'Wi-Fi ble automatisk slått på igjen fordi det ikke er noen Ethernet-adapter på denne standard huben.',
     wifi_disable_confirm_title: 'Deaktivere Wi-Fi for å spare RAM?',
     wifi_disable_confirm_message:
-      'Dette stopper wpa_supplicant og laster ut Wi-Fi-driveren på Ethernet. Det blir ingen automatisk Wi-Fi-fallback hvis kabelen eller switchen svikter. På en standard hub kan du koble fra USB Ethernet-adapteren for å aktivere Wi-Fi igjen; ellers bruker du Ethernet, SSH eller seriell.',
+      'Dette stopper wpa_supplicant og laster på Linux 6.18 også ut Wi-Fi-driveren på Ethernet. Det blir ingen automatisk Wi-Fi-fallback hvis kabelen eller switchen svikter. På en standard hub kan du koble fra USB Ethernet-adapteren for å aktivere Wi-Fi igjen; ellers bruker du Ethernet, SSH eller seriell.',
     wifi_disable_confirm_arp:
       'På enkelte rutere eller switcher kan rutede tilkoblinger (for eksempel MQTT på et annet subnett) med statisk IP flyttet fra Wi-Fi stoppe opp til ARP oppdateres.',
     wifi_disable_confirm_button: 'Jeg forstår, deaktiver Wi-Fi',

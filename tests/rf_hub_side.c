@@ -32,6 +32,7 @@ int g_rf_fd = 1;
 volatile bool g_config_push_running;
 bool rf_plugin_busy(void) { return false; }
 bool rf_blob_busy(void) { return false; }
+bool rf_mcast_listens(uint8_t slot) { (void)slot; return false; }
 paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }

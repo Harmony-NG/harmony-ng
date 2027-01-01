@@ -18,6 +18,7 @@
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
+#include "rf_mcast.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -162,6 +163,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         if (!rf_slot_takes_frames(f->dev_slot)) return; /* released: no remote on its pipe (#935) */
         mark_remote_slot_active(f->dev_slot);
         rf_slot_saw_protocol_frame(f->dev_slot);
+        rf_mcast_heard(f->dev_slot, f->msg_type);
         if (f->msg_type != RF_MSG_VERSION_REPORT) rf_diag_heard(f->dev_slot, cmdstate_hold());
     }
     switch (f->msg_type) {
@@ -519,6 +521,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
         case RF_MSG_BLOB_END:
             /* Learned IR or an admin-requested diagnostic log. */
             rf_blob_handle_frame(f->dev_slot & 0x0F, f->msg_type, f->seq, f->flags, f->payload);
+            break;
+
+        case RF_MSG_MCAST_VIDEO:
+            rf_mcast_note(f->dev_slot & 0x0F, f->payload);
             break;
 
         case RF_MSG_PLUGIN_CTRL:

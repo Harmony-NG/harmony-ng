@@ -27,6 +27,8 @@ static bool s_plugin_busy;
 bool rf_plugin_busy(void) { return s_plugin_busy; }
 static bool s_blob_busy;
 bool rf_blob_busy(void) { return s_blob_busy; }
+static int s_listens; /* the slot that shows multicast video */
+bool rf_mcast_listens(uint8_t slot) { return slot == s_listens; }
 paired_remote_t g_paired_remotes[MAX_PAIRED_REMOTES];
 remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 
@@ -206,6 +208,11 @@ int main(void) {
     step("51", 2, "sent", "", "1", "B");
     rf_step_poll("51");
     CHECK(take(1, NULL) == 0, "a remote that sleeps gets none");
+    s_listens = 1;
+    step("51", 2, "acked", "", "1", "B");
+    rf_step_poll("51");
+    CHECK(take(1, NULL) == 1, "one that is silent because it shows multicast video does");
+    s_listens = 0;
     heard(1);
     rf_step_after_switch_answer(1);
     CHECK(take(1, &f) == 1 && f.payload[13] == 'B', "it wakes up and asks: where the switch is now");

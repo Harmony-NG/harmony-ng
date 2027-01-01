@@ -87,6 +87,8 @@ static void radio_detect_pairs(void) {
  * Records of 64 bytes: B5 <pipe> <61 bytes of the frame> 00. A Hub's driver takes the same records if
  * its CC2544 has the patched burst firmware. */
 static int s_large_fd = -1;
+static bool s_mcast;
+#define DONGLE_MCAST 0x0110 /* bcdDevice of the first firmware with multicast */
 
 bool rf_radio_large(void) {
     return s_large_fd >= 0;
@@ -126,6 +128,14 @@ static void radio_open_large(void) {
         t.c_cflag |= CLOCAL;
         if (tcsetattr(fd, TCSANOW, &t) == 0) {
             s_large_fd = fd;
+            unsigned version = 0;
+            snprintf(pattern, sizeof(pattern), "%s/bcdDevice", dev);
+            FILE *f = fopen(pattern, "re");
+            if (f) {
+                if (fscanf(f, "%x", &version) != 1) version = 0;
+                fclose(f);
+            }
+            s_mcast = version >= DONGLE_MCAST;
             printf("[*] RF radio takes large frames on %s\n", tty);
             return;
         }
@@ -169,6 +179,8 @@ int rf_write_cmd(const uint8_t *cmd, size_t len) {
     return 0;
 }
 
+bool (*volatile g_rf_mcast_frame)(uint8_t slot, const uint8_t *frame);
+
 int rf_send_frame(rf_frame_t *frame) {
     uint8_t out[30];
     memset(out, 0, sizeof(out));
@@ -179,6 +191,7 @@ int rf_send_frame(rf_frame_t *frame) {
     out[3] = frame->msg_type;
     out[4] = frame->flags;
     memcpy(&out[5], frame->payload, 25);
+    if (g_rf_mcast_frame && g_rf_mcast_frame(slot, &out[2])) return 0;
     return rf_write_cmd(out, sizeof(out));
 }
 
@@ -220,6 +233,18 @@ int rf_send_ota_large(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *d
     out[3] = (uint8_t)(idx >> 4);
     memcpy(&out[4], data, len);
     ssize_t w = write(s_large_fd, out, sizeof(out)); /* a USB transfer: whole or not at all */
+    if (w == (ssize_t)sizeof(out)) return 1;
+    return w == 0 || (w < 0 && (errno == EAGAIN || errno == EINTR)) ? 0 : -1;
+}
+
+bool rf_radio_mcast(void) {
+    return s_mcast;
+}
+
+int rf_send_mcast(uint8_t channel, const uint8_t frame[62]) {
+    uint8_t out[64] = { 0xB6, channel };
+    memcpy(&out[2], frame, 62);
+    ssize_t w = write(s_large_fd, out, sizeof(out));
     if (w == (ssize_t)sizeof(out)) return 1;
     return w == 0 || (w < 0 && (errno == EAGAIN || errno == EINTR)) ? 0 : -1;
 }
@@ -803,6 +828,7 @@ int rf_spi_open(void) {
 void rf_spi_close(void) {
     if (s_large_fd >= 0 && s_large_fd != g_rf_fd) close(s_large_fd);
     s_large_fd = -1;
+    s_mcast = false;
     if (g_rf_fd >= 0) {
         close(g_rf_fd);
         g_rf_fd = -1;

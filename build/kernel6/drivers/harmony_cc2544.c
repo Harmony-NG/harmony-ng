@@ -103,6 +103,15 @@ static unsigned int remote_settle_us = 20;
 module_param(remote_settle_us, uint, 0644);
 MODULE_PARM_DESC(remote_settle_us, "remote: from the CC2544's wake signal to the first byte");
 
+/* Large frames that come one by one (multicast video, 1400 a second) cost an interrupt, two thread changes
+ * and a wake of the CC2544 each. It hands over all that wait in one exchange: after an exchange of few the
+ * next one comes this much later. remote_ui sets 600 while it listens to multicast: from 1200 on the CC2544's 7
+ * slots overflow, and other transfers lose 3 % of their speed. DMA gained nothing: its setup takes as long. */
+static unsigned int remote_collect_us;
+module_param(remote_collect_us, uint, 0644);
+MODULE_PARM_DESC(remote_collect_us, "remote: wait after an exchange of 1 or 2 large frames (0: none, at most 3000)");
+#define REMOTE_COLLECT	3	/* large frames in an exchange that needs no wait before the next one */
+
 struct cc2544 {
 	struct spi_device *spi;
 	const struct cc2544_variant *var;
@@ -119,6 +128,8 @@ struct cc2544 {
 	struct gpio_desc *dc;		/* the interrupt line, read by the threaded handler */
 	struct gpio_desc *reset;	/* active low */
 	void __iomem *regs;		/* the SPI controller, see hub_large() and remote_direct_xfer() */
+	bool collect;			/* remote: the last exchange was of few large frames */
+	unsigned long tx_at;		/* remote: jiffies of the last frame of ours */
 	unsigned int hz;		/* remote: the clock that the controller is set to, 0: not known */
 	u8 session;			/* Hub: of the large frames, 1 to 15 */
 	unsigned long large_at;		/* jiffies of the last one that the CC2544 took */
@@ -468,8 +479,10 @@ static int cc2544_xfer(struct cc2544 *c, const u8 *tx, int tx_len)
 		goto out;
 	}
 	memset(txb, 0, sizeof(c->txb));
-	if (tx)
+	if (tx) {
 		memcpy(txb, tx, tx_len);
+		c->tx_at = jiffies;
+	}
 
 	/* remote: the ready line says that the CC2544 has room for a frame of ours. It goes low on the
 	 * CC2544's next 0.95 ms tick only, and a read (the zeros are no frame) has no use for it. */
@@ -502,6 +515,7 @@ ready:
 		rx_len = ret ? 0 : frame_len(rxb[0]);
 		if (!ret)
 			count_first_byte(c, rxb[0]);
+		c->collect = !ret && large_size(rxb[0]) && large_size(rxb[0]) < REMOTE_COLLECT * MAX_FRAME;
 		if (!ret && large_size(rxb[0])) {
 			for (i = 0; i < large_size(rxb[0]) && atomic_read(&c->users); i += MAX_FRAME) {
 				u8 first = LARGE_FRAME;
@@ -604,6 +618,9 @@ static irqreturn_t cc2544_irq_thread(int irq, void *data)
 			usleep_range(500, 1000);
 			n = 0;
 		}
+		/* not after a frame of ours: the CC2544 sends it, and listens again, once its slots are empty */
+		if (c->collect && remote_collect_us && time_after(jiffies, c->tx_at + HZ / 4))
+			usleep_range(min(remote_collect_us, 3000U), min(remote_collect_us, 3000U) + 200);
 		ret = cc2544_xfer(c, NULL, 0);
 		if (ret < 0)
 			break;

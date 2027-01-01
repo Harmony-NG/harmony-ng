@@ -1,6 +1,7 @@
 #include "remote_ir.h"
 #include "remote_system.h"
 #include "remote_picture.h"
+#include "remote_mcast.h"
 #include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
@@ -654,6 +655,7 @@ int main(int argc, char **argv) {
      */
     g_rf_fd = rf_open_device(RFSPI_DEV, 30);
     if (g_rf_fd >= 0) {
+        remote_mcast_init();
         printf("[+] Opened %s for RF TX/RX\n", RFSPI_DEV);
         uint8_t pkt_init[7] = {0x10, 0xFF, 0x80, 0x00, 0x00, 0x01, 0x00};
         if (write(g_rf_fd, pkt_init, sizeof(pkt_init)) < 0) {}
@@ -831,7 +833,7 @@ int main(int argc, char **argv) {
         if (g_rf_fd >= 0 && g_pairing_state != 1 && has_paired_hub && !g_is_syncing_config && !g_is_ota_updating) {
             /* Keep the screen dark during background polls so docked/standby remotes sync silently.
              * Off the dock, poll every 60 s in light standby to preserve Elite battery life. */
-            uint64_t sync_interval_ms = g_screen_on ? 800 : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
+            uint64_t sync_interval_ms = g_screen_on ? (remote_mcast_listens() ? 30000 : 800) : (is_docked ? 10000 : (!in_deep ? 60000 : 0));
             if (sync_interval_ms > 0 && now_ms - last_sync_query_ms >= sync_interval_ms) {
                 rf_send_sync_query();
                 last_sync_query_ms = now_ms;
@@ -950,6 +952,7 @@ int main(int argc, char **argv) {
         touch_inhibit_sync();
         remote_system_tick(now_ms);
         remote_picture_tick();
+        remote_mcast_tick(now_ms);
         remote_ir_tick(now_ms);
         ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);

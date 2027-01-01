@@ -8,6 +8,8 @@
 #include "mono_cond.h"
 #include "remote_ir.h"
 #include "remote_ha.h"
+#include "remote_mcast.h"
+#include "remote_radio.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -527,8 +529,12 @@ void remote_rf_note_key_ack(uint8_t seq) {
     if (retry_acked) link_tx_acked(get_monotonic_ms());
 }
 
+/* without remote_mcast.c (the tests) */
+__attribute__((weak)) bool remote_mcast_listens(void) { return false; }
+
 /* An empty frame the Hub does not answer: it fetches one frame the Hub has queued (RF_MSG_FETCH) */
 void rf_send_fetch(void) {
+    if (remote_mcast_listens()) return; /* the stream brings them */
     rf_frame_t f;
     rf_build_frame(&f, g_remote_slot, RF_MSG_FETCH, 0, 0, NULL, 0);
     rf_send_frame(&f);
@@ -1020,7 +1026,8 @@ void send_version_report_rf(void) {
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     payload[12] = (uint8_t)(MAX_RF_ACTIVITIES <= 255 ? MAX_RF_ACTIVITIES : 255);
-    payload[13] = RF_CAP13_OPEN_PAGE | RF_CAP13_TOUCH_KEYS | RF_CAP13_DEV_GROUPS | RF_CAP13_ACT_SWIPE_ORDER | RF_CAP13_DIAG;
+    payload[13] = RF_CAP13_OPEN_PAGE | RF_CAP13_TOUCH_KEYS | RF_CAP13_DEV_GROUPS | RF_CAP13_ACT_SWIPE_ORDER |
+                  RF_CAP13_DIAG | (remote_radio_is_fast() ? RF_CAP13_MCAST : 0);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 14);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u, caps9=0x%02X, caps13=0x%02X, max_acts=%u)\n", maj, min, pat,

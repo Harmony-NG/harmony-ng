@@ -5,11 +5,13 @@
  * gets none, and none goes out during a config push, a plugin transfer or the push of a remote's IR
  * config. Each change is sent once.
  * The step goes again with every answer to the remote's query (every 0.8 s while its screen is on):
- * a remote in its cradle asks with the screen off too, and must not use up a repeat. */
+ * a remote in its cradle asks with the screen off too, and must not use up a repeat. One that shows
+ * multicast video asks nothing: the step goes into the stream, and again with the state there. */
 #define _GNU_SOURCE
 #include "rf_step_state.h"
 #include "activity_step_file.h"
 #include "rf_blob.h"
+#include "rf_mcast.h"
 #include "rf_plugin.h"
 #include "rf_spi.h"
 #include "utf8_cut.h"
@@ -126,7 +128,7 @@ static int slot_listens(int slot) {
     uint32_t seen = __atomic_load_n(&r->last_seen_mono_s, __ATOMIC_RELAXED);
     uint32_t now = (uint32_t)(get_monotonic_ms() / 1000);
     return !r->link_lost && !g_config_push_running && !rf_plugin_busy() && !rf_blob_busy() && seen &&
-           now - seen <= STEP_HEARD_S;
+           (now - seen <= STEP_HEARD_S || rf_mcast_listens((uint8_t)slot));
 }
 
 static void send_step(int slot, const rf_step_t *s) {

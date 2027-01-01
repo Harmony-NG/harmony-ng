@@ -1,5 +1,6 @@
 #include "remote_rf_sync.h"
 #include "remote_state.h"
+#include "remote_mcast.h"
 #include "remote_fb.h"
 #include "remote_power.h"
 #include "remote_config.h"
@@ -21,6 +22,10 @@
 #include <time.h>
 #include <sys/time.h>
 #include <errno.h>
+
+/* tests that link remote_rf_sync.c without remote_mcast.c */
+__attribute__((weak)) void remote_mcast_start(const rf_frame_t *f) { (void)f; }
+__attribute__((weak)) bool remote_mcast_data(const uint8_t *data) { (void)data; return false; }
 
 static inline void sync_touch_chunk(void) {
     pthread_mutex_lock(&g_sync_lock);
@@ -621,6 +626,10 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             }
             break;
         }
+
+        case RF_MSG_MCAST_VIDEO:
+            remote_mcast_start(f);
+            break;
 
         case RF_MSG_ACTIVITY_SYNC: {
             if (f->payload[24] == RF_ACT_SYNC_QUERY || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) {
@@ -1735,6 +1744,10 @@ void *rf_rx_worker(void *arg) {
             data = &pkt[4];
         } else if (n > 0 && pkt[0] == RF_LARGE_FRAME_ID) { /* these carry nothing else */
             if (n < 4 + RF_LARGE_DATA_BYTES) continue;
+            if (!(pkt[1] & RF_LARGE_MIXED) && remote_mcast_data(&pkt[2])) {
+                g_last_hub_frame_ms = get_monotonic_ms();
+                continue;
+            }
             if (pkt[1] & RF_LARGE_MIXED) rf_large_unmix(&pkt[2], 2 + RF_LARGE_DATA_BYTES);
             if ((pkt[2] & 0xE0) != RF_OTA_HDR_DATA) continue;
             data = &pkt[2];

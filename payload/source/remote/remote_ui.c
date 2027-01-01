@@ -1423,7 +1423,9 @@ void render_frame(void) {
     s_dot.absent = true;
     s_dot.tx = link_tx_state(get_monotonic_ms());
     fb_clip_reset();
-    fb_background();
+    /* a picture from the Hub covers the screen: 4 ms less for each one of a video */
+    bool picture = !g_is_ota_updating && !g_is_syncing_config && !g_is_switching_activity && remote_picture_active();
+    if (!picture) fb_background();
 
     if (g_is_ota_updating) {
         render_ota_overlay();
@@ -1431,7 +1433,7 @@ void render_frame(void) {
         render_sync_overlay();
     } else if (g_is_switching_activity) {
         render_switching_view();
-    } else if (remote_picture_active()) {
+    } else if (picture) {
         remote_picture_draw(); /* a camera picture from the Hub, over everything */
     } else if (ui_charging_page_active()) {
         render_charging_page(); /* full screen: nothing under it is drawn */

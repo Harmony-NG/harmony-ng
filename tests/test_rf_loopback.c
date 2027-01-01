@@ -67,6 +67,12 @@ int rf_now_playing_set_json(const cJSON *root) { (void)root; return 0; }
 cJSON *rf_now_playing_media_watch_json(void) { return NULL; }
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void *rf_system_ota_worker(void *arg) { (void)arg; return NULL; }
+rf_blob_result_t rf_mcast_picture(FILE *f, uint32_t size, const uint8_t *slots, int n, uint8_t *shown,
+                                  uint8_t *closed, char *err, size_t err_sz) {
+    (void)f; (void)size; (void)slots; (void)n; (void)shown; (void)closed;
+    snprintf(err, err_sz, "stub");
+    return RF_BLOB_LOCAL;
+}
 rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,
                               void (*progress)(uint32_t sent, uint32_t total), const char *label,
                               uint8_t *status, uint8_t *detail, char *err, size_t err_sz) {

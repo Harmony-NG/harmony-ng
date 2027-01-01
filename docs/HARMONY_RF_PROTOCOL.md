@@ -294,6 +294,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x51` | `RF_MSG_FETCH` | Remote -> Hub | Empty, never answered: fetches a frame the Hub has queued (see `RF_MSG_BUTTON_PRESS`) |
 | `0x52` | `RF_MSG_DEV_GROUP` | Hub -> Remote | A group of the device list: its name, its icon and its devices (ACK'd); only to remotes that report `RF_CAP13_DEV_GROUPS` in `VERSION_REPORT` `payload[13]` |
 | `0x53` | `RF_MSG_ACT_SWIPE_ORDER` | Hub -> Remote | Custom activity swipe order (ACK'd); only to remotes reporting `RF_CAP13_ACT_SWIPE_ORDER` |
+| `0x54` | `RF_MSG_MCAST_VIDEO` | Hub <-> Remote | Video for several remotes at once: listen, and the answer (no ACK); only with remotes reporting `RF_CAP13_MCAST` |
 | `0x7E` | `RF_MSG_DIAG_CONTROL` | Hub -> Remote | Request or cancel a diagnostic log from a capable remote |
 
 The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_CONFIG_BACKUP`, `RF_MSG_VERSION_REPORT`, `RF_MSG_UNIT_ID` and `RF_MSG_OTA_REQUEST`; the Hub answers each of them with `RF_MSG_ACK` all the same (not the first two while an RF OTA runs).
@@ -413,6 +414,7 @@ The remote sets no ACK request flag on `RF_MSG_BATTERY_STATUS`, `RF_MSG_REMOTE_C
   `RF_MSG_TOUCH_KEY_BIND` and sends the keys `0x0FFB` and `0x0FFC`; `0x04` (`RF_CAP13_DEV_GROUPS`) takes
   `RF_MSG_DEV_GROUP` and knows `RF_ACT_FLAG_HIDDEN` of `RF_MSG_ACT_FLAGS`. `0x08`
   (`RF_CAP13_ACT_SWIPE_ORDER`) takes `RF_MSG_ACT_SWIPE_ORDER`. An update that brings one of them makes the Hub push again.
+  `0x10` (`RF_CAP13_MCAST`) takes `RF_MSG_MCAST_VIDEO`: its radio has the changed firmware.
   Bit `0x80` (`RF_CAP13_DIAG`) permits diagnostic requests without a config push.
 
 The remote sends this report when its link first comes up, every 24 hours, and before each full config request, so a Hub that restarted learns the capabilities before it builds the push. The Hub keeps them in `/data/harmony/remote_slot<N>_version.json` (`caps`, and `caps9`, `caps13`, `plugin_api`, `theme_api` and `max_activities` when they are not 0). A remote drops frame types it doesn't know without an ACK, so the Hub must not send newer frame types to a remote that doesn't report them. The config push depends on the capabilities (Warmup steps, Help keys, device-page icons, Home Assistant pages): when a known remote reports other capabilities (`caps`, or `RF_CAP9_DEVICE_ICONS`, `RF_CAP9_HA_LIGHT_COLOR`, `RF_CAP9_HA_OWN_ORDER` or `RF_CAP9_HA_CLIMATE` of `caps9`, or `RF_CAP13_OPEN_PAGE`, `RF_CAP13_TOUCH_KEYS`, `RF_CAP13_DEV_GROUPS` or `RF_CAP13_ACT_SWIPE_ORDER` of `caps13`, or another number of activities, `0` as 24) with the current config version (an update, or `init.sh` falling back to `remote_ui.bak`), the Hub raises its config version, so the remote asks for a new push. An update of the Hub that pushes something new about the same settings raises it too: `hub_rf` keeps the number `RF_PUSH_REVISION` (`rf_config_push.h`) behind the config version in `/data/harmony/config_version` and raises the version once at its start when that number is another one or missing.
@@ -573,6 +575,27 @@ Only sent to remotes reporting `RF_CAP13_ACT_SWIPE_ORDER` (bit `0x08` in VERSION
 - `payload[1]`: Three page IDs in bits 0..1, 2..3 and 4..5 in swipe order. The IDs are
   `0` for commands, `1` for number pad and `2` for favourites. Each must occur exactly once.
   A new activity list clears any previous order, and missing, invalid or explicitly default orders use the theme’s default navigation.
+
+#### `RF_MSG_MCAST_VIDEO` (`0x54`)
+Pictures of a video for two or more remotes, sent once for all of them (`rf_mcast.c`, `remote_mcast.c`). It needs a dongle
+with multicast (USB `bcdDevice` `0x0110` or newer) and remotes whose CC2544 has the changed firmware. A Hub's own radio cannot do it.
+- Hub -> Remote: `payload[0]` `1`, `[1]` nRF channel (65), `[2]` address prefix (`0xFE`; no remote gets it), `[3]` the stream's number.
+- Remote -> Hub: `payload[0]` `1` listens, `2` the user closed the picture, `0` left (no frame for 6 s, or an update or another
+  transfer began), `[3]` the stream's number. The Hub calls a remote that does not listen again every 3 s, and one that closed the
+  picture not until the source paused for 5 s.
+- The data comes in frames of 62 bytes without an ACK, 600 us apart, on that channel and prefix with the remote's own base address:
+  `[0]` number modulo 64, bit 7: last frame of the picture; `[1]` `0xA0` + the picture's number modulo 16; `[2]` stream; `[3]` part, from 0;
+  `[4..5]` size of the picture (LE, at most 14280); `[6..61]` data, zeros after the end.
+- After the parts come repair frames, one for each 16 parts or less (`k` of them): `[1]` `0xC0` + the picture's number, `[3]` `n` from 0 to
+  `k - 1`, `[6..61]` the XOR of the parts `n`, `n + k`, `n + 2k`, ... Each gives back one lost part, so up to `k` lost in a row. A remote
+  that misses more leaves the picture out, so every picture has to be an I picture.
+- The remote's CC2544 goes to the multicast with the next frame it gets from the Hub, and leaves it for each frame it sends. So the Hub
+  answers every `1` with an empty `RF_MSG_MCAST_VIDEO`, and sends one as well when the remote sent something else, such as a key. A remote
+  that hears nothing for 0.2 s sends `1` again.
+- A remote that listens hears no other frame, so the Hub puts those into the stream, as large frames without an ACK: `[0]` `0xB0`,
+  `[1]` stream, `[2]` slot, `[3..30]` the frame from its header byte on. The remote takes it like any frame, and sends the ACK if one is asked for.
+- A remote that listens does not ask for the activity every 0.8 s: the Hub tells it once a second in the stream. It still asks every 30 s;
+  a remote that was silent for 75 s is called again.
 
 #### `RF_MSG_CONFIRM_KEY` (`0x36`)
 Hub -> remote, in the config push after `RF_MSG_ACT_FLAGS`; only to remotes that report
@@ -862,7 +885,7 @@ The step goes by its name, not by its place in the list of `RF_MSG_STEP_LIST_CHU
 hub_daemon writes the step to `/tmp/activity_step` (in RAM), and hub_rf reads it in the same 200 ms loop as the activity state, only while a switch runs. These frames give way to everything else:
 - one frame per change and only for the newest step; steps that came and went between two looks are left out, except the last one that failed, which goes first;
 - the newest step once more after every `0x03` answer to the remote's `RF_MSG_SYNC_REQUEST`, for a frame that was lost and for a remote that wakes up (one in its cradle also asks with the screen off); the last failure goes with it once;
-- only to a remote heard in the last 2 to 3 seconds with its link up, never during a config push, a plugin transfer or the push of a remote's IR config (`0x40`..`0x42`);
+- only to a remote heard in the last 2 to 3 seconds, or one that listens to multicast video (`RF_MSG_MCAST_VIDEO`), with its link up, never during a config push, a plugin transfer or the push of a remote's IR config (`0x40`..`0x42`);
 - the last failure goes once more before the end notice, and before the `0x01` answer to a query that comes between the end of the switch and that notice: both close the switch screen.
 
 The remote shows its own estimate, as before, until the first of these frames comes. It keeps the last failure in sight during the switch and names it once more after the end.

@@ -26,10 +26,17 @@ bool rf_radio_pairs(void);
 /* The radio has a channel for large frames (RF_LARGE_DATA_BYTES). rf_send_ota_large(): 1 = taken, 0 = no
  * room now, -1 = the channel is gone. */
 bool rf_radio_large(void);
+/* The radio is a dongle that sends large frames to several remotes at once (RF_MSG_MCAST_VIDEO). rf_send_mcast():
+ * the 62 bytes on the air, with the results of rf_send_ota_large(). */
+bool rf_radio_mcast(void);
+int rf_send_mcast(uint8_t channel, const uint8_t frame[62]);
 int rf_send_ota_large(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *data, size_t len);
 /* CC2544 power mode (RF_PM_ACTIVE / RF_PM_TRANSFER); writes only on change */
 int rf_set_power_mode(uint8_t mode);
 int rf_send_frame(rf_frame_t *frame);
+/* Set by rf_mcast.c: sends a frame (28 bytes from the header byte on) in the multicast, if the remote listens
+ * there and so would not hear it; false: it goes the normal way */
+extern bool (*volatile g_rf_mcast_frame)(uint8_t slot, const uint8_t *frame);
 /* Sends the frame and waits for the remote's ACK (0) or the timeout (-1). One ACKed send runs at
  * a time; the ACK's status and payload are in g_ack_status and g_ack_payload of the calling thread. */
 int rf_send_frame_acked(rf_frame_t *frame, int timeout_ms);

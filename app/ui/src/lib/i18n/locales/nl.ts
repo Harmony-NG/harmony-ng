@@ -2675,6 +2675,12 @@ const nl: Catalog = {
     pages_used: 'Gebruikte pagina’s',
     more_icons: 'Meer pictogrammen',
     icon: 'Pictogram',
+    power_timing: 'Aan en uit voor {name}',
+    power_wait: 'Extra wachttijd bij opstarten (ms)',
+    power_wait_hint:
+      'Wacht nadat dit apparaat is gestart. De wachttijd vervalt als het al in gebruik was.',
+    off_order: 'Uitschakelvolgorde',
+    off_order_hint: 'Lagere getallen eerst. Met 0 volgt het apparaat de inschakelvolgorde.',
     power_order: 'Inschakelvolgorde',
     no_devices: 'Nog geen apparaten: voeg ze hieronder toe.',
     add_devices: 'Apparaten toevoegen',

@@ -2689,6 +2689,12 @@ const de: Catalog = {
     pages_used: 'Verwendete Seiten',
     more_icons: 'Weitere Symbole',
     icon: 'Symbol',
+    power_timing: 'Energieeinstellungen für {name}',
+    power_wait: 'Zusätzliche Wartezeit beim Start (ms)',
+    power_wait_hint:
+      'Nach dem Start dieses Geräts warten. Bei bereits verwendeten Geräten entfällt die Pause.',
+    off_order: 'Ausschaltreihenfolge',
+    off_order_hint: 'Kleinere Werte zuerst. Mit 0 gilt die Position in der Einschaltreihenfolge.',
     power_order: 'Einschaltreihenfolge',
     no_devices: 'Noch keine Geräte: Fügen Sie sie unten hinzu.',
     add_devices: 'Geräte hinzufügen',

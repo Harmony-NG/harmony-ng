@@ -1,6 +1,11 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.mjs reports what is left.",
   "de": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -3451,6 +3456,11 @@
     "bt.keep_bond_detail"
   ],
   "es": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -6896,6 +6906,11 @@
     "bt.keep_bond_detail"
   ],
   "fr": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -10359,6 +10374,11 @@
     "bt.keep_bond_detail"
   ],
   "it": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -13804,6 +13824,11 @@
     "bt.keep_bond_detail"
   ],
   "nl": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -17262,6 +17287,11 @@
     "bt.keep_bond_detail"
   ],
   "nb": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -20795,6 +20825,11 @@
     "bt.keep_bond_detail"
   ],
   "nn": [
+    "activity_editor.power_timing",
+    "activity_editor.power_wait",
+    "activity_editor.power_wait_hint",
+    "activity_editor.off_order",
+    "activity_editor.off_order_hint",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",

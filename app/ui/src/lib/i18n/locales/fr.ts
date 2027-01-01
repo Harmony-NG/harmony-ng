@@ -2686,6 +2686,12 @@ const fr: Catalog = {
     pages_used: 'Pages utilisées',
     more_icons: 'Plus d’icônes',
     icon: 'Icône',
+    power_timing: 'Alimentation de {name}',
+    power_wait: 'Attente supplémentaire au démarrage (ms)',
+    power_wait_hint: 'Attendre après le démarrage de cet appareil, sauf s’il était déjà utilisé.',
+    off_order: 'Ordre d’arrêt',
+    off_order_hint:
+      'Les valeurs les plus basses passent en premier. Avec 0, la position suit l’ordre d’allumage.',
     power_order: 'Ordre d’allumage',
     no_devices: 'Aucun appareil pour l’instant : ajoutez-les ci-dessous.',
     add_devices: 'Ajouter des appareils',

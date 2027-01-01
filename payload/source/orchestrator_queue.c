@@ -1252,6 +1252,37 @@ void orch_plan_times(const orch_step_t *steps, size_t count, const orch_bg_step_
     }
 }
 
+/* Stable power-off order, independent of the order used to start this activity. */
+static void departing_order(const struct activity_item *act, const char **ids) {
+    if (!act || !act->power_rules) return;
+    int rank[ORCH_WARM_MAX];
+    for (int i = 0; i < act->device_count; i++) {
+        const char *id = ids[i];
+        int n = act->power_rules[i].off_order;
+        if (!n) n = i + 1;
+        int j = i;
+        while (j && rank[j - 1] > n) {
+            rank[j] = rank[j - 1];
+            ids[j] = ids[j - 1];
+            j--;
+        }
+        rank[j] = n;
+        ids[j] = id;
+    }
+}
+
+/* An activity-specific pause, separate from the shared warm-up at the end. */
+static void role_wait(const struct activity_item *act, int i, orch_step_t *steps,
+                      size_t *count, size_t max, uint32_t *elapsed) {
+    if (!act->power_rules || act->power_rules[i].wait_ms <= 0 || !has_room(*count, max)) return;
+    orch_step_t *s = &steps[(*count)++];
+    memset(s, 0, sizeof(*s));
+    s->type = STEP_ACT_DELAY;
+    s->delay_ms = (uint32_t)act->power_rules[i].wait_ms;
+    snprintf(s->description, sizeof(s->description), "After %s: wait %u ms", act->device_ids[i], s->delay_ms);
+    *elapsed += s->delay_ms;
+}
+
 int orch_build_steps(const char *current_id, const char *target_id,
                      orch_step_t *main_steps, size_t max_main, size_t *main_count_out,
                      orch_bg_step_t *bg_steps, size_t max_bg, size_t *bg_count_out,
@@ -1321,6 +1352,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
     for (int i = 0; cut_devs && i < cut_devs->device_count; i++) {
         if (!act_has(leaving_devs, cut_devs->device_ids[i])) from_devs[from_n++] = cut_devs->device_ids[i];
     }
+    departing_order(leaving_devs, from_devs);
     if (s_takeover) {
         size_t listed = s_warm_n;
         /* what the interrupted switch did not list was on already: the activity being left uses it
@@ -1527,7 +1559,11 @@ int orch_build_steps(const char *current_id, const char *target_id,
                         break;
                     }
                 }
-                if (!dev || dev->is_power_always_on) continue;
+                if (!dev) continue;
+                if (dev->is_power_always_on) {
+                    role_wait(entering_act, i, main_steps, &main_count, max_main, &t_sim);
+                    continue;
+                }
                 /* powered on by the device-power job this switch takes over: its warm-up is
                  * counted below, its power on is not sent again */
                 if (warm_entry(dev_id)) continue;
@@ -1563,6 +1599,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     warm = 0;
                 }
                 if (warm > kept_warmup) kept_warmup = warm;
+                role_wait(entering_act, i, main_steps, &main_count, max_main, &t_sim);
             }
         }
         /* the rest of the warm-up of a device a taken-over job powered on, when this activity

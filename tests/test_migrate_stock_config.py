@@ -271,6 +271,24 @@ class StockMigrationTest(unittest.TestCase):
         self.assertEqual(sb["powerOffSequence"], [])
         self.assertEqual([s["command"] for s in self.devices["Player"]["powerOffSequence"]], ["Sleep"])
 
+    def test_activity_power_rules(self):
+        stock = json.loads(json.dumps(ACTIVITY_LIST))
+        roles = stock["Activities"][0]["Roles"]
+        roles[0].update(PowerOffOrder=2, NextDevicePowerOnDelay=4000)
+        roles[1].update(PowerOffOrder=1)
+        roles.append(dict(roles[0]))
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "DeviceList.json").write_text(json.dumps(DEVICE_LIST))
+        (root / "ActivityList.json").write_text(json.dumps(stock))
+        mig.migrate_directory(str(root), str(root / "out"))
+        first, second = json.loads((root / "out/config/activities.json").read_text())["activities"][:2]
+        tv, bar = first["deviceIds"]
+        self.assertEqual(first["powerRules"], [{"deviceId": tv, "offOrder": 2, "waitMs": 4000},
+                                              {"deviceId": bar, "offOrder": 1}])
+        self.assertNotIn("powerRules", second)
+        clean, _ = mig.sanitize_activities_json({"activities": [first]})
+        self.assertEqual(clean["activities"][0]["powerRules"], first["powerRules"])
+
     def test_activity_inputs(self):
         watch = self.activities["Watch TV"]
         self.assertEqual(watch["deviceIds"], ["1", "2"])

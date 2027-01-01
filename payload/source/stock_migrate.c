@@ -553,9 +553,17 @@ static cJSON *stock_action_steps(const cJSON *actions, int input_delays) {
     cJSON *last = NULL;
     for (int i = 0; i < n; i++) {
         const cJSON *a = s[i].item;
-        if (input_delays && strcmp(jstr(a, "__type"), "IRDelayAction") == 0) {
-            /* the wait is stored on the command before it */
-            if (last) put_num(last, "delay", step_ms((long)jint(get(last, "delay"), 0) + step_ms(jint(get(a, "Delay"), 0))));
+        if (strcmp(jstr(a, "__type"), "IRDelayAction") == 0) {
+            int delay = step_ms(jint(get(a, "Delay"), 0));
+            if (input_delays && last) {
+                put_num(last, "delay", step_ms((long)jint(get(last, "delay"), 0) + delay));
+            } else if (!input_delays && delay) {
+                cJSON *wait = new_obj();
+                put_str(wait, "type", "Delay");
+                put_num(wait, "delay", delay);
+                put_num(wait, "order", count++);
+                push(out, wait);
+            }
             continue;
         }
         const char *cmd = jstr2(a, "IRCommandName", "CommandName");
@@ -564,7 +572,9 @@ static cJSON *stock_action_steps(const cJSON *actions, int input_delays) {
         last = new_obj();
         put_str(last, "type", "Command");
         put_str(last, "command", cmd);
-        put_num(last, "delay", cJSON_IsNumber(dur) ? step_ms(jint(dur, 0)) : 0);
+        int ms = step_ms(jint(dur, 0));
+        put_num(last, "delay", input_delays ? ms : 0);
+        if (!input_delays && ms) put_num(last, "hold", ms > HW_HOLD_MAX_MS ? HW_HOLD_MAX_MS : ms);
         put_num(last, "order", count++);
         push(out, last);
         if (s_oom) break; /* last may be gone */
@@ -978,8 +988,14 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
     int manual = (ptype == 0 || ptype == 3) && !(strcmp(model, "PlayStation 4") == 0 && explicit_power);
     const cJSON *always = get(power, "IsPowerAlwaysOn");
     const char *tcmd = jstr(cJSON_GetArrayItem(toggle, 0), "command");
-    if (tcmd[0] && !explicit_power && strcasecmp(tcmd, "powertoggle") != 0 && strcasecmp(tcmd, "power") != 0) {
-        /* another toggle has no fallback of the Hub: it is both sequences */
+    const cJSON *step;
+    int has_command = 0;
+    cJSON_ArrayForEach(step, toggle)
+        if (jstr(step, "command")[0]) has_command = 1;
+    if (!explicit_power && has_command &&
+        (cJSON_GetArraySize(toggle) > 1 || get(cJSON_GetArrayItem(toggle, 0), "hold") ||
+         (strcasecmp(tcmd, "powertoggle") != 0 && strcasecmp(tcmd, "power") != 0))) {
+        /* Only an ordinary tap of PowerToggle or Power can use the fallback. */
         cJSON_Delete(p_on);
         cJSON_Delete(p_off);
         p_on = clone(toggle);
@@ -995,11 +1011,11 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
     put_str(dev, "type", type);
     put_num(dev, "controlPort", port);
     put_str(dev, "icon", "");
-    put_num(dev, "interDeviceDelay", jint_nz(d, "InterDeviceDelay", 500));
-    put_num(dev, "interKeyDelay", jint_nz(d, "InterKeyDelay", 100));
-    put_num(dev, "holdInterKeyDelay", jint_nz(d, "HoldInterKeyDelay", 200));
-    put_num(dev, "defaultInterDeviceDelay", jint_nz(d, "DefaultInterDeviceDelay", 500));
-    put_num(dev, "powerOnDelay", jint_nz(power, "PowerOnDelay", jint_nz(d, "PowerOnDelay", 1500)));
+    put_num(dev, "interDeviceDelay", jint(get(d, "InterDeviceDelay"), 500));
+    put_num(dev, "interKeyDelay", jint(get(d, "InterKeyDelay"), 100));
+    put_num(dev, "holdInterKeyDelay", jint(get(d, "HoldInterKeyDelay"), 200));
+    put_num(dev, "defaultInterDeviceDelay", jint(get(d, "DefaultInterDeviceDelay"), 500));
+    put_num(dev, "powerOnDelay", jint(get(power, "PowerOnDelay"), jint(get(d, "PowerOnDelay"), 1500)));
     put_bool(dev, "isPowerAlwaysOn", manual || cJSON_IsTrue(always) || (cJSON_IsNumber(always) && always->valuedouble != 0));
     put_str(dev, "bdaddr", jstr(d, "BTAddress"));
     put_str(dev, "btHost", jstr(d, "BTAddress"));

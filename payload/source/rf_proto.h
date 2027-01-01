@@ -547,7 +547,8 @@ static inline int rf_plugin_id_valid(const char *id) {
  * answers with the same type, [0] one of RF_MCAST_*, [3] stream, and again when it stops or hears nothing. The Hub
  * answers RF_MCAST_LISTENS with an empty one. Then large frames without an ACK come there:
  * [0] RF_MCAST_DATA_MAGIC | the picture's number modulo 16, [1] stream, [2] part, [3..4] size of the picture (LE),
- * [5..60] data; or a frame for one remote, as it does not hear the others: [0] RF_MCAST_FRAME_MAGIC, [1] stream,
+ * [5..60] data. After the last part RF_MCAST_REPAIRS() more with RF_MCAST_REPAIR_MAGIC, [2] n, [5..60] the XOR of the
+ * parts n, n + RF_MCAST_REPAIRS(), ...: each gives back one lost part. Or a frame for one remote, as it does not hear the others: [0] RF_MCAST_FRAME_MAGIC, [1] stream,
  * [2] slot, [3..30] the frame from its header byte on. */
 #define RF_MSG_MCAST_VIDEO         0x54
 #define RF_MCAST_LEFT              0x00  /* no frame came for a while, or an update or another transfer runs */
@@ -557,6 +558,8 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_MCAST_PREFIX            0xFE
 #define RF_MCAST_DATA_MAGIC        0xA0
 #define RF_MCAST_FRAME_MAGIC       0xB0
+#define RF_MCAST_REPAIR_MAGIC      0xC0
+#define RF_MCAST_REPAIRS(parts)    (((parts) + 15u) / 16u)
 #define RF_MCAST_DATA_BYTES        56
 #define RF_MCAST_MAX_BYTES         (255u * RF_MCAST_DATA_BYTES)
 #define RF_MCAST_END_MS            5000  /* a stream without a picture for this long is over */

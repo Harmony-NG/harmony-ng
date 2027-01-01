@@ -1,5 +1,5 @@
 /* One video picture for several remotes: what the Hub sends (rf_mcast.c) comes together on the remote
- * (remote_mcast.c); a lost part leaves only that picture out; a user who closes it gets no more, another remote does; remotes
+ * (remote_mcast.c); lost parts are repaired, and too many leave only that picture out; a user who closes it gets no more, another remote does; remotes
  * without multicast get copies, and one that does not answer is left alone for a while. */
 #include <assert.h>
 #include <stdio.h>
@@ -21,7 +21,7 @@ remote_version_t g_remote_versions[MAX_PAIRED_REMOTES];
 uint8_t g_tx_seq;
 static bool s_dongle = true;
 static int s_normal; /* frames sent the normal way */
-static int s_drop = -1, s_sent, s_calls, s_copies[7];
+static int s_drops = 1, s_drop = -1, s_sent, s_calls, s_copies[7];
 static rf_blob_result_t s_copy_result = RF_BLOB_SENT;
 static uint8_t s_copy_status;
 
@@ -46,7 +46,9 @@ int rf_send_frame(rf_frame_t *f) {
 int rf_send_mcast(uint8_t channel, const uint8_t frame[62]) {
     assert(channel == RF_MCAST_CHANNEL);
     assert((frame[0] & 0x40) == 0);
-    if (s_sent++ != s_drop) remote_mcast_data(&frame[1]);
+    bool lost = s_drop >= 0 && s_sent >= s_drop && s_sent < s_drop + s_drops;
+    s_sent++;
+    if (!lost) remote_mcast_data(&frame[1]);
     return 1;
 }
 rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,
@@ -98,16 +100,34 @@ int main(void) {
     }
     assert(s_calls == 2 && g_listening == 1 && !s_copies[1] && !s_copies[2]);
 
-    /* any part lost: that picture only */
-    for (int i = 0; i < 4; i++) {
+    /* any frame lost: repaired. Then each run of two to four lost, with 72 parts and 5 repair frames */
+    for (int i = 0; i < 5; i++) {
         int before = g_shown_count;
         s_drop = i;
         show(200, both, 2);
-        s_drop = -1;
-        assert(g_shown_count == before);
-        show(200, both, 2);
-        assert(g_shown_count == before + 1 && memcmp(g_shown, s_pic, 200) == 0);
+        assert(s_sent == 5 && g_shown_count == before + 1 && g_shown_size == 200 && memcmp(g_shown, s_pic, 200) == 0);
     }
+    for (int i = 0; i < 72; i++) {
+        int before = g_shown_count;
+        s_drop = i;
+        s_drops = 2 + i % 3;
+        if (i + s_drops > 72) break;
+        show(4000, both, 2);
+        assert(s_sent == 77 && g_shown_count == before + 1 && memcmp(g_shown, s_pic, 4000) == 0);
+    }
+    /* more than that lost: that picture only */
+    for (int i = 0; i < 60; i += 7) {
+        int before = g_shown_count;
+        s_drop = i;
+        s_drops = 6;
+        show(4000, both, 2);
+        assert(g_shown_count == before);
+        s_drop = -1;
+        show(4000, both, 2);
+        assert(g_shown_count == before + 1 && memcmp(g_shown, s_pic, 4000) == 0);
+    }
+    s_drop = -1;
+    s_drops = 1;
 
     /* other frames to a remote that listens go into the stream, but not the first one after a frame of its own */
     rf_frame_t f;
@@ -157,7 +177,7 @@ int main(void) {
     assert(s_sent == 0 && s_copies[1] == 1 && s_copies[2] == 1 && s_shown_by == 3);
     s_dongle = true;
     show(100, three, 3);
-    assert(s_sent == 2 && !s_copies[1] && !s_copies[2] && s_copies[3] == 1 && s_shown_by == 7);
+    assert(s_sent == 3 && !s_copies[1] && !s_copies[2] && s_copies[3] == 1 && s_shown_by == 7);
 
     /* the third one does not answer: not asked for each picture */
     s_copy_result = RF_BLOB_NO_ANSWER;

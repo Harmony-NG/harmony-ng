@@ -90,18 +90,28 @@ void rf_mcast_note(uint8_t slot, const uint8_t *payload) {
 }
 
 static bool send_all(const uint8_t *data, uint32_t size) {
-    static uint8_t s_picture;
+    static uint8_t s_picture, s_repair[RF_MCAST_REPAIRS(255)][RF_MCAST_DATA_BYTES];
+    const uint32_t parts = (size + RF_MCAST_DATA_BYTES - 1) / RF_MCAST_DATA_BYTES, repairs = RF_MCAST_REPAIRS(parts);
     s_picture++;
-    for (uint32_t i = 0; i * RF_MCAST_DATA_BYTES < size; i++) {
+    memset(s_repair, 0, sizeof(s_repair));
+    for (uint32_t i = 0; i < parts + repairs; i++) {
         /* every 10 ms, so an answer to a key goes first and does it */
         uint8_t away = i % 16 ? 0 : __atomic_load_n(&s_listens, __ATOMIC_ACQUIRE) & (uint8_t)~__atomic_load_n(&s_there, __ATOMIC_ACQUIRE);
         for (uint8_t slot = 1; away; slot++, away >>= 1)
             if (away & 1) back(slot);
-        uint32_t at = i * RF_MCAST_DATA_BYTES, left = size - at;
-        uint8_t part[62] = { (uint8_t)((i & 63) | (left <= RF_MCAST_DATA_BYTES ? 0x80 : 0)),
-                             (uint8_t)(RF_MCAST_DATA_MAGIC | (s_picture & 15)), s_stream, (uint8_t)i,
-                             (uint8_t)size, (uint8_t)(size >> 8) };
-        memcpy(&part[62 - RF_MCAST_DATA_BYTES], data + at, left < RF_MCAST_DATA_BYTES ? left : RF_MCAST_DATA_BYTES);
+        const bool repair = i >= parts;
+        const uint32_t n = repair ? i - parts : i;
+        uint8_t part[62] = { (uint8_t)((i & 63) | (i == parts + repairs - 1 ? 0x80 : 0)),
+                             (uint8_t)((repair ? RF_MCAST_REPAIR_MAGIC : RF_MCAST_DATA_MAGIC) | (s_picture & 15)), s_stream,
+                             (uint8_t)n, (uint8_t)size, (uint8_t)(size >> 8) };
+        uint8_t *to = &part[62 - RF_MCAST_DATA_BYTES];
+        if (repair) {
+            memcpy(to, s_repair[n], RF_MCAST_DATA_BYTES);
+        } else {
+            uint32_t at = n * RF_MCAST_DATA_BYTES, left = size - at;
+            memcpy(to, data + at, left < RF_MCAST_DATA_BYTES ? left : RF_MCAST_DATA_BYTES);
+            for (int k = 0; k < RF_MCAST_DATA_BYTES; k++) s_repair[n % repairs][k] ^= to[k];
+        }
         if (!air(part)) return false;
     }
     return true;

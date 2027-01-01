@@ -571,9 +571,11 @@ with multicast (USB `bcdDevice` `0x0110` or newer) and remotes whose CC2544 has 
   transfer began), `[3]` the stream's number. The Hub calls a remote that does not listen again every 3 s, and one that closed the
   picture not until the source paused for 5 s.
 - The data comes in frames of 62 bytes without an ACK, 600 us apart, on that channel and prefix with the remote's own base address:
-  `[0]` number modulo 64, bit 7: last one; `[1]` `0xA0` + the picture's number modulo 16; `[2]` stream; `[3]` part, from 0;
-  `[4..5]` size of the picture (LE, at most 14280); `[6..61]` data. A remote that misses a part leaves the picture out, so every picture
-  has to be an I picture.
+  `[0]` number modulo 64, bit 7: last frame of the picture; `[1]` `0xA0` + the picture's number modulo 16; `[2]` stream; `[3]` part, from 0;
+  `[4..5]` size of the picture (LE, at most 14280); `[6..61]` data, zeros after the end.
+- After the parts come repair frames, one for each 16 parts or less (`k` of them): `[1]` `0xC0` + the picture's number, `[3]` `n` from 0 to
+  `k - 1`, `[6..61]` the XOR of the parts `n`, `n + k`, `n + 2k`, ... Each gives back one lost part, so up to `k` lost in a row. A remote
+  that misses more leaves the picture out, so every picture has to be an I picture.
 - The remote's CC2544 goes to the multicast with the next frame it gets from the Hub, and leaves it for each frame it sends. So the Hub
   answers every `1` with an empty `RF_MSG_MCAST_VIDEO`, and sends one as well when the remote sent something else, such as a key. A remote
   that hears nothing for 0.2 s sends `1` again.

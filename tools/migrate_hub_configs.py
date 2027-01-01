@@ -1465,12 +1465,26 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         numpad: List[Tuple[str, Dict[str, Any], Tuple[Tuple[int, int], Dict[str, Any]]]] = []
         root_commands = 0
 
+        def device_pad(b: Any) -> bool:
+            if kind != "Device" or not isinstance(b, dict) or b.get("__type") != "SoftRemoteButton":
+                return False
+            act = b.get("ButtonAction")
+            return (isinstance(act, dict) and act.get("__type") == "ButtonClientAction"
+                    and act.get("ActionName") == "Numpad")
+
+        has_device_pad = any(device_pad(b) for b in bm.get("Buttons") or [])
         for pos, b in enumerate(bm.get("Buttons") or []):
             if not isinstance(b, dict):
                 continue
             btype = b.get("__type")
             if btype == "GestureRemoteButton":
                 _import_gesture(b, kind, label, target, devs, dev_map, act_map, dropped, warnings)
+                continue
+            if device_pad(b):
+                # The shortcut shares the main menu's positions despite being in group 36.
+                menu = b.get("MenuItem") or {}
+                soft.append(((0, _int(menu.get("IndexInMenu"), 0), pos),
+                             {"action": "open_page", "page": "numpad", "label": str(b.get("TextOnRemote") or "123")[:32]}))
                 continue
             short_raw = b.get("ButtonAction")
             long_raw = b.get("ButtonLongPressAction")
@@ -1520,7 +1534,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 limit = 32 if kind == "Device" else 12
                 on_screen = ((group, _int(menu.get("IndexInMenu"), 0), pos),
                              dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:limit]))
-                if kind == "Activity" and group == STOCK_NUMPAD_GROUP and pad_key:
+                if has_device_pad and not pad_key:
+                    # A pad key can name a different command, e.g. NumberPlus sends Clear.
+                    pad_key = STOCK_NUMPAD_KEYS.get(str(b.get("TextOnRemote") or "").lower())
+                if (kind == "Activity" or has_device_pad) and group == STOCK_NUMPAD_GROUP and pad_key:
                     numpad.append((pad_key, entry, on_screen))
                 else:
                     soft.append(on_screen)

@@ -5385,6 +5385,13 @@ Returns physical button and screen mappings for the remote in the slot (1 to 6).
   until a later start can give the keys, and no new config version is made. An older map with its
   activities at the top level gets an `"activities"` object first.
 - **Per-device screen buttons (`devices.<id>.screen_buttons`)**: an optional array of `{label, deviceId, command, icon, iconOnly, confirm}` objects that customizes the device's page on touchscreen remotes for that slot. An entry without an `icon` shows the `icon` of the command it sends (3.5), and `iconOnly` and `confirm` act as on an activity's on-screen buttons; all three need a remote that reports `device_icons` (7.1): an older one shows the labels, as before, and sends an entry on its first tap. On the page of a `HomeAssistant` device they act the same, but a `slider` or a `select` shows its name and value without an icon (HARMONY_RF_PROTOCOL.md 5.3). The remote draws the entries in their order; a remote from before `RF_HA_DEV_OWN_ORDER` (5.3) draws a `HomeAssistant` device's sliders first, as every remote does when `screen_buttons` is absent. When absent, the Hub pushes all commands from `devices.json` and dispatches presses against `devices.json`. When present, the Hub pushes those entries and dispatches presses only against them (no fallback to `devices.json` if a press matches no entry); an empty array `[]` produces an empty device page.
+- **Device number pad**. In the device page editor, choose **Number pad** as a button's action.
+  A device row such as `{"label":"123","action":"open_page","page":"numpad"}` opens that device's
+  pad on a touchscreen remote with device keypad support. It works with no activity running.
+  Digits, the dash and Enter use the browsed device's number keys. Swipe back to its commands.
+  Stock imports keep the device's row order and convert the Numpad shortcut and its digit keys.
+  The keypad requires matching Hub and remote software. A remote that ignores the device keypad flag
+  cannot open this shortcut.
 - **Device order on the remote (`deviceOrder`)**, touchscreen remotes only, sent with the next
   config push; no remote software change is needed:
   - A top-level `"deviceOrder": ["3", "1"]` is the order of the remote's device list: the devices it

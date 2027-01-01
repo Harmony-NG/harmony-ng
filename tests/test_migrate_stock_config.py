@@ -573,6 +573,26 @@ class StockMigrationTest(unittest.TestCase):
         self.assertNotIn("Number1", page)
         self.assertNotIn("Apps & streaming", str(self.slot1["activities"]))
 
+    def test_device_number_pad_is_local_and_ordered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "DeviceList.json").write_text(json.dumps(DEVICE_LIST))
+            (src / "ActivityList.json").write_text(json.dumps(ACTIVITY_LIST))
+            menu = {**soft(1, TV, "123", 36), "ButtonAction": {"__type": "ButtonClientAction", "ActionName": "Numpad"}}
+            maps = [{"ButtonMapIdentifier": f"7Device{TV}", "Buttons": [
+                soft(0, TV, "1", 2), soft(2, TV, "Exit"), menu, soft(0, TV, "SmartHub"),
+                {**soft(9, TV, "Select", 2), "TextOnRemote": "NumberPlus"}]}]
+            (src / "MapList.json").write_text(json.dumps({"ButtonMaps": maps}))
+            stats = mig.migrate_directory(str(src), str(src / "out"))
+            out = json.loads((src / "out/remote_slot1_map.json").read_text())
+            page = out["devices"]["1"]
+            self.assertEqual([item["label"] for item in page["screen_buttons"]], ["SmartHub", "123", "Exit"])
+            self.assertEqual(page["screen_buttons"][1], {"label": "123", "action": "open_page", "page": "numpad"})
+            self.assertEqual(page["NumberPlus"]["command"], "Select")
+            self.assertEqual(page["Number1"]["command"], "1")
+            self.assertFalse(any("non-command" in w for w in stats["warnings"]))
+            self.assertNotIn("open_page", str(out["activities"]))
+
     def test_device_screen_limit_and_empty_page_fallback(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)

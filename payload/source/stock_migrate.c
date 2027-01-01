@@ -1581,6 +1581,12 @@ static int cmp_remote(const void *a, const void *b) {
     return x->buttons != y->buttons ? y->buttons - x->buttons : x->pos - y->pos;
 }
 
+static int device_pad(const cJSON *button) {
+    const cJSON *a = get(button, "ButtonAction");
+    return strcmp(jstr(button, "__type"), "SoftRemoteButton") == 0 &&
+           strcmp(jstr(a, "__type"), "ButtonClientAction") == 0 && strcmp(jstr(a, "ActionName"), "Numpad") == 0;
+}
+
 static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct map_ctx *m, const cJSON *start_screens) {
     const char *ident = jstr(bm, "ButtonMapIdentifier");
     char rid[32], raw[48];
@@ -1611,12 +1617,29 @@ static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct 
         return;
     }
     if (!n_btns) btns = NULL;
+    int has_device_pad = 0;
+    if (m->kind == MAP_DEVICE) {
+        cJSON_ArrayForEach(b, btns) {
+            if (device_pad(b)) { has_device_pad = 1; break; }
+        }
+    }
     cJSON_ArrayForEach(b, btns) {
         pos++;
         const char *btype = jstr(b, "__type"), *key = jstr(b, "ButtonKey");
         if (!cJSON_IsObject(b)) continue;
         if (strcmp(btype, "GestureRemoteButton") == 0) {
             convert_gesture(m, b, target);
+            continue;
+        }
+        if (has_device_pad && device_pad(b)) {
+            struct screen_button *s = &soft[n_soft++];
+            s->index = jint(get(get(b, "MenuItem"), "IndexInMenu"), 0);
+            s->pos = pos; /* group 36 shares the main menu's positions */
+            s->entry = new_obj();
+            put_str(s->entry, "action", "open_page");
+            put_str(s->entry, "page", "numpad");
+            const char *label = jstr(b, "TextOnRemote");
+            copy_label(s->label, sizeof(s->label), label[0] ? label : "123", DEVICE_LABEL_MAX);
             continue;
         }
         enum drop_reason drop[3];
@@ -1648,9 +1671,11 @@ static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct 
                 s->group = jint(get(b, "FunctionGroupType"), 0);
                 s->index = jint(get(get(b, "MenuItem"), "IndexInMenu"), 0);
                 s->pos = pos;
-                if (m->kind == MAP_ACTIVITY && s->group == STOCK_NUMPAD_GROUP)
-                    s->pad_key = numpad_key(jstr(get(b, "ButtonAction"), "CommandName"));
                 const char *label = jstr(b, "TextOnRemote");
+                if ((m->kind == MAP_ACTIVITY || has_device_pad) && s->group == STOCK_NUMPAD_GROUP) {
+                    s->pad_key = numpad_key(jstr(get(b, "ButtonAction"), "CommandName"));
+                    if (has_device_pad && !s->pad_key) s->pad_key = numpad_key(label);
+                }
                 if (!label[0]) label = jstr(entry, "command");
                 if (!label[0]) label = jstr(get(entry, "longPress"), "command");
                 if (!label[0]) label = jstr(get(entry, "doublePress"), "command");

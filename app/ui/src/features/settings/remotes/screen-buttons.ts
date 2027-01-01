@@ -191,12 +191,7 @@ export function widthOf(button: ScreenButton): ScreenButtonWidth {
  * offers none of those, and `kept` leaves such an action as stored.
  */
 export type ScreenButtonAction =
-  | 'command'
-  | 'sleep_timer'
-  | 'sequence'
-  | 'open_app'
-  | 'device_numpad'
-  | 'kept';
+  'command' | 'sleep_timer' | 'sequence' | 'open_app' | 'device_numpad' | 'kept';
 
 /** The fields of the button editor. */
 export interface ScreenButtonForm {
@@ -249,7 +244,8 @@ export function screenButtonForm(
   const device = deviceById(devices, target);
   const index = button.command ? commandIndex(commandsOf(device), button) : firstOffered(device);
   let action: ScreenButtonAction = 'command';
-  if (onDevice && button.action === 'open_page' && button.page === 'numpad') action = 'device_numpad';
+  const devicePad = onDevice && button.action === 'open_page' && button.page === 'numpad';
+  if (devicePad) action = 'device_numpad';
   else if (keepsAction(button, allowOpenApp)) action = 'kept';
   else if (isSleepTimer(button)) action = 'sleep_timer';
   else if (isSequenceButton(button)) action = 'sequence';

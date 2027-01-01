@@ -155,10 +155,11 @@ describe('locale', () => {
     await expect(setLocale('ja' as Locale)).rejects.toThrow('Unsupported locale "ja"');
   });
 
-  it('accepts the nine languages only', () => {
+  it('accepts the ten languages only', () => {
     expect(isLocale('de')).toBe(true);
     expect(isLocale('nn')).toBe(true);
     expect(isLocale('zh')).toBe(true);
+    expect(isLocale('zh-Hant')).toBe(true);
     expect(isLocale('no')).toBe(false);
     expect(isLocale('pseudo')).toBe(false);
     expect(isLocale(null)).toBe(false);
@@ -195,6 +196,30 @@ describe('locale', () => {
     expect(t('nav.devices')).toBe('Enheter');
     await setLocale('nn');
     expect(t('nav.devices')).toBe('Einingar');
+  });
+
+  it('selects Simplified or Traditional Chinese from the browser language tag', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get');
+    for (const tag of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant']) {
+      languages.mockReturnValue([tag]);
+      expect(detectBrowserLocale(), tag).toBe('zh-Hant');
+    }
+    for (const tag of ['zh-CN', 'zh-SG', 'zh-Hans']) {
+      languages.mockReturnValue([tag]);
+      expect(detectBrowserLocale(), tag).toBe('zh');
+    }
+    // An unsupported first language falls through to a regional Traditional Chinese tag.
+    languages.mockReturnValue(['ja-JP', 'zh-HK']);
+    expect(detectBrowserLocale()).toBe('zh-Hant');
+  });
+
+  it('loads the Traditional Chinese catalogue and keeps it distinct from Simplified', async () => {
+    await setLocale('zh-Hant');
+    expect(document.documentElement.lang).toBe('zh-Hant');
+    expect(t('actions.save')).toBe('儲存');
+    expect(t('settings.network')).toBe('網路');
+    await setLocale('zh');
+    expect(t('actions.save')).toBe('保存');
   });
 
   it('forgets the saved language and follows the browser language', async () => {

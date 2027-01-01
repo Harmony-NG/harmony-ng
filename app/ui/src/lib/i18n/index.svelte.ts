@@ -15,7 +15,7 @@ import type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn' | 'zh';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn' | 'zh' | 'zh-Hant';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -37,6 +37,7 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'nb', name: 'Norsk bokmål' },
   { code: 'nn', name: 'Norsk nynorsk' },
   { code: 'zh', name: '简体中文' },
+  { code: 'zh-Hant', name: '繁體中文' },
 ];
 
 /** Key within the app storage prefix. */
@@ -59,6 +60,7 @@ const loaders: Record<Locale, () => Promise<{ default: Catalog }>> = {
   nb: () => import('./locales/nb'),
   nn: () => import('./locales/nn'),
   zh: () => import('./locales/zh'),
+  'zh-Hant': () => import('./locales/zh-Hant'),
 };
 
 const PLACEHOLDER = /\{([a-zA-Z0-9_]+)\}/g;
@@ -239,10 +241,18 @@ function readStoredLocale(): Locale | null {
   return isLocale(stored) ? stored : null;
 }
 
-/** A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål. */
+/**
+ * A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål.
+ * Chinese tags with Traditional script or a Taiwan/Hong Kong/Macau region use `zh-Hant`; other
+ * Chinese tags use Simplified Chinese.
+ */
 function baseLanguage(tag: string): string {
-  const base = tag.toLowerCase().split('-')[0];
-  return base === 'no' ? 'nb' : base;
+  const parts = tag.toLowerCase().replace(/_/g, '-').split('-');
+  const base = parts[0] === 'no' ? 'nb' : parts[0];
+  if (base === 'zh' && parts.slice(1).some((part) => ['hant', 'tw', 'hk', 'mo'].includes(part))) {
+    return 'zh-Hant';
+  }
+  return base;
 }
 
 /**

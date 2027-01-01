@@ -4,6 +4,7 @@
  * tests/test_stock_migrate.py runs both on the same files and compares the results: change them
  * together. */
 #include "stock_migrate.h"
+#include "channel_tuning.h"
 #include "config_sanitize.h"
 #include "timezone_db.h"
 
@@ -660,6 +661,27 @@ static cJSON *input_macro_steps(const cJSON *steps, const cJSON *cmds, int gap) 
     return out;
 }
 
+/* Empty presses are stock placeholders. A sequence or a held key cannot be
+ * reduced to a tap without changing the meaning, so report it and skip it. */
+static const char *stock_channel_finish(const cJSON *item, const cJSON *commands, const char *name, cJSON *warnings) {
+    const cJSON *actions = get(stock_feature(item, "ChannelTuningFeature"), "FinishActions"), *a;
+    if (!cJSON_IsArray(actions)) return NULL;
+    const char *finish = NULL;
+    cJSON_ArrayForEach(a, actions) {
+        if (!cJSON_IsObject(a)) continue;
+        const char *cmd = jstr2(a, "IRCommandName", "CommandName");
+        int press = strcmp(jstr(a, "__type"), "IRPressAction") == 0;
+        if (press && !cmd[0]) continue;
+        if (press && !finish && jint(get(a, "Duration"), 0) == 0) {
+            finish = channel_finish_named(commands, cmd);
+            if (finish) continue;
+        }
+        warn(warnings, "device '%s': channel finish needs one available command without a hold, skipped", name);
+        return NULL;
+    }
+    return finish;
+}
+
 /* The device's input list, and the macros it needs added to cmds (the rules are described at
  * stock_device_inputs() of the Python tool). NULL without one. */
 static cJSON *stock_device_inputs(const cJSON *item, cJSON *cmds, const char *dev, cJSON *warnings) {
@@ -1028,6 +1050,8 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
         put_str(dev, "mqttTopic", "{base_topic}/button/{device}/{command}");
         put_num(dev, "mqttPulseMs", 1000);
     }
+    const char *finish = stock_channel_finish(item, cmds, name, warnings);
+    if (finish) put_str(dev, "channelFinishCommand", finish);
     cJSON *inputs = stock_device_inputs(item, cmds, name, warnings);
     if (inputs) put(dev, "inputs", inputs);
     put(dev, "commands", cmds);

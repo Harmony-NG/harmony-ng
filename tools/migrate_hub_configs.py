@@ -489,6 +489,37 @@ def _command_named(commands: List[Dict[str, Any]], name: str) -> Optional[str]:
     return None
 
 
+def _channel_finish_named(commands: List[Dict[str, Any]], name: Any) -> Optional[str]:
+    if not isinstance(name, str) or not name or len(name.encode("utf-8")) >= 128:
+        return None
+    for cmd in commands:
+        if isinstance(cmd, dict) and _fold(str(cmd.get("name") or "")) == _fold(name):
+            return None if _is_macro_command(cmd) or cmd.get("isMacro") is True else cmd["name"]
+    return None
+
+
+def _stock_channel_finish(item: Dict[str, Any], commands: List[Dict[str, Any]], name: str,
+                          warnings: List[str]) -> Optional[str]:
+    """Stock often stores an empty IR press as a placeholder. Never shorten a sequence."""
+    actions = _stock_feature(item, "ChannelTuningFeature").get("FinishActions")
+    if not isinstance(actions, list):
+        return None
+    finish = None
+    for a in actions:
+        if not isinstance(a, dict):
+            continue
+        cmd = a.get("IRCommandName") or a.get("CommandName") or ""
+        if a.get("__type") == "IRPressAction" and not cmd:
+            continue
+        if a.get("__type") == "IRPressAction" and finish is None and _int(a.get("Duration"), 0) == 0:
+            finish = _channel_finish_named(commands, cmd)
+            if finish:
+                continue
+        warnings.append(f"device '{name}': channel finish needs one available command without a hold, skipped")
+        return None
+    return finish
+
+
 def clean_device_inputs(inputs: Any, commands: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """A device's "inputs" kept by the rules the Hub checks (entries it would drop are left out)."""
     out: List[Dict[str, str]] = []
@@ -934,6 +965,9 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             dev_obj["mqttTopic"] = "{base_topic}/button/{device}/{command}"
             dev_obj["mqttPulseMs"] = 1000
 
+        finish = _stock_channel_finish(item, clean_cmds, name, warnings)
+        if finish:
+            dev_obj["channelFinishCommand"] = finish
         inputs = stock_device_inputs(item, clean_cmds, name, warnings)
         if inputs:
             dev_obj["inputs"] = inputs
@@ -1892,6 +1926,9 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
             clean_dev["mqttEnabled"] = True
             clean_dev["mqttTopic"] = d.get("mqttTopic") or "{base_topic}/button/{device}/{command}"
             clean_dev["mqttPulseMs"] = _int(d.get("mqttPulseMs"), 1000)
+        finish = _channel_finish_named(clean_dev["commands"], d.get("channelFinishCommand"))
+        if finish:
+            clean_dev["channelFinishCommand"] = finish
         inputs = clean_device_inputs(d.get("inputs"), clean_dev["commands"])
         if inputs:
             clean_dev["inputs"] = inputs

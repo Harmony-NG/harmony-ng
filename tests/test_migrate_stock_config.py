@@ -183,6 +183,36 @@ class StockMigrationTest(unittest.TestCase):
     def warned(self, text):
         return any(text in w for w in self.stats["warnings"])
 
+    def test_channel_finish_import_and_round_trip(self):
+        stock = json.loads(json.dumps(DEVICE_LIST))
+        for d, finish in zip(stock["DevicesWithFeatures"], [press("select"), press(""), press("Back", "Play")]):
+            d["DeviceFeatures"].append({"__type": "ChannelTuningFeature", "FinishActions": finish})
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "DeviceList.json").write_text(json.dumps(stock))
+            stats = mig.migrate_directory(str(src), str(src / "out"))
+            data = json.loads((src / "out/config/devices.json").read_text())
+            for obj in (data, mig.sanitize_devices_json(data)):
+                tv, bar, player = obj["devices"]
+                self.assertEqual(tv["channelFinishCommand"], "Select")
+                self.assertNotIn("channelFinishCommand", bar)
+                self.assertNotIn("channelFinishCommand", player)
+            self.assertEqual(sum("channel finish" in w for w in stats["warnings"]), 1)
+
+    def test_channel_finish_does_not_invent_a_missing_or_held_command(self):
+        for actions in (press("Missing"), [dict(press("Select")[0], Duration=600)],
+                        [{"__type": "IRDelayAction", "Delay": 200}, *press("Select")]):
+            stock = json.loads(json.dumps(DEVICE_LIST))
+            stock["DevicesWithFeatures"][0]["DeviceFeatures"].append(
+                {"__type": "ChannelTuningFeature", "FinishActions": actions})
+            with tempfile.TemporaryDirectory() as tmp:
+                src = Path(tmp)
+                (src / "DeviceList.json").write_text(json.dumps(stock))
+                stats = mig.migrate_directory(str(src), str(src / "out"))
+                devices = json.loads((src / "out/config/devices.json").read_text())["devices"]
+                self.assertNotIn("channelFinishCommand", devices[0])
+                self.assertTrue(any("channel finish" in w for w in stats["warnings"]))
+
     def test_short_device_ids(self):
         self.assertEqual([self.devices[n]["id"] for n in ("TV", "Soundbar", "Player")], ["1", "2", "3"])
 

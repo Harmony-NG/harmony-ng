@@ -101,6 +101,7 @@ export interface DeviceForm {
   interDeviceDelay: number;
   interKeyDelay: number;
   holdInterKeyDelay: number;
+  channelFinishCommand: string;
   pressMinRepeats: number;
   /** A held infrared key steps once per hold of the remote instead of streaming. */
   repeatPerHold: boolean;
@@ -338,6 +339,7 @@ export function deviceForm(device: Device): DeviceForm {
     interDeviceDelay: device.interDeviceDelay ?? HUB_DELAYS_MS.interDeviceDelay,
     interKeyDelay: device.interKeyDelay ?? HUB_DELAYS_MS.interKeyDelay,
     holdInterKeyDelay: device.holdInterKeyDelay ?? HUB_DELAYS_MS.holdInterKeyDelay,
+    channelFinishCommand: device.channelFinishCommand ?? '',
     pressMinRepeats: device.pressMinRepeats ?? PRESS_REPEATS.hubDefault,
     repeatPerHold: device.repeatPerHold === true,
     powerOnDelay: device.powerOnDelay ?? HUB_DELAYS_MS.powerOnDelay,
@@ -439,6 +441,7 @@ export function formChanges(
     json(form[field]) !== json(stored[field]);
 
   if (!kinds.ha) {
+    if (changed('channelFinishCommand')) changes.channelFinishCommand = form.channelFinishCommand;
     for (const field of ['name', 'manufacturer', 'model'] as const) {
       // The Hub keeps spaces around a stored name: only a name typed here is trimmed.
       if (form[field].trim() !== stored[field].trim()) changes[field] = form[field].trim();

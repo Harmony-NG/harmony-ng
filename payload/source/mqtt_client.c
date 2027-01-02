@@ -43,9 +43,18 @@ static char g_birth_topic[128] = {0};
 static char g_birth_payload[128] = {0};
 static int  g_birth_retain = 0;
 
+typedef struct {
+    char topic[256];
+    mqtt_msg_cb cb;
+    void *user_data;
+} mqtt_psub_entry_t;
+
+#define MQTT_MAX_PLUGIN_SUBS 96
+
 static int g_fd = -1;
 static int publish_packet(const char *topic, const char *payload, size_t plen, int qos, int retain);
 static int subscribe_packet(const char *topic);
+static int unsubscribe_packet(const char *topic);
 /* Set by mqtt_connect() only after the subscriptions and the birth message went out: until then
  * the connecting thread is the only one writing to the socket (the main loop publishes as soon
  * as it sees the connection, and two threads writing one socket can mix their packets) */
@@ -79,6 +88,14 @@ static void client_unlock(void) {
 
 static mqtt_sub_entry_t g_subs[MQTT_MAX_SUBS];
 static size_t g_sub_count = 0;
+static mqtt_psub_entry_t *g_psubs[MQTT_MAX_PLUGIN_SUBS]; /* heap-allocated only when used */
+
+static void clear_psubs_locked(void) {
+    for (size_t i = 0; i < MQTT_MAX_PLUGIN_SUBS; i++) {
+        free(g_psubs[i]);
+        g_psubs[i] = NULL;
+    }
+}
 
 /* the retain flag of the message being handed to the callbacks (mqtt_message_retained()) */
 static int g_msg_retained;
@@ -174,6 +191,7 @@ int mqtt_init(const char *host, int port, const char *client_id, const char *use
     g_last_fail[0] = g_last_code[0] = '\0';
 
     g_sub_count = 0;
+    clear_psubs_locked();
     g_connected = 0;
     g_fd = -1;
     g_rxlen = 0;
@@ -507,6 +525,12 @@ int mqtt_connect(void) {
             return -1;
         }
     }
+    for (size_t i = 0; i < MQTT_MAX_PLUGIN_SUBS; i++) {
+        if (g_psubs[i] && subscribe_packet(g_psubs[i]->topic) != 0) {
+            client_unlock();
+            return -1;
+        }
+    }
 
     if (g_birth_topic[0] &&
         publish_packet(g_birth_topic, g_birth_payload, strlen(g_birth_payload), 0, g_birth_retain) != 0) {
@@ -665,14 +689,15 @@ int mqtt_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data) {
 static int subscribe_packet(const char *topic) {
     if (g_fd < 0 || !topic) return -1;
     size_t tlen = strlen(topic);
-    if (tlen > 200) return -1;
+    if (tlen == 0 || tlen > 255) return -1;
     size_t rem_len = 2 /* pkt_id */ + 2 /* tlen */ + tlen + 1 /* qos */;
 
-    uint8_t pkt[256];
+    uint8_t pkt[300];
     pkt[0] = 0x82; /* SUBSCRIBE */
     uint8_t *p = encode_remaining_len(&pkt[1], rem_len);
 
     uint16_t pid = g_packet_id++;
+    if (g_packet_id == 0) g_packet_id = 1;
     *p++ = (uint8_t)((pid >> 8) & 0xFF);
     *p++ = (uint8_t)(pid & 0xFF);
 
@@ -689,6 +714,85 @@ static int subscribe_packet(const char *topic) {
         return -1;
     }
     return 0;
+}
+
+static int unsubscribe_packet(const char *topic) {
+    if (g_fd < 0 || !topic) return -1;
+    size_t tlen = strlen(topic);
+    if (tlen == 0 || tlen > 255) return -1;
+    size_t rem_len = 2 /* pkt_id */ + 2 /* tlen */ + tlen;
+
+    uint8_t pkt[300];
+    pkt[0] = 0xA2; /* UNSUBSCRIBE */
+    uint8_t *p = encode_remaining_len(&pkt[1], rem_len);
+
+    uint16_t pid = g_packet_id++;
+    if (g_packet_id == 0) g_packet_id = 1;
+    *p++ = (uint8_t)((pid >> 8) & 0xFF);
+    *p++ = (uint8_t)(pid & 0xFF);
+
+    *p++ = (uint8_t)((tlen >> 8) & 0xFF);
+    *p++ = (uint8_t)(tlen & 0xFF);
+    memcpy(p, topic, tlen);
+    p += tlen;
+
+    size_t total = (size_t)(p - pkt);
+    if (send_all(g_fd, pkt, total) != 0) {
+        mqtt_disconnect();
+        return -1;
+    }
+    return 0;
+}
+
+int mqtt_plugin_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data) {
+    if (!topic || !topic[0] || strlen(topic) > 255 || !cb) return -1;
+    client_lock();
+    int slot = -1;
+    for (size_t i = 0; i < MQTT_MAX_PLUGIN_SUBS; i++) {
+        if (g_psubs[i]) {
+            if (strcmp(g_psubs[i]->topic, topic) == 0) {
+                g_psubs[i]->cb = cb;
+                g_psubs[i]->user_data = user_data;
+                client_unlock();
+                return 0;
+            }
+        } else if (slot < 0) {
+            slot = (int)i;
+        }
+    }
+    if (slot < 0) {
+        client_unlock();
+        return -2;
+    }
+    mqtt_psub_entry_t *e = (mqtt_psub_entry_t *)calloc(1, sizeof(*e));
+    if (!e) {
+        client_unlock();
+        return -1;
+    }
+    snprintf(e->topic, sizeof(e->topic), "%s", topic);
+    e->cb = cb;
+    e->user_data = user_data;
+    g_psubs[slot] = e;
+    int rc = mqtt_is_connected() ? subscribe_packet(e->topic) : 0;
+    client_unlock();
+    return rc;
+}
+
+int mqtt_plugin_unsubscribe(const char *topic) {
+    if (!topic || !topic[0]) return -1;
+    client_lock();
+    int found = 0;
+    for (size_t i = 0; i < MQTT_MAX_PLUGIN_SUBS; i++) {
+        if (g_psubs[i] && strcmp(g_psubs[i]->topic, topic) == 0) {
+            free(g_psubs[i]);
+            g_psubs[i] = NULL;
+            found = 1;
+            break;
+        }
+    }
+    int rc = (found && mqtt_is_connected()) ? unsubscribe_packet(topic) : 0;
+    client_unlock();
+    return rc;
 }
 
 static int mqtt_topic_matches(const char *sub, const char *pub) {
@@ -835,6 +939,17 @@ static int mqtt_tick_locked(void) {
                                 client_unlock();
                                 cb(topic, payload, plen, ud);
                                 client_lock();
+                            }
+                        }
+                        if (tlen < sizeof(topic)) {
+                            for (size_t i = 0; i < MQTT_MAX_PLUGIN_SUBS && gen == g_gen; i++) {
+                                if (g_psubs[i] && strcmp(g_psubs[i]->topic, topic) == 0 && g_psubs[i]->cb) {
+                                    mqtt_msg_cb cb = g_psubs[i]->cb;
+                                    void *ud = g_psubs[i]->user_data;
+                                    client_unlock();
+                                    cb(topic, payload, plen, ud);
+                                    client_lock();
+                                }
                             }
                         }
                         g_msg_retained = 0;

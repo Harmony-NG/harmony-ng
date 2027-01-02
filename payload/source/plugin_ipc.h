@@ -20,6 +20,11 @@ extern "C" {
  *   3. MQTT publish datagrams: {"action": "mqtt_publish", "reporter": "<plugin_id>",
  *      "topic": "...", "payload": "...", "mode": "publish"|"pulse",
  *      "offPayload": "...", "pulseMs": N, "qos": 0|1, "retain": true|false}
+ *   4. MQTT subscribe-forward datagrams (capability "plugin_mqtt_subscribe"):
+ *      {"action": "mqtt_subscribe"|"mqtt_unsubscribe", "reporter": "<plugin_id>", "topic": "..."}
+ *      {"action": "mqtt_unsubscribe_all", "reporter": "<plugin_id>"}
+ *      Incoming messages are forwarded to <run_dir>/<plugin_id>.sock as
+ *      {"event": "mqtt_message", "data": {"topic": "...", "payload": "...", "retained": bool}}.
  */
 
 #define PLUGIN_IPC_SOCK_NAME "hub.sock"
@@ -88,6 +93,12 @@ int plugin_ipc_take_back(const char *req_id);
  * that do not link hub_mqtt.c continue to build). Returns 0 on success, negative on error. */
 typedef int (*plugin_ipc_mqtt_handler_t)(const char *reporter, const cmd_mqtt_opts_t *opts);
 void plugin_ipc_set_mqtt_handler(plugin_ipc_mqtt_handler_t handler);
+
+/* Decoupled handlers for "mqtt_subscribe", "mqtt_unsubscribe", and "mqtt_unsubscribe_all". */
+typedef int (*plugin_ipc_mqtt_sub_fn)(const char *reporter, const char *topic);
+typedef void (*plugin_ipc_mqtt_unsub_all_fn)(const char *reporter);
+void plugin_ipc_set_mqtt_sub_handlers(plugin_ipc_mqtt_sub_fn sub, plugin_ipc_mqtt_sub_fn unsub,
+                                      plugin_ipc_mqtt_unsub_all_fn unsub_all);
 
 /* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
 void plugin_ipc_forget(const char *req_id);

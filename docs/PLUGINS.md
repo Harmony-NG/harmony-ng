@@ -522,6 +522,34 @@ A running device plugin can publish arbitrary MQTT messages through the Hub's br
 
 Plugins may also declare `transport: "mqtt"` commands in `device_definition.default_commands` / `optional_commands` with the `mqttTopic`, `mqttPayload`, `mqttOffPayload`, `mqttMode`, `mqttPulseMs`, `mqttQos`, and `mqttRetain` fields documented in `docs/API.md` section 8.1.
 
+#### Optional MQTT Subscribe-Forward IPC (capability `plugin_mqtt_subscribe`)
+A running device plugin can reuse the Hub's MQTT connection to receive messages on exact topics by sending datagrams to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`):
+
+```json
+{ "action": "mqtt_subscribe", "reporter": "my-plugin", "topic": "zigbee2mqtt/Living Lamp" }
+{ "action": "mqtt_unsubscribe", "reporter": "my-plugin", "topic": "zigbee2mqtt/Living Lamp" }
+{ "action": "mqtt_unsubscribe_all", "reporter": "my-plugin" }
+```
+
+Incoming messages are forwarded non-blockingly to `<run_dir>/<reporter>.sock` using the plugin event envelope:
+
+```json
+{
+  "event": "mqtt_message",
+  "data": {
+    "topic": "zigbee2mqtt/Living Lamp",
+    "payload": "{\"state\":\"ON\",\"brightness\":200}",
+    "retained": false
+  }
+}
+```
+
+- `reporter` (required): the plugin's own ID (safe characters only; `"ha"` is reserved).
+- `topic` (required for `mqtt_subscribe` / `mqtt_unsubscribe`): 1 to 255 bytes, no control characters, no `+`/`#` wildcards. Topics owned by the Hub itself (e.g., `<base>/cmd`, `harmony/ir/pronto`) are refused. Plugin subscriptions live in a separate table from the Hub's own subscriptions, so they never block `mqtt_publish` to plugin-subscribed topics.
+- Limits: at most 48 subscriptions per plugin and 96 total across all plugins (refcounted per unique topic). Subscriptions persist across broker reconnects and MQTT settings saves (entries colliding with a newly configured Hub `baseTopic` are dropped).
+- Forwarding limits: payloads containing embedded NUL bytes or whose serialized event datagram exceeds 8192 bytes are skipped with a throttled warning (never truncated).
+- Cleanup: all subscriptions for a plugin are automatically removed and unsubscribed from the broker when the plugin stops, crashes and is reaped, or shuts down.
+
 #### Events from the Hub
 A plugin that needs to know what happens on the Hub names the events in its manifest, and the Hub sends them to the plugin's own socket. There is nothing to subscribe to and nothing to renew. Capability `plugin_events` (`docs/API.md` 1.2).
 

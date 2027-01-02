@@ -60,8 +60,13 @@ int mqtt_publishing_live(void);
 
 /* Subscribe to topic with callback */
 int mqtt_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data);
-/* Whether a message on topic would reach one of the client's subscriptions (the Hub's command
- * topics among them): the remote plugin gateway refuses such a topic to apps */
+/* Plugin-forwarded subscriptions live in a separate table so they never crowd out the Hub's
+ * own subscriptions or cause mqtt_topic_subscribed() to block plugin publishes. Topics may be
+ * up to 255 bytes. */
+int mqtt_plugin_subscribe(const char *topic, mqtt_msg_cb cb, void *user_data);
+int mqtt_plugin_unsubscribe(const char *topic);
+/* Whether a message on topic would reach one of the Hub's own subscriptions (its command topics
+ * among them): the plugin IPC gateway refuses such a topic to plugins */
 int mqtt_topic_subscribed(const char *topic);
 
 /*

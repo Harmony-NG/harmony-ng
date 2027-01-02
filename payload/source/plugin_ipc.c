@@ -55,9 +55,19 @@ static unsigned s_run_tag = 0;
 static __thread int t_track_wait = 0; /* 1 tracked, 2 only with a free slot */
 static __thread int t_track_data = 0;
 static plugin_ipc_mqtt_handler_t s_mqtt_handler = NULL;
+static plugin_ipc_mqtt_sub_fn s_mqtt_sub_handler = NULL;
+static plugin_ipc_mqtt_sub_fn s_mqtt_unsub_handler = NULL;
+static plugin_ipc_mqtt_unsub_all_fn s_mqtt_unsub_all_handler = NULL;
 
 void plugin_ipc_set_mqtt_handler(plugin_ipc_mqtt_handler_t handler) {
     s_mqtt_handler = handler;
+}
+
+void plugin_ipc_set_mqtt_sub_handlers(plugin_ipc_mqtt_sub_fn sub, plugin_ipc_mqtt_sub_fn unsub,
+                                      plugin_ipc_mqtt_unsub_all_fn unsub_all) {
+    s_mqtt_sub_handler = sub;
+    s_mqtt_unsub_handler = unsub;
+    s_mqtt_unsub_all_handler = unsub_all;
 }
 
 void plugin_ipc_track_begin(void) {
@@ -568,6 +578,38 @@ static void handle_mqtt_datagram(const cJSON *obj) {
     }
 }
 
+static void handle_mqtt_sub_datagram(const cJSON *obj, const char *action) {
+    const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
+    if (!reporter || !plugin_mgr_is_safe_id(reporter) || strcmp(reporter, "ha") == 0) return;
+
+    if (strcmp(action, "mqtt_unsubscribe_all") == 0) {
+        if (s_mqtt_unsub_all_handler) s_mqtt_unsub_all_handler(reporter);
+        return;
+    }
+
+    const cJSON *jtop = cJSON_GetObjectItemCaseSensitive(obj, "topic");
+    if (!cmd_mqtt_topic_ok(jtop)) {
+        mqtt_warn_throttled(reporter, "topic must be 1..255 bytes without control characters or wildcards (+, #)");
+        return;
+    }
+    if (strcmp(action, "mqtt_unsubscribe") == 0) {
+        if (s_mqtt_unsub_handler) s_mqtt_unsub_handler(reporter, jtop->valuestring);
+        return;
+    }
+    if (!s_mqtt_sub_handler) {
+        mqtt_warn_throttled(reporter, "MQTT subscribe handler not registered");
+        return;
+    }
+    int rc = s_mqtt_sub_handler(reporter, jtop->valuestring);
+    if (rc == -3) {
+        mqtt_warn_throttled(reporter, "subscribe topic is owned by the Hub");
+    } else if (rc == -2) {
+        mqtt_warn_throttled(reporter, "MQTT subscription limit reached");
+    } else if (rc != 0) {
+        mqtt_warn_throttled(reporter, "MQTT subscribe failed");
+    }
+}
+
 void plugin_ipc_poll(void) {
     if (s_fd < 0) return;
 
@@ -590,6 +632,10 @@ void plugin_ipc_poll(void) {
         const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "action"));
         if (action && strcmp(action, "mqtt_publish") == 0) {
             handle_mqtt_datagram(obj);
+        } else if (action && (strcmp(action, "mqtt_subscribe") == 0 ||
+                              strcmp(action, "mqtt_unsubscribe") == 0 ||
+                              strcmp(action, "mqtt_unsubscribe_all") == 0)) {
+            handle_mqtt_sub_datagram(obj, action);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "id")) {
             handle_reply_datagram(obj);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&

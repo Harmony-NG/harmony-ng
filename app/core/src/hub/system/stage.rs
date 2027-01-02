@@ -52,6 +52,13 @@ pub fn default_limits() -> Limits<'static> {
     }
 }
 
+/// A file written to the Hub during staging with its verified lowercase MD5.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StagedFile {
+    pub path: String,
+    pub md5: String,
+}
+
 /// Errors returned by `hub::system::stage`.
 #[derive(Debug, Error)]
 pub enum StageError {
@@ -75,8 +82,20 @@ pub enum StageError {
         path: String,
         need_kb: u64,
         free_kb: u64,
+        ran_first: bool,
+        first_cmd: Option<String>,
         removed: Vec<String>,
         kernel_incomplete: bool,
+    },
+
+    #[error("making room on {path} stopped after partial removal: {reason}")]
+    RoomAborted {
+        path: String,
+        ran_first: bool,
+        first_cmd: Option<String>,
+        removed: Vec<String>,
+        kernel_incomplete: bool,
+        reason: String,
     },
 
     #[error("upload to {path} failed (exit status {status:?})")]
@@ -120,6 +139,9 @@ pub struct RoomPlan<'a> {
     pub first_cmd: Option<&'a str>,
     pub always: &'a [&'a str],
     pub if_short: &'a [&'a str],
+    /// Optional static `hub_util` binary uploaded to `/tmp/k6_hub_util` when
+    /// none of the standard `df` commands exist (freshly rooted stock Hub).
+    pub hub_util: Option<&'a [u8]>,
 }
 
 /// Summary of what [`make_room`] removed and how much space remained.
@@ -128,6 +150,7 @@ pub struct RoomOutcome {
     pub free_kb: u64,
     pub removed: Vec<String>,
     pub ran_first: bool,
+    pub first_cmd: Option<String>,
 }
 
 /// Inputs for [`stage_system`].
@@ -143,6 +166,9 @@ pub struct StageRequest<'a> {
     pub rescue_scripts: &'a [(&'a str, &'a [u8])],
     /// Optional static BusyBox for the fallback boot when `!has_uboot_ng`.
     pub rescue_busybox: Option<&'a [u8]>,
+    /// Optional static `hub_util` binary uploaded to `/tmp/k6_hub_util` when
+    /// none of the standard `df` commands exist.
+    pub hub_util: Option<&'a [u8]>,
 }
 
 /// Outcome of the optional fallback-boot BusyBox step.
@@ -163,6 +189,9 @@ pub struct StageOutcome {
     pub rootfs_staged: bool,
     pub rootfs_reused: bool,
     pub scripts_staged: Vec<String>,
+    /// Every file uploaded during this call with its verified lowercase MD5
+    /// (for the M3.5 journal).
+    pub staged_files: Vec<StagedFile>,
     pub kernel_tag: Option<String>,
     pub busybox: BusyboxState,
 }
@@ -183,7 +212,8 @@ impl Output for StageOutcome {
     }
 }
 
-/// KiB required to stage `rootfs_len` bytes (32 KiB when already staged).
+/// KiB required to stage `rootfs_len` bytes during an initial switch
+/// (`32` KiB when already staged, else `rootfs_len / 1024 + 256`).
 pub fn need_kb(rootfs_len: u64, rootfs_staged: bool) -> u64 {
     if rootfs_staged {
         32
@@ -192,9 +222,43 @@ pub fn need_kb(rootfs_len: u64, rootfs_staged: bool) -> u64 {
     }
 }
 
+/// KiB required to stage `rootfs_len` bytes when updating a Linux 6.18 Hub
+/// (`32` KiB when already staged, else `rootfs_len / 1024 + 128`, matching
+/// `tools/install_kernel6.py: Installer.update`).
+pub fn update_need_kb(rootfs_len: u64, rootfs_staged: bool) -> u64 {
+    if rootfs_staged {
+        32
+    } else {
+        rootfs_len / 1024 + 128
+    }
+}
+
 /// KiB required to stage the optional fallback-boot BusyBox.
 pub fn busybox_kb(busybox_len: u64) -> u64 {
     busybox_len / 1024 + 64
+}
+
+/// Split `line` on whitespace into at most `9` parts, keeping spaces inside
+/// the final field (matching Python's `line.split(None, 8)`).
+fn split_ls_line(line: &str) -> Option<(&str, &str)> {
+    let mut s = line;
+    let mut size = "";
+    for idx in 0..8 {
+        s = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
+        if s.is_empty() {
+            return None;
+        }
+        let end = s.find(|c: char| c.is_ascii_whitespace()).unwrap_or(s.len());
+        if idx == 4 {
+            size = &s[..end];
+        }
+        s = &s[end..];
+    }
+    let path = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    if path.is_empty() {
+        return None;
+    }
+    Some((size, path))
 }
 
 /// Parse `ls -ld` output from [`crate::hub::system::file_walk_cmd`] and return
@@ -206,30 +270,7 @@ pub fn parse_largest_files(
 ) -> Vec<(u64, String)> {
     let mut files = Vec::new();
     for line in ls_out.lines() {
-        let mut fields = line.split_whitespace();
-        let (
-            Some(_mode),
-            Some(_links),
-            Some(_owner),
-            Some(_group),
-            Some(size_s),
-            Some(_m),
-            Some(_d),
-            Some(_t),
-        ) = (
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-        )
-        else {
-            continue;
-        };
-        let Some(path) = fields.next() else {
+        let Some((size_s, path)) = split_ls_line(line) else {
             continue;
         };
         let Ok(size) = size_s.parse::<u64>() else {
@@ -322,41 +363,97 @@ fn push_temp_verified(
     res
 }
 
-/// Upload any missing [`STOCK_FIRMWARE`] files into `target_dir`, extracting
-/// them from `root_bin` (`hng_core::squashfs`) only when at least one is missing.
-/// Returns the number of files uploaded.
+/// Query free KiB on `path`, falling back to `/tmp/k6_hub_util df` when the
+/// standard `df` commands are unavailable (a freshly rooted stock Hub whose
+/// BusyBox 1.13.4 has no `df`). Uploads `hub_util` to `/tmp/k6_hub_util` when
+/// provided and not yet executable.
+pub fn free_kb_with_hub_util(
+    remote: &mut dyn Remote,
+    path: &str,
+    hub_util: Option<&[u8]>,
+    limits: &Limits,
+) -> Result<Option<u64>, StageError> {
+    if let Some(free) = free_kb(remote, path, limits)? {
+        return Ok(Some(free));
+    }
+    let quick = step_limits(limits, QUICK_TIMEOUT);
+    let check = remote.exec("[ -x /tmp/k6_hub_util ] && echo ok; true", b"", &quick)?;
+    if check.stdout_text().trim() != "ok" {
+        let Some(bytes) = hub_util else {
+            return Ok(None);
+        };
+        let tmp = "/tmp/k6_hub_util.new";
+        push_temp_verified(remote, bytes, tmp, limits)?;
+        let finish =
+            "chmod 755 '/tmp/k6_hub_util.new' && mv -f '/tmp/k6_hub_util.new' '/tmp/k6_hub_util'";
+        if let Err(err) = remote.exec(finish, b"", &quick).and_then(|o| {
+            if o.success() {
+                Ok(())
+            } else {
+                Err(SshError::Local(std::io::Error::other(
+                    "chmod/mv k6_hub_util failed",
+                )))
+            }
+        }) {
+            let _ = remote.exec("rm -f '/tmp/k6_hub_util.new'; true", b"", &cleanup_limits());
+            return match err {
+                SshError::Local(_) => Err(StageError::CommandFailed("install k6_hub_util")),
+                other => Err(StageError::Ssh(other)),
+            };
+        }
+    }
+    let df_util = format!("/tmp/k6_hub_util df {} 2>/dev/null; true", quote(path));
+    let out = remote.exec(&df_util, b"", &quick)?;
+    Ok(out.stdout_text().trim().parse::<u64>().ok())
+}
+
+/// Ensure all three [`STOCK_FIRMWARE`] files exist in `target_dir` with valid
+/// MD5 checksums matching `root_bin` (`hng_core::squashfs`). Uploads missing or
+/// mismatched files via `<name>.new`, verifies MD5, then atomically renames
+/// into place so a cut upload is never mistaken for complete on a later run.
+///
+/// Returns every file uploaded/repaired with its verified lowercase MD5.
 pub fn push_missing_firmware(
     remote: &mut dyn Remote,
     target_dir: &str,
     root_bin: &[u8],
     limits: &Limits,
-) -> Result<usize, StageError> {
+) -> Result<Vec<StagedFile>, StageError> {
     let quick = step_limits(limits, QUICK_TIMEOUT);
     let mkdir = format!("mkdir -p {}", quote(target_dir));
     if !remote.exec(&mkdir, b"", &quick)?.success() {
         return Err(StageError::CommandFailed("mkdir firmware dir"));
     }
-    let ls_cmd = format!("ls {} 2>/dev/null; true", quote(target_dir));
-    let have_out = remote.exec(&ls_cmd, b"", &quick)?;
-    let have_text = have_out.stdout_text();
-    let have: Vec<&str> = have_text.split_whitespace().collect();
-    let missing: Vec<&str> = STOCK_FIRMWARE
-        .iter()
-        .copied()
-        .filter(|name| !have.contains(name))
-        .collect();
-    if missing.is_empty() {
-        return Ok(0);
-    }
     let image = squashfs::Image::open(root_bin)?;
-    let mut added = 0;
-    for name in missing {
+    let mut staged = Vec::new();
+    for name in STOCK_FIRMWARE {
         let data = image.read(&format!("lib/firmware/{name}"))?;
+        let want_md5 = hex_lower(&Md5::digest(&data));
         let dst = format!("{target_dir}/{name}");
-        push_verified(remote, &data, &dst, limits)?;
-        added += 1;
+        let check_cmd = format!("md5sum {} 2>/dev/null; true", quote(&dst));
+        let have_out = remote.exec(&check_cmd, b"", &quick)?;
+        if parse_md5_token(&have_out.stdout_text()).as_deref() == Some(want_md5.as_str()) {
+            continue;
+        }
+        let tmp = format!("{dst}.new");
+        let md5 = push_temp_verified(remote, &data, &tmp, limits)?;
+        let mv_cmd = format!("mv -f {} {}", quote(&tmp), quote(&dst));
+        let mv_res = remote.exec(&mv_cmd, b"", &quick);
+        match mv_res {
+            Ok(out) if out.success() => staged.push(StagedFile { path: dst, md5 }),
+            Ok(_) => {
+                let rm = format!("rm -f {}; true", quote(&tmp));
+                let _ = remote.exec(&rm, b"", &cleanup_limits());
+                return Err(StageError::CommandFailed("rename firmware file"));
+            }
+            Err(err) => {
+                let rm = format!("rm -f {}; true", quote(&tmp));
+                let _ = remote.exec(&rm, b"", &cleanup_limits());
+                return Err(StageError::Ssh(err));
+            }
+        }
     }
-    Ok(added)
+    Ok(staged)
 }
 
 /// Inspect `kernel6_dir` for an already-staged matching `rootfs.sqfs` and any
@@ -412,9 +509,10 @@ pub fn check_stock_room(
     remote: &mut dyn Remote,
     need_kb: u64,
     stale_kb: u64,
+    hub_util: Option<&[u8]>,
     limits: &Limits,
 ) -> Result<u64, StageError> {
-    let free = free_kb(remote, "/data", limits)?
+    let free = free_kb_with_hub_util(remote, "/data", hub_util, limits)?
         .map(|f| f.saturating_add(stale_kb))
         .ok_or_else(|| StageError::FreeSpaceUnknown {
             path: "/data".to_owned(),
@@ -440,6 +538,8 @@ pub fn check_stock_room(
             path: "/data".to_owned(),
             need_kb,
             free_kb: free,
+            ran_first: false,
+            first_cmd: None,
             removed: Vec::new(),
             kernel_incomplete: false,
         });
@@ -457,14 +557,16 @@ fn kernel_incomplete(remote: &mut dyn Remote) -> bool {
 /// Remove files listed in `plan` until `plan.data_top` has at least
 /// `plan.need_kb` KiB free (including `plan.stale_kb`).
 ///
-/// Refuses without deleting anything when free space cannot be measured.
+/// Refuses without deleting anything when free space cannot be measured. Once
+/// `first_cmd` or `always` begins, every error carries what was already removed
+/// and whether `/tmp/harmony_kernel_incomplete` is present.
 pub fn make_room(
     remote: &mut dyn Remote,
     plan: &RoomPlan<'_>,
     limits: &Limits,
 ) -> Result<RoomOutcome, StageError> {
     let quick = step_limits(limits, QUICK_TIMEOUT);
-    if free_kb(remote, plan.data_top, limits)?.is_none() {
+    if free_kb_with_hub_util(remote, plan.data_top, plan.hub_util, limits)?.is_none() {
         return Err(StageError::FreeSpaceUnknown {
             path: plan.data_top.to_owned(),
         });
@@ -472,10 +574,36 @@ pub fn make_room(
 
     let mut removed = Vec::new();
     let mut ran_first = false;
+    let first_cmd = plan.first_cmd.map(str::to_owned);
+    let aborted =
+        |remote: &mut dyn Remote, ran_first: bool, removed: Vec<String>, reason: String| {
+            let incomplete = (ran_first || !removed.is_empty()) && kernel_incomplete(remote);
+            StageError::RoomAborted {
+                path: plan.data_top.to_owned(),
+                ran_first,
+                first_cmd: first_cmd.clone(),
+                removed,
+                kernel_incomplete: incomplete,
+                reason,
+            }
+        };
+
     if let Some(first) = plan.first_cmd {
+        // Set before executing: a mid-command failure or cancel may already have removed files.
         ran_first = true;
-        if !remote.exec(first, b"", &quick)?.success() {
-            return Err(StageError::CommandFailed("make_room first_cmd"));
+        match remote.exec(first, b"", &quick) {
+            Ok(out) if out.success() => {}
+            Ok(out) => {
+                return Err(aborted(
+                    remote,
+                    ran_first,
+                    removed,
+                    format!("first_cmd exited with {:?}", out.status),
+                ));
+            }
+            Err(err) => {
+                return Err(aborted(remote, ran_first, removed, err.to_string()));
+            }
         }
     }
     if !plan.always.is_empty() {
@@ -486,35 +614,50 @@ pub fn make_room(
             .collect::<Vec<_>>()
             .join(" ");
         let cmd = format!("rm -rf {targets}; true");
-        let _ = remote.exec(&cmd, b"", &quick)?;
+        // Record before executing so an error mid-delete keeps the full list for the journal.
         for p in plan.always {
             removed.push((*p).to_owned());
+        }
+        if let Err(err) = remote.exec(&cmd, b"", &quick) {
+            return Err(aborted(remote, ran_first, removed, err.to_string()));
         }
     }
 
     for path in plan.if_short {
-        let cur = free_kb(remote, plan.data_top, limits)?.map(|f| f.saturating_add(plan.stale_kb));
+        let cur = match free_kb_with_hub_util(remote, plan.data_top, plan.hub_util, limits) {
+            Ok(free) => free.map(|f| f.saturating_add(plan.stale_kb)),
+            Err(err) => return Err(aborted(remote, ran_first, removed, err.to_string())),
+        };
         if cur.is_some_and(|f| f >= plan.need_kb) {
             break;
         }
         let target = format!("{}{path}", plan.prefix);
         let cmd = format!("rm -rf {}; true", quote(&target));
-        let _ = remote.exec(&cmd, b"", &quick)?;
         removed.push((*path).to_owned());
+        if let Err(err) = remote.exec(&cmd, b"", &quick) {
+            return Err(aborted(remote, ran_first, removed, err.to_string()));
+        }
     }
 
-    let final_free =
-        free_kb(remote, plan.data_top, limits)?.map(|f| f.saturating_add(plan.stale_kb));
+    let final_free = match free_kb_with_hub_util(remote, plan.data_top, plan.hub_util, limits) {
+        Ok(free) => free.map(|f| f.saturating_add(plan.stale_kb)),
+        Err(err) => return Err(aborted(remote, ran_first, removed, err.to_string())),
+    };
     match final_free {
-        None => Err(StageError::FreeSpaceUnknown {
-            path: plan.data_top.to_owned(),
-        }),
+        None => Err(aborted(
+            remote,
+            ran_first,
+            removed,
+            "free space could not be measured after removals".to_owned(),
+        )),
         Some(free) if free < plan.need_kb => {
-            let incomplete = !removed.is_empty() && kernel_incomplete(remote);
+            let incomplete = (ran_first || !removed.is_empty()) && kernel_incomplete(remote);
             Err(StageError::NoRoom {
                 path: plan.data_top.to_owned(),
                 need_kb: plan.need_kb,
                 free_kb: free,
+                ran_first,
+                first_cmd,
                 removed,
                 kernel_incomplete: incomplete,
             })
@@ -523,6 +666,7 @@ pub fn make_room(
             free_kb: free,
             removed,
             ran_first,
+            first_cmd,
         }),
     }
 }
@@ -580,6 +724,7 @@ pub fn stage_system(
     }
 
     let mut scripts_staged = Vec::new();
+    let mut staged_files = Vec::new();
     if !req.has_uboot_ng {
         for script in RESCUE_SCRIPTS {
             let (_, raw) = req
@@ -589,8 +734,9 @@ pub fn stage_system(
                 .ok_or(StageError::MissingScript(script))?;
             let normalized = normalize_lf(raw);
             let dst = format!("{}/{script}", req.kernel6_dir);
-            push_verified(remote, &normalized, &dst, limits)?;
+            let md5 = push_verified(remote, &normalized, &dst, limits)?;
             scripts_staged.push((*script).to_owned());
+            staged_files.push(StagedFile { path: dst, md5 });
         }
         let chmod_cmd = format!("chmod 755 {}/*.sh", quote(req.kernel6_dir));
         if !remote.exec(&chmod_cmd, b"", &quick)?.success() {
@@ -604,7 +750,7 @@ pub fn stage_system(
     let rootfs_tmp = format!("{rootfs_dst}.new");
 
     if !prepared.rootfs_staged {
-        push_temp_verified(remote, req.rootfs, &rootfs_tmp, limits)?;
+        let md5 = push_temp_verified(remote, req.rootfs, &rootfs_tmp, limits)?;
         let finish_res = (|| -> Result<(), StageError> {
             if let Some(ref t) = tag {
                 let write_tag = format!("echo {t} > {}", quote(&tag_path));
@@ -623,6 +769,10 @@ pub fn stage_system(
             let _ = remote.exec(&rm, b"", &cleanup_limits());
             return Err(err);
         }
+        staged_files.push(StagedFile {
+            path: rootfs_dst,
+            md5,
+        });
     } else if let Some(ref t) = tag {
         let write_tag = format!("echo {t} > {}", quote(&tag_path));
         if !remote.exec(&write_tag, b"", &quick)?.success() {
@@ -640,28 +790,40 @@ pub fn stage_system(
         let have = remote.exec(&have_cmd, b"", &quick)?;
         if parse_md5_token(&have.stdout_text()).as_deref() == Some(want_md5.as_str()) {
             BusyboxState::Reused
-        } else if free_kb(remote, req.data_top, limits)?
-            .is_some_and(|free| free < busybox_kb(bb.len() as u64))
+        } else if free_kb_with_hub_util(remote, req.data_top, req.hub_util, limits)?
+            .is_none_or(|free| free < busybox_kb(bb.len() as u64))
         {
             BusyboxState::DeferredNoRoom
         } else {
             match push_temp_verified(remote, bb, &bb_tmp, limits) {
-                Ok(_) => {
+                Ok(md5) => {
                     let finish = format!(
                         "chmod 755 {} && mv -f {} {}",
                         quote(&bb_tmp),
                         quote(&bb_tmp),
                         quote(&bb_dst)
                     );
-                    if remote.exec(&finish, b"", &quick).is_ok_and(|o| o.success()) {
-                        BusyboxState::Staged
-                    } else {
-                        let rm = format!("rm -f {}; true", quote(&bb_tmp));
-                        let _ = remote.exec(&rm, b"", &cleanup_limits());
-                        BusyboxState::DeferredFailed
+                    match remote.exec(&finish, b"", &quick) {
+                        Ok(out) if out.success() => {
+                            staged_files.push(StagedFile { path: bb_dst, md5 });
+                            BusyboxState::Staged
+                        }
+                        Ok(_) => {
+                            let rm = format!("rm -f {}; true", quote(&bb_tmp));
+                            let _ = remote.exec(&rm, b"", &cleanup_limits());
+                            BusyboxState::DeferredFailed
+                        }
+                        Err(err) => {
+                            let rm = format!("rm -f {}; true", quote(&bb_tmp));
+                            let _ = remote.exec(&rm, b"", &cleanup_limits());
+                            return Err(StageError::Ssh(err));
+                        }
                     }
                 }
-                Err(_) => BusyboxState::DeferredFailed,
+                Err(StageError::UploadFailed { .. } | StageError::Md5Mismatch { .. }) => {
+                    BusyboxState::DeferredFailed
+                }
+                Err(err) => return Err(err),
             }
         }
     } else {
@@ -672,6 +834,7 @@ pub fn stage_system(
         rootfs_staged: true,
         rootfs_reused: prepared.rootfs_staged,
         scripts_staged,
+        staged_files,
         kernel_tag: tag,
         busybox,
     })
@@ -711,9 +874,13 @@ mod tests {
     struct FakeHub {
         files: BTreeMap<String, Vec<u8>>,
         free_kb: Option<u64>,
+        hub_util_free_kb: Option<u64>,
         size_walk_out: &'static str,
         corrupt_md5_path: Option<String>,
         fail_upload_path: Option<String>,
+        ssh_err_upload_path: Option<String>,
+        ssh_err_mv_path: Option<String>,
+        fail_after_first_rm: bool,
         kernel_incomplete: bool,
         commands: Vec<String>,
     }
@@ -723,9 +890,13 @@ mod tests {
             Self {
                 files: BTreeMap::new(),
                 free_kb,
+                hub_util_free_kb: None,
                 size_walk_out: "0\n",
                 corrupt_md5_path: None,
                 fail_upload_path: None,
+                ssh_err_upload_path: None,
+                ssh_err_mv_path: None,
+                fail_after_first_rm: false,
                 kernel_incomplete: false,
                 commands: Vec::new(),
             }
@@ -749,6 +920,19 @@ mod tests {
             if command.contains("/sys/class/input/input0/led") {
                 return Ok(ok(""));
             }
+            if command.starts_with("[ -x /tmp/k6_hub_util ]") {
+                return Ok(ok(if self.files.contains_key("/tmp/k6_hub_util") {
+                    "ok\n"
+                } else {
+                    ""
+                }));
+            }
+            if command.starts_with("/tmp/k6_hub_util df ") {
+                return match self.hub_util_free_kb {
+                    Some(free) => Ok(ok(&format!("{free}\n"))),
+                    None => Ok(ok("")),
+                };
+            }
             if command.contains("df -k") {
                 return match self.free_kb {
                     Some(free) => Ok(ok(&format!("{free} 10240\n"))),
@@ -766,6 +950,9 @@ mod tests {
             }
             if let Some(rest) = command.strip_prefix("cat > ") {
                 let path = unquote_first(rest).unwrap_or_default();
+                if self.ssh_err_upload_path.as_deref() == Some(path.as_str()) {
+                    return Err(SshError::Transport("connection lost".to_owned()));
+                }
                 if self.fail_upload_path.as_deref() == Some(path.as_str()) {
                     return Ok(Answer {
                         status: Some(1),
@@ -791,6 +978,9 @@ mod tests {
                 .or_else(|| command.split_once("&& mv -f ").map(|(_, r)| r))
             {
                 let src = unquote_first(rest).unwrap_or_default();
+                if self.ssh_err_mv_path.as_deref() == Some(src.as_str()) {
+                    return Err(SshError::Transport("connection lost".to_owned()));
+                }
                 let after = rest.strip_prefix(&format!("'{src}' ")).unwrap_or_default();
                 let dst = unquote_first(after).unwrap_or_default();
                 if let Some(data) = self.files.remove(&src) {
@@ -812,6 +1002,9 @@ mod tests {
                 return Ok(ok(""));
             }
             if command.starts_with("rm -rf ") {
+                if self.fail_after_first_rm {
+                    return Err(SshError::Transport("dropped during rm".to_owned()));
+                }
                 // Simulate freeing 1024 KB when removing /data/harmony/www.
                 if command.contains("/data/harmony/www") {
                     if let Some(ref mut f) = self.free_kb {
@@ -878,11 +1071,29 @@ mod tests {
             rootfs,
             rescue_scripts: &scripts,
             rescue_busybox: Some(bb),
+            hub_util: None,
         };
         let out = stage_system(&mut hub, &req, &prepared, &default_limits()).unwrap();
         assert!(out.rootfs_staged);
         assert!(!out.rootfs_reused);
         assert_eq!(out.scripts_staged.len(), 4);
+        assert_eq!(out.staged_files.len(), 6); // 4 scripts + rootfs.sqfs + busybox
+        assert_eq!(
+            out.staged_files
+                .iter()
+                .find(|f| f.path == "/cache/kernel6/rootfs.sqfs")
+                .unwrap()
+                .md5,
+            hex_lower(&Md5::digest(rootfs))
+        );
+        assert_eq!(
+            out.staged_files
+                .iter()
+                .find(|f| f.path == "/cache/kernel6/busybox")
+                .unwrap()
+                .md5,
+            hex_lower(&Md5::digest(bb))
+        );
         assert_eq!(out.kernel_tag.as_deref(), Some("deadbeef"));
         assert_eq!(out.busybox, BusyboxState::Staged);
         assert!(out.render_text().contains("rootfs: staged"));
@@ -929,6 +1140,7 @@ mod tests {
             rootfs,
             rescue_scripts: &[],
             rescue_busybox: Some(b"ignored"),
+            hub_util: None,
         };
         let out = stage_system(&mut hub, &req, &prepared, &default_limits()).unwrap();
         assert!(out.scripts_staged.is_empty());
@@ -958,13 +1170,14 @@ mod tests {
             rootfs: b"rootfs",
             rescue_scripts: &scripts,
             rescue_busybox: Some(b"bb"),
+            hub_util: None,
         };
         let err = stage_system(&mut hub, &req, &prepared, &default_limits()).unwrap_err();
         assert!(matches!(err, StageError::Md5Mismatch { .. }));
         assert!(!hub.files.contains_key("/cache/kernel6/rootfs.sqfs.new"));
         assert!(!hub.files.contains_key("/cache/kernel6/rootfs.sqfs"));
 
-        // Optional BusyBox deferred when space is short
+        // Optional BusyBox deferred when space is short or unknown
         let mut low = FakeHub::new(Some(10));
         let prep_low = prepare_staged(
             &mut low,
@@ -977,7 +1190,19 @@ mod tests {
         let out = stage_system(&mut low, &req, &prep_low, &default_limits()).unwrap();
         assert_eq!(out.busybox, BusyboxState::DeferredNoRoom);
 
-        // Optional BusyBox deferred (and .new cleaned) when upload fails
+        let mut unknown = FakeHub::new(None);
+        let prep_unk = prepare_staged(
+            &mut unknown,
+            "/cache/kernel6",
+            b"rootfs",
+            false,
+            &default_limits(),
+        )
+        .unwrap();
+        let out_unk = stage_system(&mut unknown, &req, &prep_unk, &default_limits()).unwrap();
+        assert_eq!(out_unk.busybox, BusyboxState::DeferredNoRoom);
+
+        // Optional BusyBox deferred (and .new cleaned) when upload fails with status != 0
         let mut fail_bb = FakeHub::new(Some(4096));
         fail_bb.fail_upload_path = Some("/cache/kernel6/busybox.new".to_owned());
         let prep_bb = prepare_staged(
@@ -991,10 +1216,39 @@ mod tests {
         let out_bb = stage_system(&mut fail_bb, &req, &prep_bb, &default_limits()).unwrap();
         assert_eq!(out_bb.busybox, BusyboxState::DeferredFailed);
         assert!(!fail_bb.files.contains_key("/cache/kernel6/busybox.new"));
+
+        // SSH error / cancel during BusyBox upload or rename MUST propagate (never return Ok)
+        let mut drop_bb = FakeHub::new(Some(4096));
+        drop_bb.ssh_err_upload_path = Some("/cache/kernel6/busybox.new".to_owned());
+        let prep_drop = prepare_staged(
+            &mut drop_bb,
+            "/cache/kernel6",
+            b"rootfs",
+            false,
+            &default_limits(),
+        )
+        .unwrap();
+        let err_drop = stage_system(&mut drop_bb, &req, &prep_drop, &default_limits()).unwrap_err();
+        assert!(matches!(err_drop, StageError::Ssh(_)));
+        assert!(!drop_bb.files.contains_key("/cache/kernel6/busybox.new"));
+
+        let mut drop_mv = FakeHub::new(Some(4096));
+        drop_mv.ssh_err_mv_path = Some("/cache/kernel6/busybox.new".to_owned());
+        let prep_mv = prepare_staged(
+            &mut drop_mv,
+            "/cache/kernel6",
+            b"rootfs",
+            false,
+            &default_limits(),
+        )
+        .unwrap();
+        let err_mv = stage_system(&mut drop_mv, &req, &prep_mv, &default_limits()).unwrap_err();
+        assert!(matches!(err_mv, StageError::Ssh(_)));
+        assert!(!drop_mv.files.contains_key("/cache/kernel6/busybox.new"));
     }
 
     #[test]
-    fn extracts_and_uploads_only_missing_pskey_firmware_via_squashfs() {
+    fn extracts_and_uploads_only_missing_or_corrupt_pskey_firmware_via_squashfs() {
         let image = squashfs::fixture::firmware_image(&[
             ("csr8811-a06.psr", b"a06-data"),
             ("csr8811-a08.psr", b"a08-data"),
@@ -1006,26 +1260,44 @@ mod tests {
         assert_eq!(extracted[0].1, b"a06-data");
 
         let mut hub = FakeHub::new(Some(4096));
+        // One valid file already present, one corrupted/partial file with same name.
         hub.files.insert(
             "/kernel6/firmware/csr8811-a06.psr".to_owned(),
-            b"existing".to_vec(),
+            b"a06-data".to_vec(),
+        );
+        hub.files.insert(
+            "/kernel6/firmware/csr8811-a08.psr".to_owned(),
+            b"partial".to_vec(),
         );
         let added = push_missing_firmware(&mut hub, "/kernel6/firmware", &image, &default_limits())
             .unwrap();
-        assert_eq!(added, 2);
-        assert_eq!(
-            hub.files.get("/kernel6/firmware/csr8811-a06.psr").unwrap(),
-            b"existing"
-        );
+        assert_eq!(added.len(), 2);
+        assert_eq!(added[0].path, "/kernel6/firmware/csr8811-a08.psr");
+        assert_eq!(added[0].md5, hex_lower(&Md5::digest(b"a08-data")));
+        assert_eq!(added[1].path, "/kernel6/firmware/csr8811-a08-pb1.psr");
         assert_eq!(
             hub.files.get("/kernel6/firmware/csr8811-a08.psr").unwrap(),
             b"a08-data"
         );
-        assert_eq!(
+        assert!(!hub
+            .files
+            .contains_key("/kernel6/firmware/csr8811-a08.psr.new"));
+        // All three now verify by MD5 -> nothing re-uploaded.
+        assert!(
             push_missing_firmware(&mut hub, "/kernel6/firmware", &image, &default_limits())
-                .unwrap(),
-            0
+                .unwrap()
+                .is_empty()
         );
+        // Cut upload leaves neither .new nor broken final file.
+        let mut cut = FakeHub::new(Some(4096));
+        cut.corrupt_md5_path = Some("/kernel6/firmware/csr8811-a06.psr.new".to_owned());
+        let err = push_missing_firmware(&mut cut, "/kernel6/firmware", &image, &default_limits())
+            .unwrap_err();
+        assert!(matches!(err, StageError::Md5Mismatch { .. }));
+        assert!(!cut.files.contains_key("/kernel6/firmware/csr8811-a06.psr"));
+        assert!(!cut
+            .files
+            .contains_key("/kernel6/firmware/csr8811-a06.psr.new"));
         assert!(matches!(
             extract_stock_firmware(b"not-a-squashfs"),
             Err(StageError::Image(ImageError::NotSquashfs))
@@ -1033,15 +1305,39 @@ mod tests {
     }
 
     #[test]
+    fn check_stock_room_falls_back_to_hub_util_df_when_df_missing() {
+        let mut hub = FakeHub::new(None);
+        hub.hub_util_free_kb = Some(3072);
+        hub.size_walk_out = "1000\n";
+        let free = check_stock_room(
+            &mut hub,
+            2000,
+            0,
+            Some(b"static-hub-util"),
+            &default_limits(),
+        )
+        .unwrap();
+        assert_eq!(free, 3072);
+        assert_eq!(
+            hub.files.get("/tmp/k6_hub_util").unwrap(),
+            b"static-hub-util"
+        );
+        assert!(hub
+            .commands
+            .iter()
+            .any(|c| c.starts_with("/tmp/k6_hub_util df ")));
+    }
+
+    #[test]
     fn check_stock_room_and_make_room_guards() {
         let mut hub = FakeHub::new(Some(500));
         hub.size_walk_out = "2000\n";
         assert_eq!(
-            check_stock_room(&mut hub, 1400, 0, &default_limits()).unwrap(),
+            check_stock_room(&mut hub, 1400, 0, None, &default_limits()).unwrap(),
             500
         );
         assert!(matches!(
-            check_stock_room(&mut hub, 1600, 0, &default_limits()),
+            check_stock_room(&mut hub, 1600, 0, None, &default_limits()),
             Err(StageError::NoRoom {
                 need_kb: 1600,
                 free_kb: 500,
@@ -1057,9 +1353,11 @@ mod tests {
             first_cmd: Some(STOCK_ERA_BIN_CMD),
             always: &STOCK_ERA,
             if_short: &REDEPLOYABLE,
+            hub_util: None,
         };
         let outcome = make_room(&mut hub, &plan, &default_limits()).unwrap();
         assert!(outcome.ran_first);
+        assert_eq!(outcome.first_cmd.as_deref(), Some(STOCK_ERA_BIN_CMD));
         assert!(outcome.free_kb >= 1200);
         assert!(outcome.removed.contains(&"/data/harmony/www".to_owned()));
 
@@ -1071,19 +1369,35 @@ mod tests {
         ));
         assert!(!unknown.commands.iter().any(|c| c.starts_with("rm -rf")));
 
-        // Still short after removals reports kernel_incomplete
-        let mut short = FakeHub::new(Some(100));
-        short.kernel_incomplete = true;
-        let short_plan = RoomPlan {
-            if_short: &["/data/harmony/icons.tar.gz"],
-            ..plan
+        // Still short after only first_cmd reports kernel_incomplete = true
+        let mut first_only = FakeHub::new(Some(100));
+        first_only.kernel_incomplete = true;
+        let first_only_plan = RoomPlan {
+            always: &[],
+            if_short: &[],
+            ..plan.clone()
         };
         assert!(matches!(
-            make_room(&mut short, &short_plan, &default_limits()),
+            make_room(&mut first_only, &first_only_plan, &default_limits()),
             Err(StageError::NoRoom {
+                ran_first: true,
                 kernel_incomplete: true,
                 ..
             })
+        ));
+
+        // Failure mid-removal preserves removed paths and kernel_incomplete
+        let mut abort = FakeHub::new(Some(100));
+        abort.fail_after_first_rm = true;
+        abort.kernel_incomplete = true;
+        assert!(matches!(
+            make_room(&mut abort, &plan, &default_limits()),
+            Err(StageError::RoomAborted {
+                ran_first: true,
+                kernel_incomplete: true,
+                ref removed,
+                ..
+            }) if removed.len() == STOCK_ERA.len()
         ));
     }
 
@@ -1092,18 +1406,20 @@ mod tests {
         let ls = "\
 -rw-r--r-- 1 root root 1024 Jan 1 00:00 /data/keep.bin
 -rw-r--r-- 1 root root 4096 Jan 1 00:00 /data/harmony/www/index.js
--rw-r--r-- 1 root root 2049 Jan 1 00:00 /data/big.bin
+-rw-r--r-- 1 root root 2049 Jan 1 00:00 /data/my big file.bin
 ";
         let largest = parse_largest_files(ls, &["/data/harmony/www"], 5);
         assert_eq!(
             largest,
             vec![
-                (3, "/data/big.bin".to_owned()),
+                (3, "/data/my big file.bin".to_owned()),
                 (1, "/data/keep.bin".to_owned())
             ]
         );
         assert_eq!(need_kb(1024 * 1024, false), 1024 + 256);
         assert_eq!(need_kb(1024 * 1024, true), 32);
+        assert_eq!(update_need_kb(1024 * 1024, false), 1024 + 128);
+        assert_eq!(update_need_kb(1024 * 1024, true), 32);
         assert_eq!(busybox_kb(1024 * 100), 164);
 
         let fw_cmd = copy_stock_firmware_cmd("/kernel6/firmware");

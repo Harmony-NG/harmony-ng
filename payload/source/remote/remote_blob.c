@@ -211,7 +211,7 @@ static uint8_t blob_start(const rf_frame_t *f) {
     if (!k) return RF_BLOB_BAD_KIND;
     if (g_is_ota_updating) return RF_BLOB_BUSY;
     if (size == 0 || size > RF_BLOB_MAX_BYTES) return RF_BLOB_TOO_LARGE;
-    bool same = s_blob.resumable && s_blob.k == k && s_blob.size == size && s_blob.crc == crc;
+    bool same = s_blob.resumable && s_blob.k == k && s_blob.fmt == fmt && s_blob.size == size && s_blob.crc == crc;
     /* a resume is checked again (external power, an unconfirmed system, the room for the rest) */
     s_held = same ? blob_contig() * s_blob.chunk_bytes : 0;
     if (s_held > size) s_held = size;

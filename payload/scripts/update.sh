@@ -2983,17 +2983,23 @@ do_apply() {
     FB_PKG="$TMPDIR/fb"
     mkdir -p "$FB_PKG/bin" 2>/dev/null
     # the scripts and the CA bundle: prefer the small scripts.tar.gz when published, else
-    # extract only scripts and config from hub_ota.tar.gz and drop the archive right away
+    # extract only scripts and config from hub_ota.tar.gz (when listed) and drop the archive right away
     if grep -q '"scripts\.tar\.gz"' "$TMPDIR/manifest.json" 2>/dev/null && \
        download_retry "${REPO}/scripts.tar.gz?_=${TIMESTAMP}" "$TMPDIR/scripts.tar.gz" 20 3 signed && \
        verify_files "scripts.tar.gz=$TMPDIR/scripts.tar.gz" && \
        unpack_scripts "$TMPDIR/scripts.tar.gz" "$FB_PKG"; then
       rm -f "$TMPDIR/scripts.tar.gz"
-    elif ! download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed ||
+    elif grep -q '"hub_ota\.tar\.gz"' "$TMPDIR/manifest.json" 2>/dev/null; then
+      if ! download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed ||
          ! verify_files "hub_ota.tar.gz=$TMPDIR/hub_ota.tar.gz" ||
          ! unpack_scripts "$TMPDIR/hub_ota.tar.gz" "$FB_PKG"; then
+        rm -rf "$TMPDIR" 2>/dev/null
+        echo "[-] The scripts of the release (hub_ota.tar.gz) are missing or do not match the signed manifest. Nothing was changed: run the update again."
+        return 1
+      fi
+    elif [ "$_use_bundle" = 0 ] && low_ram; then
       rm -rf "$TMPDIR" 2>/dev/null
-      echo "[-] The scripts of the release (hub_ota.tar.gz) are missing or do not match the signed manifest. Nothing was changed: run the update again."
+      echo "[-] The scripts of the release are missing. Nothing was changed: run the update again."
       return 1
     fi
     rm -f "$TMPDIR/hub_ota.tar.gz" "$TMPDIR/scripts.tar.gz"
@@ -3003,7 +3009,7 @@ do_apply() {
     FB_BINS=""
     FB_NET=""
     FB_MISSING=""
-    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack hub_cover hub_sup hub_sntp; do
+    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack hub_cover hub_sup; do
       if download_big "${REPO}/bin/mips/${b}?_=${TIMESTAMP}" "$b" 30 3; then
         FB_FILES="$FB_FILES bin/mips/$b=$TMPDIR/$b"
         FB_BINS="$FB_BINS $b"
@@ -3360,7 +3366,7 @@ do_fetch_remote_ota() {
   rm -f "${target}"
   case "$image" in
     remote_system/*)
-      if [ -f "${manifest}" ] && [ -f "${sig}" ]; then
+      if [ -f "${manifest}" ]; then
         if ! grep -q "\"bin/arm/${image}\"" "${manifest}"; then
           echo "[*] The release lists no ${image}."
           return 3

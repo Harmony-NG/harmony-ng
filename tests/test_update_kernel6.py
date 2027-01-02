@@ -1809,7 +1809,8 @@ class DoApplyKernel6(unittest.TestCase):
 
     def test_low_ram_keeps_no_kernel_image_beside_the_programs(self):
         """32 MB (issue #1215): the kernel image is fetched, checked and dropped, and fetched again
-        once the programs are installed; a 64 MB Hub keeps it and takes the package"""
+        once the programs are installed; both 32 MB and 64 MB Hubs prefer modular downloads when
+        individual bin/mips/* files are listed"""
         for kb, low in ((28096, True), (61000, False)):
             with self.subTest(kb=kb):
                 self.tearDown()
@@ -1822,7 +1823,7 @@ class DoApplyKernel6(unittest.TestCase):
                 kernels = [i for i, x in enumerate(d) if x[0] == "kernel6/harmony-hub-flash.uImage"]
                 self.assertEqual(len(kernels), 2 if low else 1)
                 bins = [i for i, x in enumerate(d) if x[0].startswith("bin/mips/")]
-                self.assertEqual(bool(bins), low)
+                self.assertTrue(bins)
                 for i in bins:
                     self.assertLess(i, kernels[-1])
                     self.assertNotIn("harmony-hub-flash.uImage", d[i][1:])

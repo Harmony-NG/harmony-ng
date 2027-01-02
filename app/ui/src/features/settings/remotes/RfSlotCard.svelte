@@ -1,13 +1,7 @@
 <script lang="ts" module>
   /** What a slot's buttons and menu ask the page to do. */
   export type SlotAction =
-    | 'pair'
-    | 'wake'
-    | 'sleep'
-    | 'pull'
-    | 'system_update'
-    | 'refresh'
-    | 'unpair';
+    'pair' | 'wake' | 'sleep' | 'pull' | 'system_update' | 'refresh' | 'unpair';
 </script>
 
 <script lang="ts">

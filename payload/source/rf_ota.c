@@ -408,20 +408,18 @@ bool rf_ota_verify_manifest(const uint8_t *digest, char *err_buf, size_t err_sz)
     return rf_ota_verify_manifest_for(RF_OTA_STATIC_IMAGE, digest, err_buf, err_sz);
 }
 
-bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *err_buf, size_t err_sz) {
+/* Verify /tmp/remote_manifest.json + .sig once (signature, platform, Hub version). Removes .sig
+ * immediately; keeps manifest.json until caller unlinks it. Returns malloc'd manifest text. */
+static char *rf_ota_load_verified_manifest(char *err_buf, size_t err_sz) {
     const char *manifest_path = "/tmp/remote_manifest.json";
     const char *sig_path = "/tmp/remote_manifest.json.sig";
     if (err_buf && err_sz > 0) {
         snprintf(err_buf, err_sz, "Remote OTA manifest missing or invalid");
     }
-
     if (access(manifest_path, R_OK) != 0) {
         unlink(sig_path);
-        return false;
+        return NULL;
     }
-
-    /* The manifest must carry a valid release signature (ota_verify.c): the download server
-     * and TLS are not relied on, so an unsigned or altered manifest is refused. */
     char sig_err[160];
     char *mbuf = ota_load_signed_manifest(manifest_path, sig_path, sig_err, sizeof(sig_err));
     unlink(sig_path);
@@ -431,19 +429,14 @@ bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *e
             snprintf(err_buf, err_sz, "Remote OTA manifest not signed by a release key");
         }
         unlink(manifest_path);
-        return false;
+        return NULL;
     }
-
     cJSON *mroot = cJSON_Parse(mbuf);
-    free(mbuf);
     if (!mroot) {
+        free(mbuf);
         unlink(manifest_path);
-        return false;
+        return NULL;
     }
-
-    /* ota_manifest_accept also takes a Hub package of the platform this firmware crosses to
-     * (HARMONY_OTA_CROSS_PLATFORM, with its system images): its remote image is built for that
-     * platform too, and the remotes of this Hub run this one's. Absent: a release before the field. */
     const cJSON *j_pf = cJSON_GetObjectItemCaseSensitive(mroot, "platform");
     if (j_pf && !(cJSON_IsString(j_pf) && strcmp(j_pf->valuestring, HARMONY_OTA_PLATFORM) == 0)) {
         printf("[-] Remote OTA manifest refused: its remote image is for another platform than %s\n", HARMONY_OTA_PLATFORM);
@@ -451,55 +444,74 @@ bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *e
             snprintf(err_buf, err_sz, "Remote OTA image is for another platform than this Hub");
         }
         cJSON_Delete(mroot);
+        free(mbuf);
         unlink(manifest_path);
-        return false;
+        return NULL;
     }
-
-    bool ok = false;
-    cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(mroot, "version");
+    const cJSON *j_ver = cJSON_GetObjectItemCaseSensitive(mroot, "version");
+    bool ver_ok = false;
     if (j_ver && cJSON_IsString(j_ver) && j_ver->valuestring) {
         const char *mver = j_ver->valuestring;
         while (*mver == 'v' || *mver == 'V') mver++;
         char hub_ver[64];
         get_hub_version(hub_ver, sizeof(hub_ver));
-        if (strcmp(mver, hub_ver) != 0) {
+        if (strcmp(mver, hub_ver) == 0) {
+            ver_ok = true;
+        } else {
             printf("[-] Remote OTA version mismatch: manifest %s vs Hub %s\n", mver, hub_ver);
             if (err_buf && err_sz > 0) {
                 snprintf(err_buf, err_sz, "Remote OTA version mismatch against Hub");
             }
-            cJSON_Delete(mroot);
-            unlink(manifest_path);
-            return false;
         }
+    }
+    cJSON_Delete(mroot);
+    if (!ver_ok) {
+        free(mbuf);
+        unlink(manifest_path);
+        return NULL;
+    }
+    return mbuf;
+}
 
-        cJSON *files = cJSON_GetObjectItemCaseSensitive(mroot, "files");
-        if (files && cJSON_IsObject(files)) {
-            char key[96];
-            snprintf(key, sizeof(key), "bin/arm/%s", name);
-            cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, key);
-            if (file_obj && cJSON_IsObject(file_obj)) {
-                cJSON *j_sha = cJSON_GetObjectItemCaseSensitive(file_obj, "sha256");
-                if (j_sha && cJSON_IsString(j_sha) && j_sha->valuestring) {
-                    char computed_sha_hex[65];
-                    for (int i = 0; i < 32; i++) {
-                        snprintf(computed_sha_hex + (i * 2), 3, "%02x", digest[i]);
+static bool rf_ota_verify_manifest_for_digest(const char *mbuf, const char *key, const uint8_t *digest,
+                                              char *err_buf, size_t err_sz) {
+    bool ok = false;
+    cJSON *mroot = cJSON_Parse(mbuf);
+    if (!mroot) return false;
+    cJSON *files = cJSON_GetObjectItemCaseSensitive(mroot, "files");
+    if (files && cJSON_IsObject(files)) {
+        cJSON *file_obj = cJSON_GetObjectItemCaseSensitive(files, key);
+        if (file_obj && cJSON_IsObject(file_obj)) {
+            cJSON *j_sha = cJSON_GetObjectItemCaseSensitive(file_obj, "sha256");
+            if (j_sha && cJSON_IsString(j_sha) && j_sha->valuestring) {
+                char computed_sha_hex[65];
+                for (int i = 0; i < 32; i++) {
+                    snprintf(computed_sha_hex + (i * 2), 3, "%02x", digest[i]);
+                }
+                if (strcasecmp(j_sha->valuestring, computed_sha_hex) != 0) {
+                    printf("[-] Remote OTA SHA-256 mismatch: manifest %s vs file %s\n",
+                           j_sha->valuestring, computed_sha_hex);
+                    if (err_buf && err_sz > 0) {
+                        snprintf(err_buf, err_sz, "Remote OTA SHA-256 checksum mismatch");
                     }
-                    if (strcasecmp(j_sha->valuestring, computed_sha_hex) != 0) {
-                        printf("[-] Remote OTA SHA-256 mismatch: manifest %s vs file %s\n",
-                               j_sha->valuestring, computed_sha_hex);
-                        if (err_buf && err_sz > 0) {
-                            snprintf(err_buf, err_sz, "Remote OTA SHA-256 checksum mismatch");
-                        }
-                    } else {
-                        ok = true;
-                    }
+                } else {
+                    ok = true;
                 }
             }
         }
     }
-
     cJSON_Delete(mroot);
-    unlink(manifest_path);
+    return ok;
+}
+
+bool rf_ota_verify_manifest_for(const char *name, const uint8_t *digest, char *err_buf, size_t err_sz) {
+    char *mbuf = rf_ota_load_verified_manifest(err_buf, err_sz);
+    if (!mbuf) return false;
+    char key[128];
+    snprintf(key, sizeof(key), "bin/arm/%s", name);
+    bool ok = rf_ota_verify_manifest_for_digest(mbuf, key, digest, err_buf, err_sz);
+    free(mbuf);
+    unlink("/tmp/remote_manifest.json");
     return ok;
 }
 
@@ -1212,11 +1224,27 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         !rf_ota_manifest_lists_path(mf, "bin/arm/remote_system/MD5SUMS"))
         return 0;
 
+    /* Verify signature, platform, and Hub version ONCE before waking the remote or fetching parts */
+    char *mbuf = rf_ota_load_verified_manifest(err, err_sz);
+    if (!mbuf) {
+        ota_set_status(-1, false, err);
+        return 1;
+    }
+
     size_t total_all = 0;
     for (size_t i = 0; i < sizeof(k_sys_parts) / sizeof(k_sys_parts[0]); i++) {
         char rel[128];
         snprintf(rel, sizeof(rel), "bin/arm/remote_system/%s", k_sys_parts[i].name);
-        if (rf_ota_manifest_lists_path(mf, rel)) total_all += manifest_file_size(mf, rel);
+        if (rf_ota_manifest_lists_path(mf, rel)) {
+            size_t sz = manifest_file_size(mf, rel);
+            if (sz > RF_BLOB_MAX_BYTES) {
+                free(mbuf);
+                unlink(mf);
+                ota_set_status(-1, false, "Remote system file exceeds size limit");
+                return 1;
+            }
+            total_all += sz;
+        }
     }
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.total_bytes = (uint32_t)total_all;
@@ -1231,6 +1259,8 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         snprintf(rel, sizeof(rel), "bin/arm/remote_system/%s", k_sys_parts[i].name);
         if (!rf_ota_manifest_lists_path(mf, rel)) {
             if (k_sys_parts[i].required) {
+                free(mbuf);
+                unlink(mf);
                 snprintf(err, err_sz, "manifest missing %s", rel);
                 ota_set_status(-1, false, err);
                 return 1;
@@ -1243,6 +1273,8 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         unlink(path);
         if (rf_ota_fetch_to(arm_rel, path) != 0) {
             unlink(path);
+            free(mbuf);
+            unlink(mf);
             snprintf(err, err_sz, "Failed to download %s", k_sys_parts[i].name);
             ota_set_status(-1, false, err);
             return 1;
@@ -1250,14 +1282,18 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         uint8_t digest[32];
         size_t fsz = 0;
         if (!sha256_of_file(path, digest, &fsz) ||
-            !rf_ota_verify_manifest_for(rel + strlen("bin/arm/"), digest, err, err_sz)) {
+            !rf_ota_verify_manifest_for_digest(mbuf, rel, digest, err, err_sz)) {
             unlink(path);
+            free(mbuf);
+            unlink(mf);
             ota_set_status(-1, false, err[0] ? err : "Remote system file failed verification");
             return 1;
         }
         FILE *f = fopen(path, "rb");
         if (!f) {
             unlink(path);
+            free(mbuf);
+            unlink(mf);
             ota_set_status(-1, false, "Failed to open staged remote system file");
             return 1;
         }
@@ -1270,13 +1306,22 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         unlink(path);
         if (r != RF_BLOB_SENT) {
             /* Older remote without RF_BLOB_KIND_SYSTEM_PART: fall back to remote_system.tar */
-            if (i == 0 && status == RF_BLOB_BAD_KIND && rf_ota_manifest_lists(mf, k_system.name))
+            if (i == 0 && status == RF_BLOB_BAD_KIND && rf_ota_manifest_lists(mf, k_system.name)) {
+                free(mbuf);
+                unlink(mf);
+                ota_set_status(3, false, "Preparing OTA update...");
                 return 0;
+            }
+            free(mbuf);
+            unlink(mf);
             ota_set_status(-1, false, status == RF_BLOB_INSTALL_FAILED ? system_error_text(detail) : err);
             return 1;
         }
         g_sys_base_sent += (uint32_t)fsz;
     }
+
+    free(mbuf);
+    unlink(mf);
 
     /* All parts are staged directly on remote flash; trigger check + apply */
     const char *apply_path = "/tmp/rsys_apply";
@@ -1298,8 +1343,6 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
                                       system_progress, "system", &status, &detail, err, err_sz);
     fclose(af);
     unlink(apply_path);
-    unlink("/tmp/remote_manifest.json");
-    unlink("/tmp/remote_manifest.json.sig");
     if (r == RF_BLOB_SENT) {
         ota_set_status(2, false, NULL);
     } else {

@@ -274,7 +274,8 @@ class UpdateApply(unittest.TestCase):
         out = {}
         for p in sorted(self.root.rglob("*")):
             rel = p.relative_to(self.root).as_posix()
-            if p.is_file() and not rel.startswith(("serve/", "fakebin/", "tmp/")) and rel != "update.sh":
+            if p.is_file() and not rel.startswith(("serve/", "fakebin/", "tmp/")) and rel not in (
+                    "update.sh", "data/harmony/update_last.state", "data/harmony/last_update.log"):
                 out[rel] = md5(p)
         return out
 
@@ -1044,7 +1045,7 @@ done
         before = self.installed()
         r = self.run_apply(data_budget=self.data_used() + 40 * 1024, cache_budget=64 * 1024 * 1024)
         self.assertNotEqual(r.returncode, 0, r.stdout)
-        self.assertIn("Falling back to modular", r.stdout)
+        self.assertIn("Using modular download", r.stdout)
         self.assertNotIn("Could not write", r.stdout)
         self.assertRegex(r.stdout, r"\[-\] The update needs about [0-9]+ KB on /data and [0-9]+ KB are free\. Nothing was changed")
         self.assertEqual(self.installed(), before)

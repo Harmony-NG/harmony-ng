@@ -46,6 +46,9 @@ export const CONSUMER_NAMES: readonly (readonly [usage: number, name: string])[]
   [0x00b3, 'fast_forward'],
   [0x00b2, 'record'],
   [0x00b7, 'stop'],
+  [0x00b5, 'next'],
+  [0x00b6, 'prev'],
+  [0x00cf, 'assistant'],
 ];
 
 const GENERIC = /^consumer_0x([0-9a-f]{4})$/;

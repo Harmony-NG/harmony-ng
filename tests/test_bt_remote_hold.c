@@ -491,6 +491,76 @@ int main(void) {
               "its empty keyboard and Consumer reports are releases");
     }
 
+    printf("-- 1-byte System Control power, keyboard Backspace / Context Menu, and track / voice Consumer keys\n");
+    {
+        const uint8_t sys_power[1] = {0x01}, sys_rel[1] = {0x00}, sys_other[1] = {0x02};
+        const char *got = parse_button(sys_power, sizeof(sys_power));
+        CHECK(got && strcmp(got, "power") == 0 && !is_remote_release_packet(sys_power, sizeof(sys_power)),
+              "1-byte System Control 0x01 is power");
+        CHECK(parse_button(sys_rel, sizeof(sys_rel)) == NULL && is_remote_release_packet(sys_rel, sizeof(sys_rel)),
+              "1-byte System Control 0x00 is a release");
+        CHECK(parse_button(sys_other, sizeof(sys_other)) == NULL && !is_remote_release_packet(sys_other, sizeof(sys_other)),
+              "other 1-byte System Control bit is neither a key nor a release");
+
+        static const struct { uint8_t kb; const char *name; } extra_kb[] = {
+            {0x2A, "backspace"}, /* Backspace / Delete */
+            {0x65, "settings"},  /* Application / Context Menu */
+        };
+        for (size_t i = 0; i < sizeof(extra_kb) / sizeof(extra_kb[0]); i++) {
+            uint8_t r[9] = {0x01, 0x00, 0x00, extra_kb[i].kb, 0, 0, 0, 0, 0};
+            got = parse_button(r, sizeof(r));
+            CHECK(got && strcmp(got, extra_kb[i].name) == 0, "keyboard %02X is %s (%s)",
+                  extra_kb[i].kb, extra_kb[i].name, got ? got : "nothing");
+            got = parse_button(r + 1, 8);
+            CHECK(got && strcmp(got, extra_kb[i].name) == 0, "raw 8-byte keyboard %02X is %s",
+                  extra_kb[i].kb, extra_kb[i].name);
+        }
+        const uint8_t raw_kb_rel[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        CHECK(is_remote_release_packet(raw_kb_rel, sizeof(raw_kb_rel)), "empty 8-byte keyboard report is a release");
+
+        static const struct { uint16_t cc; const char *name; } extra_cc[] = {
+            {0x00B5, "next"},      /* Scan Next Track */
+            {0x00B6, "prev"},      /* Scan Previous Track */
+            {0x00CF, "assistant"}, /* Voice Command */
+        };
+        for (size_t i = 0; i < sizeof(extra_cc) / sizeof(extra_cc[0]); i++) {
+            uint8_t r[4] = {0x02, (uint8_t)(extra_cc[i].cc & 0xFF), (uint8_t)(extra_cc[i].cc >> 8), 0};
+            got = parse_button(r, sizeof(r));
+            CHECK(got && strcmp(got, extra_cc[i].name) == 0, "Consumer %04X is %s (%s)",
+                  extra_cc[i].cc, extra_cc[i].name, got ? got : "nothing");
+            /* raw 3-byte GATT notify without Report ID */
+            got = parse_button(r + 1, 3);
+            CHECK(got && strcmp(got, extra_cc[i].name) == 0, "raw 3-byte Consumer %04X is %s",
+                  extra_cc[i].cc, extra_cc[i].name);
+        }
+        const uint8_t raw_cc_rel[3] = {0, 0, 0};
+        CHECK(is_remote_release_packet(raw_cc_rel, sizeof(raw_cc_rel)), "empty 3-byte Consumer report is a release");
+
+        /* maps saved under consumer_0x00b5 / 0x00b6 / 0x00cf still resolve under their new names */
+        FILE *f = fopen(MAP_FILE, "w");
+        CHECK(f != NULL, "the map file is written for new Consumer aliases");
+        if (f) {
+            fputs("{\"activities\":{\"-1\":{\"consumer_0x00b5\":{\"action\":\"passthrough_bt\",\"command\":\"next\"},"
+                  "\"consumer_0x00b6\":{\"action\":\"passthrough_bt\",\"command\":\"prev\"},"
+                  "\"consumer_0x00cf\":{\"action\":\"passthrough_bt\",\"command\":\"select\"}}}}", f);
+            fclose(f);
+        }
+        bt_remote_invalidate_map();
+        CHECK(bt_resolve_btn_obj("next", "-1") != NULL, "next finds a map saved with consumer_0x00b5");
+        CHECK(bt_resolve_btn_obj("prev", "-1") != NULL, "prev finds a map saved with consumer_0x00b6");
+        CHECK(bt_resolve_btn_obj("assistant", "-1") != NULL, "assistant finds a map saved with consumer_0x00cf");
+        unlink(MAP_FILE);
+        bt_remote_invalidate_map();
+
+        /* press and release through remote_report() so the 1-byte power key does not stay held */
+        memset(s_inputs, 0, sizeof(s_inputs));
+        remote_report(&s_inputs[0], sys_power, sizeof(sys_power));
+        CHECK(strcmp(s_inputs[0].active_btn, "power") == 0, "1-byte power press activates power");
+        remote_report(&s_inputs[0], sys_rel, sizeof(sys_rel));
+        CHECK(s_inputs[0].active_btn[0] == '\0', "1-byte power release clears active button");
+        events(ev, sizeof(ev), 2);
+    }
+
     test_keyboard();
 
     printf("-- a release that names no key, with a Bluetooth host connected\n");

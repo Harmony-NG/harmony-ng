@@ -78,7 +78,9 @@ class InstallBlock(unittest.TestCase):
         self.assertIn("${{ inputs.testers_only && '--testers-only' || '' }}", before)
         text = notes.testers_block("v4.9.0")
         self.assertTrue(text.startswith("> [!CAUTION]\n> ### TEST BUILD: NOT A RELEASE, NOT A BETA"))
+        self.assertIn("> Only for developers. Everyone else: stay on the latest release.", text)
         self.assertIn("serial cable", text)
+        self.assertNotIn("Report what you find", text)
 
     def test_the_next_release_starts_at_the_last_real_release(self):
         """The tag of a test build, known by the title release.yml gives it, is no release before"""

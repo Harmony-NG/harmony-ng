@@ -408,6 +408,49 @@ class Publish(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("remote_ui-shared.ota.gz does not carry", r.stdout)
 
+    def test_remote_system_lib_and_scripts(self):
+        """remote_system.tar, libbearssl.so.0 and scripts.tar.gz are published when present, and
+        a malformed or unsafe remote_system.tar is refused"""
+        def make_sys(files, link=None):
+            import io
+            import tarfile
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:") as tar:
+                for name, data in files.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+                if link:
+                    info = tarfile.TarInfo(link)
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = "/etc/passwd"
+                    tar.addfile(info)
+            return buf.getvalue()
+
+        good = make_sys({"install.sh": b"#!/bin/sh\n", "MD5SUMS": b"", "uImage": b"K" * 64, "rootfs.sqfs": b"R" * 64})
+        self.publish(art=self.artifact("4.0.0.58", extra={
+            "bin/arm/remote_system.tar": good,
+            "lib/libbearssl.so.0": b"ELF" * 10,
+            "scripts.tar.gz": tgz({"scripts/update.sh": b"#!/bin/sh\n"}),
+        }))
+        f = self.d / "out" / "pr" / "317"
+        m = json.loads((f / "manifest.json").read_text())
+        for rel in ("bin/arm/remote_system.tar", "lib/libbearssl.so.0", "scripts.tar.gz"):
+            self.assertIn(rel, m["files"])
+            self.assertTrue((f / rel).is_file())
+
+        for label, bad in (
+            ("missing", make_sys({"install.sh": b"#!/bin/sh\n", "MD5SUMS": b""})),
+            ("symlink", make_sys({"install.sh": b"x", "MD5SUMS": b"", "uImage": b"K", "rootfs.sqfs": b"R"}, link="evil")),
+            ("unsafe_name", make_sys({"install.sh": b"x", "MD5SUMS": b"", "uImage": b"K", "rootfs.sqfs": b"R", "../escape": b"z"})),
+        ):
+            with self.subTest(label):
+                r = self.publish(art=self.artifact("4.0.0.58", name=f"bad_{label}",
+                                                   extra={"bin/arm/remote_system.tar": bad}),
+                                 out=self.d / f"out_{label}", check=False)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("remote_system.tar", r.stdout)
+
     def test_version_must_reach_the_binaries(self):
         r = self.publish(art=self.artifact("4.0.0.58", daemon_version="4.0.0"), check=False)
         self.assertNotEqual(r.returncode, 0)

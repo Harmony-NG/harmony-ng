@@ -1934,6 +1934,15 @@ const it: Catalog = {
     pull_message:
       'Le impostazioni del telecomando sostituiscono quelle che l’Hub conserva per lui.',
     pulled: 'Il telecomando invia le sue impostazioni: compaiono qui tra pochi secondi.',
+    system_update: 'Aggiorna sistema (kernel)',
+    system_update_title: 'Aggiornare il sistema del telecomando nello slot {slot}?',
+    system_update_message:
+      'Invia il kernel Linux 6.18 e il file system root via RF. Tieni il telecomando sulla base o in carica. Richiede U-Boot-NG. Si riavvia al termine e ripristina la versione precedente se non riceve risposta dall’Hub entro 10 minuti.',
+    system_update_confirm: 'Aggiorna sistema',
+    system_update_started: 'Aggiornamento di sistema avviato per lo slot {slot}.',
+    system_ota_preparing: 'Preparazione dell’aggiornamento di sistema del telecomando…',
+    system_ota_sending: 'Invio aggiornamento di sistema: {percent}% ({sent} di {total} KB)',
+    system_ota_installing: 'Il telecomando sta installando l’aggiornamento e si sta riavviando.',
     unpair: 'Dissocia',
     unpair_title: 'Dissociare {name}?',
     unpair_message: 'Non funziona più con questo Hub finché non viene associato di nuovo.',

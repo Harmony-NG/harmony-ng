@@ -180,7 +180,7 @@ def testers_block(tag):
     return "\n".join([
         "> [!CAUTION]",
         "> ### TEST BUILD: NOT A RELEASE, NOT A BETA",
-        "> Only for people who test nightly builds. Everyone else: stay on the latest release.",
+        "> Only for developers. Everyone else: stay on the latest release.",
         ">",
         "> - It replaces the bootloader and the Linux system of the Hub and the remote. If something goes wrong, "
         "you may have to open the device and use a **serial cable**.",
@@ -190,8 +190,6 @@ def testers_block(tag):
         "app or bundle either: older releases may not know the new bootloader (U-Boot-NG), and the Hub then does not start.",
         "> - No update channel offers this build. After the install, choose the **Nightly** channel and install the "
         "newest nightly build on the Hub, then update the remotes.",
-        "",
-        f"Report what you find, with the version ({tag}), in the issues.",
         "",
     ]) + "\n"
 

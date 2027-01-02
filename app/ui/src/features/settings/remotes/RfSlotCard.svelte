@@ -1,6 +1,7 @@
 <script lang="ts" module>
   /** What a slot's buttons and menu ask the page to do. */
-  export type SlotAction = 'pair' | 'wake' | 'sleep' | 'pull' | 'refresh' | 'unpair';
+  export type SlotAction =
+    'pair' | 'wake' | 'sleep' | 'pull' | 'system_update' | 'refresh' | 'unpair';
 </script>
 
 <script lang="ts">
@@ -161,6 +162,11 @@
           { id: 'wake', label: t('rf.wake'), disabled: locked },
           { id: 'sleep', label: t('rf.sleep'), disabled: locked },
           { id: 'pull', label: t('rf.pull'), disabled: locked },
+          {
+            id: 'system_update',
+            label: t('rf.system_update'),
+            disabled: locked || offer === 'kernel6' || offer === 'usb',
+          },
         ]
       : []),
     { id: 'refresh', label: t('rf.refresh') },

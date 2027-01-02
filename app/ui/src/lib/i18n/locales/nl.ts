@@ -1952,6 +1952,15 @@ const nl: Catalog = {
       'De eigen instellingen van de afstandsbediening vervangen die de Hub voor haar bewaart.',
     pulled:
       'De afstandsbediening verstuurt haar instellingen: ze verschijnen hier binnen enkele seconden.',
+    system_update: 'Systeem bijwerken (kernel)',
+    system_update_title: 'Het systeem van de afstandsbediening op plek {slot} bijwerken?',
+    system_update_message:
+      'Verstuurt de Linux 6.18-kernel en het rootbestandssysteem via RF. Laat de afstandsbediening in de lader staan. Vereist U-Boot-NG. Ze herstart daarna en keert terug als ze de Hub niet binnen 10 minuten bereikt.',
+    system_update_confirm: 'Systeem bijwerken',
+    system_update_started: 'Systeemupdate gestart voor plek {slot}.',
+    system_ota_preparing: 'Systeemupdate van de afstandsbediening voorbereiden…',
+    system_ota_sending: 'Systeemupdate versturen: {percent}% ({sent} van {total} KB)',
+    system_ota_installing: 'De afstandsbediening installeert de systeemupdate en herstart.',
     unpair: 'Ontkoppelen',
     unpair_title: '{name} ontkoppelen?',
     unpair_message: 'Ze werkt niet meer met deze Hub tot ze opnieuw is gekoppeld.',

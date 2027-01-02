@@ -61,16 +61,41 @@ LINK=static ./build/build_busybox.sh mips
 BUSYBOX="$REPO_ROOT/payload/bin/busybox" WORK="${KWORK:-$REPO_ROOT/build/tmp/kwork}" ./build/build_kernel6.sh
 STAGE="${RSTAGE:-$REPO_ROOT/build/tmp/rootfs6}" ./build/build_rootfs6.sh
 
+# 4b. The remote's Linux 6.18 system bundle (bin/arm/remote_system.tar, rf_ota.h)
+LINK=shared ./build/build_busybox.sh arm
+./build/build_minimal_dropbear.sh arm
+WORK="${KRWORK:-$REPO_ROOT/build/tmp/kwork_remote}" ./build/build_kernel6_remote.sh
+STAGE="${RRSTAGE:-$REPO_ROOT/build/tmp/rootfs6_remote}" ./build/build_rootfs6_remote.sh
+bash build/build_remote_system.sh "$REPO_ROOT/build/output/remote/remote_system.tar"
+
 # 5. The OTA staging, unsigned (no OTA_SIGNING_KEY here: its warning is expected)
 env -u OTA_SIGNING_KEY python3 scripts/publish_ota.py --version "$DEV_VERSION"
 
 # 6. The files the signing job takes (it reads nothing else)
 mkdir -p "$DEV_OUT/bin/arm" "$DEV_OUT/kernel6"
 cp -f build/ota_staging/hub_ota.tar.gz "$DEV_OUT/"
+# small scripts + config bundle and individual Hub files: enables low-RAM modular updates on 32 MB Hubs
+[ ! -f build/ota_staging/scripts.tar.gz ] || cp -f build/ota_staging/scripts.tar.gz "$DEV_OUT/"
+[ ! -f build/ota_staging/www.tar.gz ] || cp -f build/ota_staging/www.tar.gz "$DEV_OUT/"
+if [ -d build/ota_staging/bin/mips ]; then
+    mkdir -p "$DEV_OUT/bin/mips"
+    cp -f build/ota_staging/bin/mips/* "$DEV_OUT/bin/mips/"
+fi
+# standalone TLS library for update.sh repair-tls
+if [ -f build/ota_staging/lib/libbearssl.so.0 ]; then
+    mkdir -p "$DEV_OUT/lib"
+    cp -f build/ota_staging/lib/libbearssl.so.0 "$DEV_OUT/lib/"
+fi
 cp -f build/output/platform "$DEV_OUT/platform"
 cp -f build/ota_staging/bin/arm/remote_ui.ota.gz "$DEV_OUT/bin/arm/"
 # the shared-library remote image (v4-time64 builds: build/compile_all.sh remote/bin/shared)
 [ ! -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz ] || cp -f build/ota_staging/bin/arm/remote_ui-shared.ota.gz "$DEV_OUT/bin/arm/"
+# individual remote Linux 6.18 system files (RF_BLOB_KIND_SYSTEM_PART): streamed one at a time,
+# without duplicating them in a monolithic remote_system.tar on ota-dev
+if [ -d build/ota_staging/bin/arm/remote_system ]; then
+    mkdir -p "$DEV_OUT/bin/arm/remote_system"
+    cp -f build/ota_staging/bin/arm/remote_system/* "$DEV_OUT/bin/arm/remote_system/"
+fi
 cp -f build/ota_staging/kernel6/harmony-hub-flash.uImage build/ota_staging/kernel6/harmony-hub-rootfs.sqfs build/ota_staging/kernel6/harmony-hub-pro-rootfs.sqfs "$DEV_OUT/kernel6/"
 # the kernel of a system on a USB stick (update.sh kernel6_stick)
 cp -f build/ota_staging/kernel6/harmony-hub-usb.uImage "$DEV_OUT/kernel6/"

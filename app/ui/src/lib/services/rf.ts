@@ -124,3 +124,8 @@ export function saveRemoteConfig(
 export function startRemoteUpdate(http: RfHttp, slot: number): Promise<RfReply> {
   return rfPost(http, `/api/rf/ota-start${slotQuery(slot)}`);
 }
+
+/** Starts the RF Linux 6.18 system update (kernel + rootfs) of a screen remote (7.5). */
+export function startRemoteSystemUpdate(http: RfHttp, slot: number): Promise<RfReply> {
+  return rfPost(http, `/api/rf/system-ota-start${slotQuery(slot)}`);
+}

@@ -251,7 +251,7 @@ bool send_host_ps3_code(unsigned int code) { record("ps3 %02x%s", code, g_host_s
 void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
-#include "classic_hid_defs.h"
+#include "../payload/source/classic_hid_defs.h"
 void bt_classic_input_poll(void) {}
 void bt_classic_dev_poll(void) {}
 bool bt_classic_dev_active(const char *plugin_id) { UNUSED(plugin_id); return false; }

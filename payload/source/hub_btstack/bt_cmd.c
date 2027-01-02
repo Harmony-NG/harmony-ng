@@ -924,8 +924,11 @@ void execute_btstack_cmd(const char *cmd_in) {
             char pmsg[160], pstr[24];
             if (!ph) {
                 log_msg("connect_host: pages= needs a paired host address, ignored");
-            } else if (ph->profile == BT_PROFILE_PS3 || ph->profile == BT_PROFILE_PLUGIN) {
-                snprintf(pmsg, sizeof(pmsg), "connect_host: %s uses a custom profile, pages= ignored", bd_addr_to_str(tgt));
+            } else if (ph->profile == BT_PROFILE_PS3) {
+                snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a PS3 host, pages= ignored", bd_addr_to_str(tgt));
+                log_msg(pmsg);
+            } else if (ph->profile == BT_PROFILE_PLUGIN) {
+                snprintf(pmsg, sizeof(pmsg), "connect_host: %s uses a plugin profile, pages= ignored", bd_addr_to_str(tgt));
                 log_msg(pmsg);
             } else {
                 /* only pages of the record the host paired with: its descriptor has no other

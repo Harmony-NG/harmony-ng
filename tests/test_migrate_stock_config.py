@@ -262,25 +262,35 @@ class StockMigrationTest(unittest.TestCase):
 
     def test_power_waits_holds_and_zero_delays(self):
         stock = json.loads(json.dumps(DEVICE_LIST))
-        tv, bar = stock["DevicesWithFeatures"][:2]
+        tv, bar, player = stock["DevicesWithFeatures"]
+        wait = [{"__type": "IRDelayAction", "Order": 0, "Delay": 1000}]
         tv["Device"].update(InterDeviceDelay=0, InterKeyDelay=0, HoldInterKeyDelay=0, DefaultInterDeviceDelay=0)
-        tv["DeviceFeatures"][-1].update(PowerOnDelay=0, PowerOffActions=[
+        tv["DeviceFeatures"][-1].update(PowerOnDelay=0, PowerOnActions=wait, PowerOffActions=[
             {"__type": "IRDelayAction", "Order": 0, "Delay": 3000},
             {"__type": "IRPressAction", "Order": 1, "IRCommandName": "PowerOff", "Duration": 200},
             {"__type": "IRDelayAction", "Order": 2, "Delay": 3500}])
+        # Waits alone must not suppress the toggle or count as explicit power on a manual PS4.
+        bar["DeviceFeatures"][-1].update(PowerOnActions=wait, PowerOffActions=wait)
         bar["DeviceFeatures"][-1]["PowerToggleActions"][0]["Duration"] = 500
+        player["Device"]["Model"] = "PlayStation 4"
+        player["DeviceFeatures"][-1].update(PowerTypeId=3, PowerOnActions=wait, PowerOffActions=wait)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root / "DeviceList.json").write_text(json.dumps(stock))
         mig.migrate_directory(str(root), str(root / "out"))
-        tv, bar = json.loads((root / "out/config/devices.json").read_text())["devices"][:2]
+        tv, bar, player = json.loads((root / "out/config/devices.json").read_text())["devices"]
         for key in ("powerOnDelay", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay", "defaultInterDeviceDelay"):
             self.assertEqual(tv[key], 0)
+        self.assertEqual(tv["powerOnSequence"], [])
         self.assertEqual(tv["powerOffSequence"], [
             {"type": "Delay", "order": 0, "delay": 3000},
             {"type": "Command", "order": 1, "command": "PowerOff", "hold": 200, "delay": 0},
             {"type": "Delay", "order": 2, "delay": 3500}])
         self.assertEqual(bar["powerOnSequence"], bar["powerOffSequence"])
+        self.assertEqual(bar["powerOnSequence"][0]["command"], "PowerToggle")
         self.assertEqual(bar["powerOnSequence"][0]["hold"], 500)
+        self.assertEqual(player["powerOnSequence"], [])
+        self.assertEqual(player["powerOffSequence"], [])
+        self.assertTrue(player["isPowerAlwaysOn"])
 
     def test_power_feature(self):
         tv = self.devices["TV"]

@@ -580,6 +580,11 @@ static cJSON *stock_action_steps(const cJSON *actions, int input_delays) {
         if (s_oom) break; /* last may be gone */
     }
     free(s);
+    /* Only a command sets last. Waits alone must not override the device's power toggle. */
+    if (!input_delays && count && !last) {
+        cJSON_Delete(out);
+        return new_arr();
+    }
     return out;
 }
 
@@ -988,11 +993,7 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
     int manual = (ptype == 0 || ptype == 3) && !(strcmp(model, "PlayStation 4") == 0 && explicit_power);
     const cJSON *always = get(power, "IsPowerAlwaysOn");
     const char *tcmd = jstr(cJSON_GetArrayItem(toggle, 0), "command");
-    const cJSON *step;
-    int has_command = 0;
-    cJSON_ArrayForEach(step, toggle)
-        if (jstr(step, "command")[0]) has_command = 1;
-    if (!explicit_power && has_command &&
+    if (!explicit_power && cJSON_GetArraySize(toggle) &&
         (cJSON_GetArraySize(toggle) > 1 || get(cJSON_GetArrayItem(toggle, 0), "hold") ||
          (strcasecmp(tcmd, "powertoggle") != 0 && strcasecmp(tcmd, "power") != 0))) {
         /* Only an ordinary tap of PowerToggle or Power can use the fallback. */

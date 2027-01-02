@@ -18,6 +18,7 @@ export const groups: readonly { label: MessageKey; keys: BtKey[] }[] = [
       { id: 'right', nameKey: 'b25.key_right' },
       { id: 'select', nameKey: 'b25.key_ok' },
       { id: 'back', nameKey: 'b25.key_back' },
+      { id: 'backspace', nameKey: 'bt_input.key_backspace' },
       { id: 'home', nameKey: 'b25.key_home' },
       { id: 'settings', nameKey: 'b25.key_settings' },
     ],
@@ -25,9 +26,11 @@ export const groups: readonly { label: MessageKey; keys: BtKey[] }[] = [
   {
     label: 'activity_editor.control_playback',
     keys: [
+      { id: 'prev', nameKey: 'bt_input.key_previous_track' },
       { id: 'rewind', nameKey: 'b25.key_rewind' },
       { id: 'play_pause', nameKey: 'b25.key_play_pause' },
       { id: 'fast_forward', nameKey: 'b25.key_fast_forward' },
+      { id: 'next', nameKey: 'bt_input.key_next_track' },
       { id: 'stop', nameKey: 'b25.key_stop' },
       { id: 'record', nameKey: 'b25.key_record' },
     ],

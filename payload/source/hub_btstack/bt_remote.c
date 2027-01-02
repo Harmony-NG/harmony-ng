@@ -114,7 +114,9 @@ static const char *keyboard_key_name(uint8_t k) {
         case 0x4F: return "right";
         case 0x28: return "select";
         case 0x29: return "back";
+        case 0x2A: return "backspace"; /* Backspace / Delete */
         case 0x4A: return "home";
+        case 0x65: return "settings"; /* Application / Context Menu, as Consumer Menu (0x0040) */
         case 0x80: return "vol_up";
         case 0x81: return "vol_down";
         case 0x1E: return "1"; case 0x1F: return "2"; case 0x20: return "3";
@@ -189,6 +191,9 @@ static const struct { uint16_t usage; const char *name; } k_consumer_btns[] = {
     {0x00B3, "fast_forward"},
     {0x00B2, "record"},
     {0x00B7, "stop"},
+    {0x00B5, "next"},      /* Scan Next Track */
+    {0x00B6, "prev"},      /* Scan Previous Track */
+    {0x00CF, "assistant"}, /* Voice Command */
 };
 
 static const char *consumer_btn_name(uint16_t cc) {
@@ -242,6 +247,11 @@ static int bt_btn_alt_names(const char *btn, const char **out, int max) {
 
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
+
+    /* 1-byte HID Generic Desktop System Control report (bit 0: System Power Down) */
+    if (len == 1) {
+        return data[0] == 0x01 ? "power" : NULL;
+    }
 
     /* Report ID 0x01: Keyboard report [0x01, mod, res, k1, ...] */
     if (data[0] == 0x01 && len >= 3) {
@@ -469,6 +479,7 @@ int is_bt_device_id(const char *target) {
 
 bool is_remote_release_packet(const uint8_t *data, uint16_t len) {
     if (!data || len < 1) return false;
+    if (len == 1) return (data[0] == 0x00);
     if (data[0] == 0x01 && len >= 3) {
         uint8_t k = (len >= 4 && data[1] == 0) ? data[3] : data[2];
         return (k == 0x00 && data[1] == 0);

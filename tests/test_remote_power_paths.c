@@ -294,6 +294,25 @@ int main(void) {
     CHECK(time(NULL) - g_last_activity_time <= g_timeout_seconds,
           "the idle timer is not expired by the clock step");
 
+    /* Settings pages stay lit for at least 2 minutes */
+    ui_view_t saved_view = g_current_view;
+    g_current_view = VIEW_ACTIVITIES;
+    g_timeout_seconds = 10;
+    CHECK(remote_blank_timeout_s() == 10, "outside Settings the screen timeout applies");
+    g_current_view = VIEW_SETTINGS;
+    CHECK(remote_blank_timeout_s() == 120, "in Settings the screen stays lit for 2 minutes");
+    g_timeout_seconds = 300;
+    CHECK(remote_blank_timeout_s() == 300, "a longer screen timeout still counts in Settings");
+    g_screen_on = true;
+    g_timeout_seconds = 10;
+    g_last_activity_time = time(NULL) - 30;
+    run_power_thread(500);
+    CHECK(g_screen_on, "30 s idle in Settings does not blank the screen");
+    g_last_activity_time = time(NULL) - 121;
+    run_power_thread(2000);
+    CHECK(!g_screen_on, "over 2 minutes idle in Settings blanks the screen");
+    g_current_view = saved_view;
+
     /* 6. Unreadable powersource preserves USB state */
     bool usb_conn = false;
     put_file("powersource", "usb");

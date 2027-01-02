@@ -110,4 +110,7 @@ void remote_hardware_cleanup(void);
 }
 #endif
 
+/* Idle seconds before the screen blanks on the page now shown */
+int remote_blank_timeout_s(void);
+
 #endif /* HARMONY_REMOTE_POWER_H */

@@ -858,6 +858,16 @@ static bool still_idle_for_suspend(void) {
 
 #define CHARGING_PAGE_MS 4000
 
+/* Settings pages take longer to read than the screen timeout allows for: they stay lit for at
+ * least this long. A longer timeout of the user's own still counts. */
+#define SETTINGS_SCREEN_TIMEOUT_S 120
+
+int remote_blank_timeout_s(void) {
+    if (g_current_view == VIEW_SETTINGS && g_timeout_seconds < SETTINGS_SCREEN_TIMEOUT_S)
+        return SETTINGS_SCREEN_TIMEOUT_S;
+    return g_timeout_seconds;
+}
+
 void *power_manager(void *arg) {
     (void)arg;
     uint64_t last_standby_heartbeat_ms = 0;
@@ -961,13 +971,13 @@ void *power_manager(void *arg) {
         }
         if (g_timeout_seconds > 0 && g_screen_on) {
             time_t now = time(NULL);
-            if (now - g_last_activity_time > g_timeout_seconds) {
+            if (now - g_last_activity_time > remote_blank_timeout_s()) {
                 /* Blanking suspends a battery-powered remote, which would kill the transfer, stop
                  * the pairing requests, hide the switch overlay or cut a held key's repeats */
                 if (remote_suspend_blocked()) {
                     reset_idle_timer();
                 } else {
-                    printf("[*] Idle timeout reached (%ds), blanking display\n", g_timeout_seconds);
+                    printf("[*] Idle timeout reached (%ds), blanking display\n", remote_blank_timeout_s());
                     if (fb_fade_out_and_blank()) flush_activity_usage();
                 }
             }

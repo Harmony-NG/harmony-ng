@@ -113,7 +113,10 @@ static const char *keyboard_key_name(uint8_t k) {
         case 0x50: return "left";
         case 0x4F: return "right";
         case 0x28: return "select";
+        case 0x58: return "select"; /* Keypad Enter (Amazon Alexa Voice Remote) */
         case 0x29: return "back";
+        case 0xF1: return "back";   /* Amazon Alexa Voice Remote Back */
+        case 0x66: return "power";  /* Keyboard Power (Amazon Alexa Voice Remote) */
         case 0x4A: return "home";
         case 0x80: return "vol_up";
         case 0x81: return "vol_down";
@@ -243,11 +246,21 @@ static int bt_btn_alt_names(const char *btn, const char **out, int max) {
 const char *parse_button(const uint8_t *data, uint16_t len) {
     if (len < 1) return NULL;
 
-    /* Report ID 0x01: Keyboard report [0x01, mod, res, k1, ...] */
+    /* Report ID 0x01: Keyboard report [0x01, mod, res, k1, ...], or compact 4-byte report
+     * [0x01, k1, k2, k3] without modifier/reserved bytes (Amazon Alexa Voice Remote). */
     if (data[0] == 0x01 && len >= 3) {
-        uint8_t k = (len >= 4 && data[1] == 0) ? data[3] : data[2];
+        uint8_t k = (len == 4 && data[1] != 0x00 && data[2] == 0x00 && data[3] == 0x00)
+                    ? data[1]
+                    : ((len >= 4 && data[1] == 0) ? data[3] : data[2]);
         if (k == 0x00) return NULL; // Release
         return keyboard_key_name(k);
+    }
+
+    /* Report ID 0xEF: Amazon Alexa Voice Remote app keys [0xEF, code, 0x00, 0x00, 0x00].
+     * A zero code is a release (must not become a stuck consumer_0x00ef press); non-zero
+     * codes fall through as consumer_0xXXef so existing mappings stay valid. */
+    if (data[0] == 0xEF && len >= 5 && data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00 && data[4] == 0x00) {
+        return NULL;
     }
 
     /* Raw keyboard report without Report ID [mod, res, k1, ...] (len == 8): a keyboard report,
@@ -480,6 +493,9 @@ bool is_remote_release_packet(const uint8_t *data, uint16_t len) {
     if (data[0] == 0x02 && len >= 3) {
         uint16_t cc = (uint16_t)data[1] | ((uint16_t)data[2] << 8);
         return (cc == 0x0000);
+    }
+    if (data[0] == 0xEF && len >= 5) {
+        return data[1] == 0x00 && data[2] == 0x00 && data[3] == 0x00 && data[4] == 0x00;
     }
     if (len >= 2 && len < 8 && data[0] != 0x01) {
         uint16_t cc = (uint16_t)data[0] | ((uint16_t)data[1] << 8);

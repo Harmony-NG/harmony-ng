@@ -1352,6 +1352,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
     for (int i = 0; cut_devs && i < cut_devs->device_count; i++) {
         if (!act_has(leaving_devs, cut_devs->device_ids[i])) from_devs[from_n++] = cut_devs->device_ids[i];
     }
+    /* Only the departing activity's devices have an order here. Extra devices from
+     * the interrupted activity stay at the end in their original order. */
     departing_order(leaving_devs, from_devs);
     if (s_takeover) {
         size_t listed = s_warm_n;

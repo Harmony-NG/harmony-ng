@@ -184,6 +184,9 @@ describe('ActivityEditorScreen, a new activity', () => {
     // Devices in power-on order.
     expect(screen.getByRole('heading', { name: 'Which devices does it use?' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add Console' }));
+    await userEvent.click(screen.getByText('Power settings for Console'));
+    await userEvent.click(screen.getByRole('button', { name: /^More: Additional startup wait/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Power-off order' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add TV' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add Receiver' }));
     await userEvent.click(screen.getByRole('button', { name: 'Power on TV earlier' }));
@@ -246,6 +249,7 @@ describe('ActivityEditorScreen, a new activity', () => {
         icon: 'game.png',
         order: 3,
         deviceIds: ['3', '5', '1'],
+        powerRules: [{ deviceId: '5', waitMs: 50, offOrder: 1 }],
         startSequence: [
           { type: 'Command', deviceId: '1', command: 'InputGame' },
           { type: 'Command', deviceId: '3', command: 'InputHdmi2' },

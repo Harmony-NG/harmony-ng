@@ -141,6 +141,8 @@ typedef struct {
     char name[64];
     /* BT_PROFILE_* (bt_ps3.h): what the host paired the Hub as, so what its reports look like */
     uint8_t profile;
+    /* When profile == BT_PROFILE_PLUGIN: the bound classic-hid-device-v1 plugin id */
+    char profile_plugin[64];
     /* BT_PAGE_* (bt_pages.h) of a keyboard-profile host: the pages switched on, and the pages
      * of the record it paired with (what its descriptor has; 0 = every page). Only a page in
      * both is sent; a key of another page is translated or dropped (host_pages_effective). */
@@ -187,6 +189,8 @@ extern bool g_host_connected;
 extern bool g_host_pairing;
 /* BT_PROFILE_* the current pairing session offers (pair_host_on profile=...) */
 extern uint8_t g_pairing_profile;
+/* When g_pairing_profile == BT_PROFILE_PLUGIN: plugin id for this pairing session */
+extern char g_pairing_plugin[64];
 /* BT_PAGE_* the current pairing session offers (pair_host_on pages=...) */
 extern uint8_t g_pairing_pages;
 /* Keep local SSP bonding flag when peer sends auth_req=0x00 (pair_host_on keep_bond=1) */

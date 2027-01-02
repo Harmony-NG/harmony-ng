@@ -22,6 +22,7 @@ extern "C" {
 
 #define BT_PROFILE_KEYBOARD 0
 #define BT_PROFILE_PS3      1
+#define BT_PROFILE_PLUGIN   2
 
 #define PS3_REMOTE_NAME     "BD Remote Control"
 /* Peripheral, remote control, with the limited discoverable bit (0x2000) of the real remote: a PS3

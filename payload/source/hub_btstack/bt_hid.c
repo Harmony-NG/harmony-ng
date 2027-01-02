@@ -6,6 +6,7 @@
 #include "bt_reply.h"
 #include "bt_pairing.h"
 #include "bt_ps3.h"
+#include "bt_classic_dev.h"
 #include "bt_pages.h"
 #include "../bt_hid_code.h"
 #include "bt_paths.h"
@@ -182,7 +183,8 @@ void bt_hid_link_closed(uint16_t cid) {
     hidq_drop(cid);
     hidq_arm_timer();
 }
-uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote
+uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote, 6 = plugin data-only
+static char s_pending_plugin_id[64];
 uint8_t g_host_custom_release_buf[16];
 int     g_host_custom_release_len = 0;
 int     g_host_send_hold_mode = 0;
@@ -237,7 +239,8 @@ void bt_pages_note_drop(const char *msg) {
 
 /* A raw report (a1 <id> ...) of a page the target host gets: keyboard 1, consumer 2, mouse 3 */
 bool bt_pages_report_ok(const uint8_t *r, int len) {
-    if (len < 2 || r[0] != 0xa1 || target_host_profile() == BT_PROFILE_PS3) return true;
+    uint8_t prof = target_host_profile();
+    if (len < 2 || r[0] != 0xa1 || prof == BT_PROFILE_PS3 || prof == BT_PROFILE_PLUGIN) return true;
     uint8_t page = r[1] == 0x01 ? BT_PAGE_KBD : r[1] == 0x02 ? BT_PAGE_MEDIA : r[1] == 0x03 ? BT_PAGE_MOUSE : 0;
     if (!page || (target_host_pages() & page)) return true;
     char msg[96];
@@ -322,11 +325,19 @@ void send_host_release_all(void) {
         uint8_t mrelease[6] = {0xa1, 0x03, 0, 0, 0, 0};
         bt_hid_send_report(cid, mrelease, sizeof(mrelease));
         g_host_mouse_buttons = 0;
+    } else if (prev_type == 6 && s_pending_plugin_id[0]) {
+        bt_classic_dev_send_idle(cid, s_pending_plugin_id);
+        s_pending_plugin_id[0] = '\0';
     } else if (prev_type == 5 || (prev_type == 0 && target_host_profile() == BT_PROFILE_PS3)) {
         /* a PS3 host knows only the remote's report: a keyboard release means nothing to it */
         uint8_t release[PS3_REPORT_LEN];
         ps3_report(NULL, release);
         bt_hid_send_report(cid, release, sizeof(release));
+    } else if (prev_type == 0 && target_host_profile() == BT_PROFILE_PLUGIN) {
+        char pid[64];
+        if (target_host_profile_plugin(pid, sizeof(pid))) {
+            bt_classic_dev_send_idle(cid, pid);
+        }
     } else if (prev_type != 1 && !(pages_for_cid(cid) & BT_PAGE_KBD)) {
         /* a host without the keyboard page: only its consumer release means something. A key
          * pressed as a keyboard key (type 1) before its page went off gets the keyboard release. */
@@ -490,9 +501,81 @@ static void ps3_translated(const ps3_key_t *key, const char *what, unsigned int 
     hub_bt_log_debug(msg);
 }
 
+static uint32_t plugin_hold_ms(const char *plugin_id) {
+    uint32_t dev_ms = target_host_key_hold_ms();
+    if (dev_ms != 40u) return dev_ms;
+    return bt_classic_dev_default_hold_ms(plugin_id);
+}
+
+bool send_host_plugin_key(const char *plugin_id, const char *key_name, uint8_t action, bool hold_mode) {
+    if (!plugin_id || !plugin_id[0] || !key_name || !key_name[0]) return false;
+    char bound[64];
+    if (target_host_profile() != BT_PROFILE_PLUGIN || !target_host_profile_plugin(bound, sizeof(bound)) ||
+        strcmp(bound, plugin_id) != 0) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "Classic HID plugin command PLUGIN:%s:%s dropped: target host is not bound to '%s'",
+                 plugin_id, key_name, plugin_id);
+        log_msg(msg);
+        return false;
+    }
+    const classic_hid_device_t *def = bt_classic_dev_get(plugin_id);
+    if (!def) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "Classic HID plugin '%s' is disabled or not installed (dormant); command dropped", plugin_id);
+        log_msg(msg);
+        return false;
+    }
+    uint16_t cid = get_target_host_hid_cid();
+    if (cid == 0) {
+        if (action != CLASSIC_HID_ACTION_RELEASE) {
+            host_link_down(NULL);
+        }
+        return false;
+    }
+    if (def->has_process) {
+        bool ok = bt_classic_dev_send_key(cid, plugin_id, key_name, action, hold_mode);
+        if (ok && action != CLASSIC_HID_ACTION_RELEASE) {
+            g_keys_sent++;
+            update_bthid_status();
+        }
+        return ok;
+    }
+    /* Data-only mode: core handles press/hold/release */
+    if (action == CLASSIC_HID_ACTION_RELEASE) {
+        if (g_host_pending_release_type == 6) {
+            btstack_run_loop_remove_timer(&g_host_key_release_timer);
+            g_host_pending_release_type = 0;
+            g_host_pending_cid = 0;
+            s_pending_plugin_id[0] = '\0';
+        }
+        return bt_classic_dev_send_idle(cid, plugin_id);
+    }
+    if (g_host_pending_release_type != 0) {
+        btstack_run_loop_remove_timer(&g_host_key_release_timer);
+        host_key_release_timer_handler(NULL);
+    }
+    if (!bt_classic_dev_send_key(cid, plugin_id, key_name, action, hold_mode)) return false;
+    g_host_pending_cid = cid;
+    g_host_pending_release_type = 6;
+    snprintf(s_pending_plugin_id, sizeof(s_pending_plugin_id), "%s", plugin_id);
+    arm_host_key_release_timer(hold_mode ? HOST_KEY_HOLD_MAX_MS : plugin_hold_ms(plugin_id));
+    g_keys_sent++;
+    update_bthid_status();
+    return true;
+}
+
 void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
-    if (target_host_profile() == BT_PROFILE_PS3) {
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) {
         ps3_translated(ps3_key_from_keyboard(keycode), "keyboard usage", keycode);
+        return;
+    }
+    if (prof == BT_PROFILE_PLUGIN) {
+        char pid[64];
+        if (target_host_profile_plugin(pid, sizeof(pid))) {
+            const char *k = bt_classic_dev_map_keyboard(pid, keycode);
+            if (k) send_host_plugin_key(pid, k, g_host_send_hold_mode ? CLASSIC_HID_ACTION_PRESS : CLASSIC_HID_ACTION_TAP, g_host_send_hold_mode != 0);
+        }
         return;
     }
     uint8_t pages = target_host_pages();
@@ -530,8 +613,17 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
 }
 
 void send_host_consumer_report(uint16_t usage_id) {
-    if (target_host_profile() == BT_PROFILE_PS3) {
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) {
         ps3_translated(ps3_key_from_consumer(usage_id), "consumer usage", usage_id);
+        return;
+    }
+    if (prof == BT_PROFILE_PLUGIN) {
+        char pid[64];
+        if (target_host_profile_plugin(pid, sizeof(pid))) {
+            const char *k = bt_classic_dev_map_consumer(pid, usage_id);
+            if (k) send_host_plugin_key(pid, k, g_host_send_hold_mode ? CLASSIC_HID_ACTION_PRESS : CLASSIC_HID_ACTION_TAP, g_host_send_hold_mode != 0);
+        }
         return;
     }
     uint8_t pages = target_host_pages();
@@ -594,6 +686,20 @@ bool send_host_named_key(const char *name) {
     if (strcasecmp(name, "release_all") == 0 || strcasecmp(name, "release") == 0) {
         send_host_release_all();
         return true;
+    }
+    if (strncasecmp(name, "PLUGIN:", 7) == 0) {
+        const char *p = name + 7;
+        const char *colon = strchr(p, ':');
+        if (colon && colon > p && (size_t)(colon - p) < 64 && colon[1]) {
+            char pid[64];
+            size_t plen = (size_t)(colon - p);
+            memcpy(pid, p, plen);
+            pid[plen] = '\0';
+            return send_host_plugin_key(pid, colon + 1,
+                                        g_host_send_hold_mode ? CLASSIC_HID_ACTION_PRESS : CLASSIC_HID_ACTION_TAP,
+                                        g_host_send_hold_mode != 0);
+        }
+        return false;
     }
     /* A PS3 host: the remote's own keys by name (PS, Triangle, TopMenu, ...); other names go
      * through the keyboard names below and are translated there */
@@ -786,7 +892,12 @@ static bool text_char_key(unsigned char c, uint8_t *mod, uint8_t *keycode) {
  * only by its remote's key of the same meaning, a host without the keyboard page only by the
  * media key of the same meaning (send_host_keyboard_report() drops the rest) */
 static bool text_key_goes_out(uint8_t keycode) {
-    if (target_host_profile() == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    if (prof == BT_PROFILE_PLUGIN) {
+        char pid[64];
+        return target_host_profile_plugin(pid, sizeof(pid)) && bt_classic_dev_map_keyboard(pid, keycode) != NULL;
+    }
     uint8_t pages = target_host_pages();
     if (pages & BT_PAGE_KBD) return true;
     return (pages & BT_PAGE_MEDIA) && bt_pages_kbd_to_consumer(keycode) != 0;

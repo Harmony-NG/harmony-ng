@@ -273,6 +273,360 @@ An **output plugin** is a data-only **device** plugin (`"kind": "device"`, `"pla
 
 Reference manifests for both (`ps3-bd-remote` and `ps3`) live in `Harmony-NG/harmony-ng-plugins`.
 
+#### Generic Classic HID Device Transport (`classic-hid-device-v1`)
+
+A **Classic HID device plugin** declares `"kind": "device"` and `"output_definition": { "transport": "classic-hid-device-v1", ... }`. Core keeps pairing, link keys, SDP/GAP registration, adapter routing, and the radio; the plugin provides the HID descriptor, device identity, SDP parameters, neutral/idle report, and either static key reports or a process that exchanges raw HID reports over a direct `SOCK_SEQPACKET` socket.
+
+Two modes share the same manifest schema:
+
+- **Data-only mode (`entrypoint` omitted, `"platform": "any"`):** no process runs. Archive contains only `manifest.json` (no `files`, `dev_files`, `needs`, `requires_libs`, `events`, `on_demand`, `apps`, `remote_definition`, or `optional_commands`). `plugin_mgr` validates and publishes a fixed-size binary definition to `/tmp/plugins/classic-hid-devices/<id>.bin` for `hub_btstack`. Core handles press, hold, and release using `key_reports` and `idle_report`.
+- **Process-backed mode (`entrypoint` set, e.g. `"platform": "v4"`):** `hub_daemon` supervises the plugin process and passes `HARMONY_HID_SOCKET=/tmp/plugins/<id>.hid.sock` alongside the standard plugin environment variables. `plugin_mgr` also publishes the validated binary definition to `/tmp/plugins/classic-hid-devices/<id>.bin` so `hub_btstack` registers identity/SDP and validates incoming reports.
+
+Both modes reject raw dev-install URLs for data-only packages. Disabled or uninstalled plugins are unlinked from `/tmp/plugins/classic-hid-devices/`.
+
+##### Top-level `output_definition` fields
+
+| Field | Type | Required | Description / Bounds |
+| :--- | :--- | :--- | :--- |
+| `transport` | `string` | Yes | Must be `"classic-hid-device-v1"`. |
+| `pairing_hint` | `string` | No | Pairing instructions shown in the UI (max 256 UTF-8 bytes). |
+| `identity` | `object` | Yes | GAP & Device ID SDP identity (see below). |
+| `sdp` | `object` | Yes | HID SDP record parameters (see below). |
+| `pairing` | `object` | No | Generic pairing flags (`security_exempt`, `keep_bond`, `pin`, `inquiry`). |
+| `link` | `object` | No | Generic link defaults (`auto_reconnect`, `drop_acl_on_disconnect`, `default_hold_ms`). |
+| `max_report_bytes` | `integer` | No | Maximum HID packet length including the leading `0xA1`/`0xA2` DATA header and report ID. Range `2..64`, default `64` (`HIDQ_REPORT_MAX`). |
+| `idle_report` | `string` | **Yes (both modes)** | Lowercase hex bytes (`2..max_report_bytes`, starting with `a1`) representing the neutral/release input report. Used for releases in data-only mode, sent to all open hosts when a plugin stops/disconnects/hangs, and checked by `hidq_is_release_for()` so non-zero releases are never dropped on a full queue. |
+| `idle_mask` | `string` | No | Optional lowercase hex byte mask (`1..len(idle_report)` bytes) for `hidq_is_release_for()`: `(pkt[i] & mask[i]) == (idle[i] & mask[i])`; bytes past `idle_mask` are ignored (allows matching reports with rolling timers or trailing IMU bytes). Defaults to exact full-report match. |
+| `code_space` | `string` | No | Optional `1..23` chars of `[a-z0-9_-]` (e.g. `"ps3-bd"`). |
+| `key_reports` | `object` | Data-only: Yes<br>Process: Forbidden | Map of `1..64` key IDs (`[A-Za-z0-9_-]{1,24}`, unique case-insensitively) to lowercase hex input reports (`2..max_report_bytes`, starting with `a1`). |
+| `keys` | `array` | Process: Yes<br>Data-only: Forbidden | List of `1..64` accepted key/command names (`[A-Za-z0-9_-]{1,24}`, unique case-insensitively). |
+| `key_map` | `object` | No | Optional translation from standard HID usages to declared keys (matched case-insensitively): `keyboard` (page `0x07`, 2-digit lowercase hex → key ID) and `consumer` (page `0x0C`, 4-digit lowercase hex → key ID). |
+
+Key IDs in `keys`, `key_reports`, `key_map`, and `PLUGIN:<id>:<key>` commands are **unique case-insensitively** (install refuses case-colliding duplicates) and **matched case-insensitively** (e.g. `0B` matches `0b`).
+
+##### `identity`, `sdp`, `pairing`, and `link` fields
+
+Numeric IDs accept either an integer or a `"0x..."` hex string.
+
+- **`identity`:** `name` (required, 1..63 printable ASCII bytes), `cod` (required, 24-bit `0..0xFFFFFF`, preserving the limited discoverable bit `0x2000`), `vendor_id_source` (`"usb"` default or `"bluetooth"`), `vendor_id` (required `0..0xFFFF`), `product_id` (required `0..0xFFFF`), `version` (optional `0..0xFFFF`, default `0x0100`).
+- **`sdp` (mapped 1:1 to BTstack's `hid_create_sdp_record`):** `hid_descriptor_hex` (required, lowercase hex, even length, `1..1024` bytes; larger descriptors are refused at install), `subclass` (`0..0xFFFF`, default `cod & 0xff`), `country_code` (`0..255`, default `33`), booleans `virtual_cable` (default `true`), `remote_wake` (default `true`), `reconnect_initiate` (default `true`), `normally_connectable` (default `false`), `boot_device` (default `false`), `ssr_host_max_latency` (`0..0xFFFF`, default `0xffff`), `ssr_host_min_timeout` (`0..0xFFFF`, default `0xffff`), `supervision_timeout` (`0..0xFFFF`, default `8000`).
+- **`pairing`:** `security_exempt` (bool, default `false` — allow L2CAP HID channels without authentication or link key), `keep_bond` (bool, default `false` — preserve local SSP General Bonding when the host requests `auth_req=0x00`), `pin` (optional 1..16 ASCII digits), `inquiry` (`"limited"` default or `"general"`). **`security_exempt` and `keep_bond` are mutually exclusive.**
+- **`link`:** `auto_reconnect` (bool, default `true`), `drop_acl_on_disconnect` (bool, default `false` — also disconnect the ACL baseband handle on Hub-initiated HID disconnect), `default_hold_ms` (integer `10..1000`, default `40`).
+
+##### Process-backed IPC (`AF_UNIX`, `SOCK_SEQPACKET`)
+
+- **Direction & multi-adapter isolation:** The plugin creates and listens on `/tmp/plugins/<id>.hid.sock` (`HARMONY_HID_SOCKET`). Each `hub_btstack` instance (one per Bluetooth adapter) connects as a **non-blocking** client. The plugin keeps all state, timers, and macros keyed by `(client_fd, cid)`.
+- **Wire header (8 bytes, explicit little-endian on all architectures including MIPS32):**
+  `version` (`u8`, `1`), `type` (`u8`), `cid` (`u16`), `flags` (`u16`, bit 0 = `HOLD`), `len` (`u16`, payload length), followed by `payload[len]`.
+- **v1 opcodes (5 messages total; `0x04` and `0x11` stay reserved):**
+  - Core → Plugin:
+    - `0x01 CONNECTED`: `payload = host_bdaddr[6] || local_bdaddr[6]` (12 bytes)
+    - `0x02 DISCONNECTED`: empty payload
+    - `0x03 OUTPUT_REPORT`: raw HID `OUTPUT` packet (`0xA2 <report_id> ...`, `len <= max_report_bytes`)
+    - `0x05 COMMAND`: `payload = action (0=tap, 1=press, 2=release) || canonical_key_name` (UTF-8)
+  - Plugin → Core:
+    - `0x10 INPUT_REPORT`: raw HID `INPUT` packet (`0xA1 <report_id> ...`, `2 <= len <= max_report_bytes`)
+  - Reserved: `0x04` (`FEATURE_REPORT`), `0x11` (`REPEAT_CONFIG`).
+- **Isolation:** `hub_btstack` emits events only for `cid`s bound to `<id>` on its adapter and drops any `INPUT_REPORT` for an unowned `cid`.
+- **Non-blocking hang protection & restarts:** If `send()` returns `EAGAIN`/`EWOULDBLOCK` (socket full) or any error, or the socket closes, `hub_btstack` closes the socket immediately without blocking, sends `idle_report` to every open host bound to `<id>` on that adapter, and reconnects with growing backoff (`100 ms` doubling up to `3000 ms`). On reconnect, `hub_btstack` replays `0x01 CONNECTED` for every currently open host bound to `<id>`. When a plugin process sees its client socket close, it drops all state and timers for that `client_fd`.
+
+##### Host binding, dormant state, and identity precedence
+
+- **`bt_host_profiles`:** stores `<bdaddr> plugin:<id>`.
+- **Disabled / uninstalled plugin:** the `bt_host_profiles` line and link key remain stored, auto-reconnect and outbound connects are refused, and the Hub **never falls back to the keyboard identity**.
+- **Manifest identity wins:** for any host bound to a `classic-hid-device-v1` plugin, device `btName`, `btVendorId`, and `btProductId` are ignored. `btKeyHoldMs` and `btAutoReconnect` still apply per host; `btKeepBond` has no effect when `pairing.security_exempt` is `true`.
+
+##### Reference example 1: Process-backed (`switch-pro/manifest.json`)
+
+```json
+{
+  "id": "switch-pro",
+  "name": "Nintendo Switch / Switch 2 (Pro Controller)",
+  "version": "1.0.0",
+  "min_harmony_version": "4.10.0",
+  "kind": "device",
+  "platform": "v4",
+  "author": "Harmony-NG Community",
+  "description": "Control a Nintendo Switch or Nintendo Switch 2 over Classic Bluetooth as a Switch Pro Controller.",
+  "entrypoint": "bin/switch_pro",
+  "output_definition": {
+    "transport": "classic-hid-device-v1",
+    "pairing_hint": "On the Switch / Switch 2: Controllers > Change Grip/Order, then pair the Hub under Bluetooth using the Switch Pro Controller plugin.",
+    "identity": {
+      "name": "Pro Controller",
+      "cod": "0x002508",
+      "vendor_id_source": "usb",
+      "vendor_id": "0x057e",
+      "product_id": "0x2009",
+      "version": "0x0100"
+    },
+    "sdp": {
+      "subclass": "0x08",
+      "country_code": 33,
+      "virtual_cable": true,
+      "remote_wake": true,
+      "reconnect_initiate": true,
+      "normally_connectable": false,
+      "boot_device": false,
+      "ssr_host_max_latency": "0xffff",
+      "ssr_host_min_timeout": "0xffff",
+      "supervision_timeout": 8000,
+      "hid_descriptor_hex": "050115000904a1018530050105091901290a150025017501950a5500650081020509190b290e150025017501950481027501950281030b01000100a1000b300001000b310001000b320001000b35000100150027ffff0000751095048102c00b39000100150025073500463b0165147504950181020509190f2912150025017501950481027508953481030600ff852109017508953f8103858109027508953f8103850109037508953f9183851009047508953f9183858009057508953f9183858209067508953f9183c0"
+    },
+    "pairing": {
+      "security_exempt": false,
+      "keep_bond": true,
+      "inquiry": "limited"
+    },
+    "link": {
+      "auto_reconnect": false,
+      "drop_acl_on_disconnect": true,
+      "default_hold_ms": 60
+    },
+    "max_report_bytes": 50,
+    "idle_report": "a1300090000000000880000880",
+    "idle_mask": "ffff00ffffffffffffffffffff",
+    "keys": [
+      "Up", "Down", "Left", "Right",
+      "A", "B", "X", "Y",
+      "L", "R", "ZL", "ZR",
+      "LStick", "RStick",
+      "Plus", "Minus", "Home", "Capture",
+      "LSL", "LSR", "RSL", "RSR",
+      "LR", "Sleep", "PowerOff"
+    ],
+    "key_map": {
+      "keyboard": {
+        "28": "A", "29": "B", "2a": "B", "2b": "Plus", "2c": "A",
+        "4a": "Home", "4b": "R", "4e": "L",
+        "4f": "Right", "50": "Left", "51": "Down", "52": "Up",
+        "65": "Plus", "76": "Home"
+      },
+      "consumer": {
+        "0040": "Home", "0041": "A", "0042": "Up", "0043": "Down",
+        "0044": "Left", "0045": "Right", "0046": "B", "008d": "Plus",
+        "00b0": "A", "00b1": "B", "00b5": "R", "00b6": "L",
+        "00cd": "A", "01bd": "Minus", "0223": "Home", "0224": "B"
+      }
+    }
+  },
+  "device_definition": {
+    "device_type": "switch",
+    "display_name": "Nintendo Switch Pro Controller",
+    "default_commands": [
+      { "name": "DirectionUp", "keyCode": "PLUGIN:switch-pro:Up" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:switch-pro:Down" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:switch-pro:Left" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:switch-pro:Right" },
+      { "name": "A", "keyCode": "PLUGIN:switch-pro:A" },
+      { "name": "B", "keyCode": "PLUGIN:switch-pro:B" },
+      { "name": "X", "keyCode": "PLUGIN:switch-pro:X" },
+      { "name": "Y", "keyCode": "PLUGIN:switch-pro:Y" },
+      { "name": "Select", "keyCode": "PLUGIN:switch-pro:A" },
+      { "name": "Back", "keyCode": "PLUGIN:switch-pro:B" },
+      { "name": "L", "keyCode": "PLUGIN:switch-pro:L" },
+      { "name": "R", "keyCode": "PLUGIN:switch-pro:R" },
+      { "name": "ZL", "keyCode": "PLUGIN:switch-pro:ZL" },
+      { "name": "ZR", "keyCode": "PLUGIN:switch-pro:ZR" },
+      { "name": "LStick", "keyCode": "PLUGIN:switch-pro:LStick" },
+      { "name": "RStick", "keyCode": "PLUGIN:switch-pro:RStick" },
+      { "name": "Plus", "keyCode": "PLUGIN:switch-pro:Plus" },
+      { "name": "Minus", "keyCode": "PLUGIN:switch-pro:Minus" },
+      { "name": "Home", "keyCode": "PLUGIN:switch-pro:Home" },
+      { "name": "Capture", "keyCode": "PLUGIN:switch-pro:Capture" },
+      { "name": "LSL", "keyCode": "PLUGIN:switch-pro:LSL" },
+      { "name": "LSR", "keyCode": "PLUGIN:switch-pro:LSR" },
+      { "name": "RSL", "keyCode": "PLUGIN:switch-pro:RSL" },
+      { "name": "RSR", "keyCode": "PLUGIN:switch-pro:RSR" },
+      { "name": "PairLR", "keyCode": "PLUGIN:switch-pro:LR" },
+      { "name": "Sleep", "keyCode": "PLUGIN:switch-pro:Sleep" },
+      { "name": "PowerOff", "keyCode": "PLUGIN:switch-pro:PowerOff" }
+    ]
+  }
+}
+```
+
+##### Reference example 2: Data-only (`ps3/manifest.json`)
+
+```json
+{
+  "id": "ps3",
+  "name": "PlayStation 3 (BD remote)",
+  "version": "2.0.0",
+  "min_harmony_version": "4.10.0",
+  "kind": "device",
+  "platform": "any",
+  "author": "Harmony-NG Community",
+  "description": "Control a PlayStation 3 over Bluetooth as Sony's BD Remote Control.",
+  "output_definition": {
+    "transport": "classic-hid-device-v1",
+    "code_space": "ps3-bd",
+    "pairing_hint": "On the PS3: Settings > Accessory Settings > Manage Bluetooth Devices > Register New Device, then pair the Hub as a PS3 remote under Bluetooth.",
+    "identity": {
+      "name": "BD Remote Control",
+      "cod": "0x00250c",
+      "vendor_id_source": "usb",
+      "vendor_id": "0x054c",
+      "product_id": "0x0306",
+      "version": "0x0100"
+    },
+    "sdp": {
+      "subclass": "0x0c",
+      "country_code": 33,
+      "virtual_cable": true,
+      "remote_wake": true,
+      "reconnect_initiate": true,
+      "normally_connectable": false,
+      "boot_device": false,
+      "ssr_host_max_latency": "0xffff",
+      "ssr_host_min_timeout": "0xffff",
+      "supervision_timeout": 8000,
+      "hid_descriptor_hex": "05010905a1018501150026ff007508950b0600ff090181008501950b0901b1008502950b0901b1008503950b0901b1008504950b0901b1008505950b0901b1008506950b0901b100c0"
+    },
+    "pairing": {
+      "security_exempt": true,
+      "keep_bond": false,
+      "pin": "0000",
+      "inquiry": "limited"
+    },
+    "link": {
+      "auto_reconnect": true,
+      "drop_acl_on_disconnect": false,
+      "default_hold_ms": 40
+    },
+    "max_report_bytes": 13,
+    "idle_report": "a101000000ffffffffffff0005",
+    "key_reports": {
+      "00": "a10100000000ffffffffff0105",
+      "01": "a10100000001ffffffffff0105",
+      "02": "a10100000002ffffffffff0105",
+      "03": "a10100000003ffffffffff0105",
+      "04": "a10100000004ffffffffff0105",
+      "05": "a10100000005ffffffffff0105",
+      "06": "a10100000006ffffffffff0105",
+      "07": "a10100000007ffffffffff0105",
+      "08": "a10100000008ffffffffff0105",
+      "09": "a10100000009ffffffffff0105",
+      "0b": "a1010000080bffffffffff0105",
+      "0e": "a1010000000effffffffff0105",
+      "0f": "a1010000000fffffffffff0105",
+      "16": "a10100000016ffffffffff0105",
+      "1a": "a1010000001affffffffff0105",
+      "28": "a10100000028ffffffffff0105",
+      "30": "a10100000030ffffffffff0105",
+      "31": "a10100000031ffffffffff0105",
+      "32": "a10100000032ffffffffff0105",
+      "33": "a10100000033ffffffffff0105",
+      "34": "a10100000034ffffffffff0105",
+      "38": "a10100000038ffffffffff0105",
+      "39": "a10100000039ffffffffff0105",
+      "40": "a10100000040ffffffffff0105",
+      "43": "a10100000143ffffffffff0105",
+      "50": "a10101000050ffffffffff0105",
+      "51": "a10102000051ffffffffff0105",
+      "52": "a10104000052ffffffffff0105",
+      "53": "a10108000053ffffffffff0105",
+      "54": "a10110000054ffffffffff0105",
+      "55": "a10120000055ffffffffff0105",
+      "56": "a10140000056ffffffffff0105",
+      "57": "a10180000057ffffffffff0105",
+      "58": "a10100010058ffffffffff0105",
+      "59": "a10100020059ffffffffff0105",
+      "5a": "a1010004005affffffffff0105",
+      "5b": "a1010008005bffffffffff0105",
+      "5c": "a1010010005cffffffffff0105",
+      "5d": "a1010020005dffffffffff0105",
+      "5e": "a1010040005effffffffff0105",
+      "5f": "a1010080005fffffffffff0105",
+      "60": "a10100000060ffffffffff0105",
+      "61": "a10100000061ffffffffff0105",
+      "63": "a10100000063ffffffffff0105",
+      "64": "a10100000064ffffffffff0105",
+      "65": "a10100000065ffffffffff0105",
+      "70": "a10100000070ffffffffff0105",
+      "80": "a10100000080ffffffffff0105",
+      "81": "a10100000081ffffffffff0105",
+      "82": "a10100000082ffffffffff0105",
+      "83": "a10100000083ffffffffff0105"
+    },
+    "key_map": {
+      "keyboard": {
+        "1e": "00", "1f": "01", "20": "02", "21": "03", "22": "04",
+        "23": "05", "24": "06", "25": "07", "26": "08", "27": "09",
+        "28": "0b", "29": "0e", "2a": "0e", "4a": "43",
+        "4f": "55", "50": "57", "51": "56", "52": "54",
+        "65": "40", "76": "40"
+      },
+      "consumer": {
+        "0030": "43", "0040": "40", "0061": "63",
+        "0069": "81", "006a": "82", "006b": "80", "006c": "83",
+        "008d": "40", "00b0": "32", "00b1": "39", "00b3": "34",
+        "00b4": "33", "00b5": "31", "00b6": "30", "00b7": "38",
+        "00b8": "16", "00cd": "39", "01bd": "70", "0223": "43",
+        "0224": "0e"
+      }
+    }
+  },
+  "device_definition": {
+    "device_type": "ps3",
+    "display_name": "PlayStation 3",
+    "default_commands": [
+      { "name": "PS", "keyCode": "PLUGIN:ps3:43" },
+      { "name": "DirectionUp", "keyCode": "PLUGIN:ps3:54" },
+      { "name": "DirectionDown", "keyCode": "PLUGIN:ps3:56" },
+      { "name": "DirectionLeft", "keyCode": "PLUGIN:ps3:57" },
+      { "name": "DirectionRight", "keyCode": "PLUGIN:ps3:55" },
+      { "name": "Select", "keyCode": "PLUGIN:ps3:0b" },
+      { "name": "Circle", "keyCode": "PLUGIN:ps3:5d" },
+      { "name": "Start", "keyCode": "PLUGIN:ps3:53" },
+      { "name": "SelectButton", "keyCode": "PLUGIN:ps3:50" },
+      { "name": "Triangle", "keyCode": "PLUGIN:ps3:5c" },
+      { "name": "Cross", "keyCode": "PLUGIN:ps3:5e" },
+      { "name": "Square", "keyCode": "PLUGIN:ps3:5f" },
+      { "name": "L1", "keyCode": "PLUGIN:ps3:5a" },
+      { "name": "R1", "keyCode": "PLUGIN:ps3:5b" },
+      { "name": "L2", "keyCode": "PLUGIN:ps3:58" },
+      { "name": "R2", "keyCode": "PLUGIN:ps3:59" },
+      { "name": "L3", "keyCode": "PLUGIN:ps3:51" },
+      { "name": "R3", "keyCode": "PLUGIN:ps3:52" },
+      { "name": "Play", "keyCode": "PLUGIN:ps3:32" },
+      { "name": "Pause", "keyCode": "PLUGIN:ps3:39" },
+      { "name": "Stop", "keyCode": "PLUGIN:ps3:38" },
+      { "name": "Rewind", "keyCode": "PLUGIN:ps3:33" },
+      { "name": "FastForward", "keyCode": "PLUGIN:ps3:34" },
+      { "name": "PreviousTrack", "keyCode": "PLUGIN:ps3:30" },
+      { "name": "NextTrack", "keyCode": "PLUGIN:ps3:31" },
+      { "name": "StepBack", "keyCode": "PLUGIN:ps3:60" },
+      { "name": "StepForward", "keyCode": "PLUGIN:ps3:61" },
+      { "name": "TopMenu", "keyCode": "PLUGIN:ps3:1a" },
+      { "name": "PopUpMenu", "keyCode": "PLUGIN:ps3:40" },
+      { "name": "Return", "keyCode": "PLUGIN:ps3:0e" },
+      { "name": "Eject", "keyCode": "PLUGIN:ps3:16" },
+      { "name": "Display", "keyCode": "PLUGIN:ps3:70" },
+      { "name": "Subtitle", "keyCode": "PLUGIN:ps3:63" },
+      { "name": "Audio", "keyCode": "PLUGIN:ps3:64" },
+      { "name": "Angle", "keyCode": "PLUGIN:ps3:65" },
+      { "name": "Time", "keyCode": "PLUGIN:ps3:28" },
+      { "name": "Clear", "keyCode": "PLUGIN:ps3:0f" },
+      { "name": "Red", "keyCode": "PLUGIN:ps3:81" },
+      { "name": "Green", "keyCode": "PLUGIN:ps3:82" },
+      { "name": "Yellow", "keyCode": "PLUGIN:ps3:83" },
+      { "name": "Blue", "keyCode": "PLUGIN:ps3:80" },
+      { "name": "Number1", "keyCode": "PLUGIN:ps3:00" },
+      { "name": "Number2", "keyCode": "PLUGIN:ps3:01" },
+      { "name": "Number3", "keyCode": "PLUGIN:ps3:02" },
+      { "name": "Number4", "keyCode": "PLUGIN:ps3:03" },
+      { "name": "Number5", "keyCode": "PLUGIN:ps3:04" },
+      { "name": "Number6", "keyCode": "PLUGIN:ps3:05" },
+      { "name": "Number7", "keyCode": "PLUGIN:ps3:06" },
+      { "name": "Number8", "keyCode": "PLUGIN:ps3:07" },
+      { "name": "Number9", "keyCode": "PLUGIN:ps3:08" },
+      { "name": "Number0", "keyCode": "PLUGIN:ps3:09" }
+    ]
+  }
+}
+```
+
 #### App themes
 
 An **app theme** is a data-only plugin (`"platform": "any"`) whose archive contains only `manifest.json`: the colours, and optionally the corner radii, of the Hub's web and mobile app (`app/ui`). It is the `app_theme` object:

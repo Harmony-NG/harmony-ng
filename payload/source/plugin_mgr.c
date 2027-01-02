@@ -647,9 +647,23 @@ static int is_plugin_enabled(const char *plugin_id);
 static int is_stopped_by_request(const char *plugin_id);
 static int is_official_repo_url(const char *url);
 
-/* An output plugin is data only too: a device the Hub drives on its own transport (plugin_defs.h) */
+/* A data-only output plugin: bluetooth-bd-v1, or classic-hid-device-v1 without an entrypoint. */
 static int is_output_manifest(const cJSON *m) {
-    return cJSON_GetObjectItemCaseSensitive(m, "output_definition") != NULL;
+    const cJSON *od = cJSON_GetObjectItemCaseSensitive(m, "output_definition");
+    if (!od) return 0;
+    if (classic_hid_is_device_manifest(m) && cJSON_GetObjectItemCaseSensitive(m, "entrypoint")) return 0;
+    return 1;
+}
+
+static int is_classic_hid_manifest(const cJSON *m) {
+    return m && classic_hid_is_device_manifest(m);
+}
+
+static int installed_classic_hid(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int ch = m && is_classic_hid_manifest(m);
+    cJSON_Delete(m);
+    return ch;
 }
 
 static int installed_output(const char *plugin_id) {
@@ -676,27 +690,37 @@ static int installed_app_theme(const char *plugin_id) {
 static pthread_mutex_t s_output_lock = PTHREAD_MUTEX_INITIALIZER;
 static char (*s_output_ids)[64];
 static int s_output_n;
+static char (*s_classic_hid_ids)[64];
+static int s_classic_hid_n;
 
-static int output_id_index_locked(const char *plugin_id) {
-    for (int i = 0; i < s_output_n; i++) {
-        if (strcmp(s_output_ids[i], plugin_id) == 0) return i;
+static int id_list_index_locked(char (*list)[64], int n, const char *plugin_id) {
+    for (int i = 0; i < n; i++) {
+        if (strcmp(list[i], plugin_id) == 0) return i;
     }
     return -1;
 }
 
-static void output_ids_refresh(const char *plugin_id) {
-    int output = installed_output(plugin_id);
-    pthread_mutex_lock(&s_output_lock);
-    int i = output_id_index_locked(plugin_id);
-    if (output && i < 0) {
-        char (*grown)[64] = realloc(s_output_ids, (size_t)(s_output_n + 1) * sizeof(*s_output_ids));
+static void id_list_set_locked(char (**list)[64], int *n, const char *plugin_id, int want) {
+    int i = id_list_index_locked(*list, *n, plugin_id);
+    if (want && i < 0) {
+        char (*grown)[64] = realloc(*list, (size_t)(*n + 1) * sizeof(**list));
         if (grown) {
-            s_output_ids = grown;
-            snprintf(s_output_ids[s_output_n++], sizeof(*s_output_ids), "%s", plugin_id);
+            *list = grown;
+            snprintf((*list)[(*n)++], sizeof(**list), "%s", plugin_id);
         }
-    } else if (!output && i >= 0) {
-        if (i != --s_output_n) memcpy(s_output_ids[i], s_output_ids[s_output_n], sizeof(*s_output_ids));
+    } else if (!want && i >= 0) {
+        if (i != --(*n)) memcpy((*list)[i], (*list)[*n], sizeof(**list));
     }
+}
+
+static void output_ids_refresh(const char *plugin_id) {
+    cJSON *m = installed_manifest(plugin_id);
+    int output = m && is_output_manifest(m);
+    int classic_hid = m && is_classic_hid_manifest(m);
+    cJSON_Delete(m);
+    pthread_mutex_lock(&s_output_lock);
+    id_list_set_locked(&s_output_ids, &s_output_n, plugin_id, output);
+    id_list_set_locked(&s_classic_hid_ids, &s_classic_hid_n, plugin_id, classic_hid);
     pthread_mutex_unlock(&s_output_lock);
 }
 
@@ -739,10 +763,20 @@ int plugin_mgr_takes_apps(const char *plugin_id) {
 int plugin_mgr_output_plugin_state(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
     pthread_mutex_lock(&s_output_lock);
-    int output = output_id_index_locked(plugin_id) >= 0;
+    int output = id_list_index_locked(s_output_ids, s_output_n, plugin_id) >= 0;
     pthread_mutex_unlock(&s_output_lock);
     if (!output) return 0;
     return (is_plugin_enabled(plugin_id) && !is_stopped_by_request(plugin_id)) ? 1 : -1;
+}
+
+int plugin_mgr_classic_hid_device_state(const char *plugin_id) {
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    pthread_mutex_lock(&s_output_lock);
+    int ch = id_list_index_locked(s_classic_hid_ids, s_classic_hid_n, plugin_id) >= 0;
+    pthread_mutex_unlock(&s_output_lock);
+    if (!ch) return 0;
+    if (!is_plugin_enabled(plugin_id) || is_stopped_by_request(plugin_id)) return -1;
+    return plugin_mgr_is_running(plugin_id) ? 1 : -1;
 }
 
 int plugin_mgr_classic_input(char *id, size_t cap) {
@@ -1676,6 +1710,42 @@ static int start_classic_input(const char *plugin_id) {
     return 0;
 }
 
+static int publish_classic_hid_device(const char *plugin_id) {
+    if (!is_plugin_enabled(plugin_id)) return -1;
+    cJSON *m = installed_manifest(plugin_id);
+    classic_hid_device_t *def = (classic_hid_device_t *)calloc(1, sizeof(*def));
+    if (!def) {
+        cJSON_Delete(m);
+        return -1;
+    }
+    const char *why = NULL;
+    int ok = m && is_classic_hid_manifest(m) &&
+             plugin_mgr_platform_ok(m, NULL, 0) == 0 &&
+             plugin_mgr_version_ok(m, NULL, 0) == 0 &&
+             classic_hid_device_parse(m, def, &why);
+    cJSON_Delete(m);
+    if (!ok) {
+        free(def);
+        return -1;
+    }
+    mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
+    mkdir(CLASSIC_HID_DEVICES_DIR, 0755);
+    char bpath[256];
+    int rc = -1;
+    if (classic_hid_bin_path(plugin_id, bpath, sizeof(bpath)) == 0 &&
+        atomic_file_write(bpath, def, sizeof(*def)) == 0) {
+        rc = 0;
+    }
+    free(def);
+    return rc;
+}
+
+static void unpublish_classic_hid_device(const char *plugin_id) {
+    char bpath[256], hsock[160];
+    if (classic_hid_bin_path(plugin_id, bpath, sizeof(bpath)) == 0) unlink(bpath);
+    if (classic_hid_socket_path(plugin_id, hsock, sizeof(hsock)) == 0) unlink(hsock);
+}
+
 static int stop_classic_input(const char *plugin_id) {
     int rc = 0;
     pthread_mutex_lock(&s_classic_lock);
@@ -1727,11 +1797,14 @@ static int do_start(const char *plugin_id) {
     }
     if (installed_output(plugin_id) || installed_app_theme(plugin_id)) {
         if (!is_plugin_enabled(plugin_id)) return -1;
+        if (installed_classic_hid(plugin_id) && publish_classic_hid_device(plugin_id) != 0) return -1;
         char marker[256];
         stopped_marker_path(plugin_id, marker, sizeof(marker));
         unlink(marker);
         return 0;
     }
+    int is_ch = installed_classic_hid(plugin_id);
+    if (is_ch && publish_classic_hid_device(plugin_id) != 0) return -1;
     if (running_pid(plugin_id) > 0) return 0;
     /* what an earlier instance left: else each restart of a plugin that forks added a copy */
     sweep_leftovers(plugin_id, 0);
@@ -1775,11 +1848,17 @@ static int do_start(const char *plugin_id) {
     snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, plugin_id);
     if (access(exe, X_OK) != 0) return -1;
 
-    char e_id[96], e_sock[160], e_hub_sock[160], e_data[288];
+    char e_id[96], e_sock[160], e_hub_sock[160], e_data[288], e_hid_sock[192];
+    char hid_sock_path[160];
     snprintf(e_id, sizeof(e_id), "HARMONY_PLUGIN_ID=%s", plugin_id);
     snprintf(e_sock, sizeof(e_sock), "HARMONY_SOCKET=%s", sock_path);
     snprintf(e_hub_sock, sizeof(e_hub_sock), "HARMONY_HUB_SOCKET=%s/hub.sock", HARMONY_PLUGINS_RUN_DIR);
     snprintf(e_data, sizeof(e_data), "HARMONY_PLUGIN_DATA=%s", data_dir);
+    if (is_ch && classic_hid_socket_path(plugin_id, hid_sock_path, sizeof(hid_sock_path)) == 0) {
+        snprintf(e_hid_sock, sizeof(e_hid_sock), "HARMONY_HID_SOCKET=%s", hid_sock_path);
+    } else {
+        e_hid_sock[0] = '\0';
+    }
     unsigned events, all;
     int apps;
     char ev_names[192], e_events[sizeof(ev_names) + 16]; /* 8 names of at most 18 characters */
@@ -1789,7 +1868,7 @@ static int do_start(const char *plugin_id) {
     if (!s_env_path || !s_env_ldpath) return -1;
     size_t n_env = 0;
     while (s_base_env && s_base_env[n_env]) n_env++;
-    char **envp = calloc(n_env + 9, sizeof(char *));
+    char **envp = calloc(n_env + 10, sizeof(char *));
     if (!envp) return -1;
     size_t k = 0;
     for (size_t i = 0; i < n_env; i++) envp[k++] = s_base_env[i];
@@ -1799,6 +1878,7 @@ static int do_start(const char *plugin_id) {
     envp[k++] = e_sock;
     envp[k++] = e_hub_sock;
     envp[k++] = e_data;
+    if (e_hid_sock[0]) envp[k++] = e_hid_sock;
     if (on_demand) envp[k++] = (char *)"HARMONY_ON_DEMAND=1";
     if (events) envp[k++] = e_events;
     envp[k] = NULL;
@@ -1923,6 +2003,7 @@ static int do_stop(const char *plugin_id) {
     if (pid <= 0 && access(plug_dir, F_OK) != 0) return PLUGIN_ERR_NOT_FOUND;
     write_stopped_marker(plugin_id);
     if (installed_remote(plugin_id)) return stop_classic_input(plugin_id);
+    if (installed_classic_hid(plugin_id)) unpublish_classic_hid_device(plugin_id);
     if (installed_output(plugin_id) || installed_app_theme(plugin_id)) return 0;
 
     char sock_path[128];
@@ -2053,6 +2134,7 @@ int plugin_mgr_uninstall(const char *plugin_id) {
     }
     delete_dir_recursive(plug_dir);
     meta_remove(plugin_id);
+    unpublish_classic_hid_device(plugin_id);
     output_ids_refresh(plugin_id);
     busy_drop(plugin_id);
     ipv6_marker_refresh();
@@ -2367,6 +2449,10 @@ int plugin_mgr_init(void) {
         if (de->d_name[0] == '.') continue;
         if (!is_safe_plugin_id(de->d_name)) continue;
         output_ids_refresh(de->d_name);
+        if (installed_classic_hid(de->d_name) && is_plugin_enabled(de->d_name) &&
+            !is_stopped_by_request(de->d_name)) {
+            publish_classic_hid_device(de->d_name);
+        }
         if (is_plugin_enabled(de->d_name) && !is_plugin_on_demand_disk(de->d_name) &&
             !plugin_mgr_is_running(de->d_name) &&
             (installed_remote(de->d_name) || should_autostart(de->d_name))) {
@@ -2929,6 +3015,13 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             }
         }
         return 0;
+    }
+    if (is_classic_hid_manifest(m) && !is_output_manifest(m)) {
+        const char *why = NULL;
+        if (!output_definition_ok(m, &why)) {
+            if (err_msg) snprintf(err_msg, err_msg_sz, "%s", why);
+            return -1;
+        }
     }
     const cJSON *j_ep = cJSON_GetObjectItemCaseSensitive(m, "entrypoint");
     if (!cJSON_IsString(j_ep) || !is_safe_rel_path(j_ep->valuestring) ||

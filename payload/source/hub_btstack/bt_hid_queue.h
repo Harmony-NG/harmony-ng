@@ -31,6 +31,12 @@ void hidq_init(hidq_send_fn send, hidq_request_fn request, hidq_log_fn log);
 typedef void (*hidq_done_fn)(uint32_t tag, int ok, const char *why);
 void hidq_set_done(hidq_done_fn done);
 
+/* Optional per-cid rule for non-zero neutral/release reports (e.g. classic-hid-device-v1
+ * plugins declaring idle_report + optional idle_mask). Returns 1 if report is a release,
+ * 0 if not, -1 if no custom rule applies to cid (falls back to hidq_is_release). */
+typedef int (*hidq_release_fn)(uint16_t cid, const uint8_t *report, uint16_t len);
+void hidq_set_release_fn(hidq_release_fn fn);
+
 /* Sends the report, or queues it when the stack refuses it or reports are already waiting */
 void hidq_send(uint16_t cid, const uint8_t *report, uint16_t len, uint32_t now_ms);
 /* The same, with a tag (0: none) that the done callback gets when the report is sent or dropped */
@@ -51,8 +57,9 @@ unsigned hidq_waits(void);   /* reports that had to wait, since start */
 unsigned hidq_dropped(void); /* reports dropped because a queue was full, since start */
 
 /* A release report: everything after the report id is zero. Holds for the reports of the
- * Hub's HID descriptor (keyboard, consumer, mouse: no key and no button = all zero); a report
- * added later whose idle state is not all zero needs its own rule here. */
+ * Hub's HID descriptor (keyboard, consumer, mouse: no key and no button = all zero);
+ * hidq_is_release_for() also checks the per-cid hook for non-zero idle reports. */
 int hidq_is_release(const uint8_t *report, uint16_t len);
+int hidq_is_release_for(uint16_t cid, const uint8_t *report, uint16_t len);
 
 #endif

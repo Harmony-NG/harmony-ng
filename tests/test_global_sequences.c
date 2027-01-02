@@ -32,6 +32,7 @@ __thread int g_timed_hold = 0;
 void hw_ir_hold_next_press_for(uint32_t ms) { (void)ms; }
 uint32_t hw_last_send_wait_ms(void) { return 0; }
 int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
+int plugin_mgr_classic_hid_device_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 typedef struct {
     char dev[32];

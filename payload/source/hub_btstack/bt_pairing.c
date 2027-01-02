@@ -8,6 +8,7 @@
 #include "bt_pin.h"
 #include "bt_ps3.h"
 #include "bt_classic_input.h"
+#include "bt_classic_dev.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
 #include "bt_identity.h"
@@ -75,17 +76,44 @@ uint8_t target_host_profile(void) {
     return BT_PROFILE_KEYBOARD;
 }
 
-/* addr's line in BT_PROFILES_FILE: "<addr> ps3", or "<addr> <paired pages> [<pages on>]"
- * ("kbd+media", the pages on only when fewer than paired); tok2 "" when there is none */
-static bool host_line_load(const bd_addr_t addr, char tok[16], char tok2[16]) {
+bool target_host_profile_plugin(char *out, size_t outsz) {
+    if (!out || outsz == 0) return false;
+    out[0] = '\0';
+    const host_conn_t *h = NULL;
+    if (g_active_host_idx >= 0 && g_active_host_idx < MAX_HOST_CONNS) {
+        h = &g_hosts[g_active_host_idx];
+    } else {
+        uint16_t cid = get_target_host_hid_cid();
+        for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
+            if (g_hosts[i].connected && g_hosts[i].hid_cid == cid) { h = &g_hosts[i]; break; }
+        }
+    }
+    if (h && h->profile == BT_PROFILE_PLUGIN && h->profile_plugin[0]) {
+        snprintf(out, outsz, "%s", h->profile_plugin);
+        return true;
+    }
+    return false;
+}
+
+static bool host_is_dormant_plugin(const bd_addr_t addr) {
+    char pid[64];
+    if (host_profile_plugin_load(addr, pid, sizeof(pid))) {
+        return !bt_classic_dev_active(pid);
+    }
+    return false;
+}
+
+/* addr's line in BT_PROFILES_FILE: "<addr> ps3", "<addr> plugin:<id>", or "<addr> <paired pages>
+ * [<pages on>]" ("kbd+media", the pages on only when fewer than paired); tok2 "" when none */
+static bool host_line_load(const bd_addr_t addr, char tok[72], char tok2[16]) {
     bool found = false;
     FILE *f = fopen(BT_PROFILES_FILE, "r");
     if (!f) return false;
-    char line[64];
+    char line[128];
     while (fgets(line, sizeof(line), f)) {
-        char a[18], name[16], name2[16] = "";
+        char a[18], name[72], name2[16] = "";
         bd_addr_t la;
-        if (sscanf(line, "%17s %15s %15s", a, name, name2) >= 2 && parse_bd_addr(a, la) && memcmp(la, addr, 6) == 0) {
+        if (sscanf(line, "%17s %71s %15s", a, name, name2) >= 2 && parse_bd_addr(a, la) && memcmp(la, addr, 6) == 0) {
             memcpy(tok, name, sizeof(name));
             memcpy(tok2, name2, sizeof(name2));
             found = true;
@@ -95,8 +123,12 @@ static bool host_line_load(const bd_addr_t addr, char tok[16], char tok2[16]) {
     return found;
 }
 
+static bool host_token_is_plugin(const char *tok) {
+    return tok && strncmp(tok, "plugin:", 7) == 0 && tok[7] != '\0' && strlen(tok + 7) < 64;
+}
+
 static bool host_token_valid(const char *tok) {
-    return bt_profile_from_name(tok) >= 0 || bt_pages_from_str(tok) >= 0;
+    return host_token_is_plugin(tok) || bt_profile_from_name(tok) >= 0 || bt_pages_from_str(tok) >= 0;
 }
 
 uint8_t host_pages_effective(const host_conn_t *h) {
@@ -130,19 +162,32 @@ uint32_t target_host_key_hold_ms(void) {
 }
 
 uint8_t host_profile_load(const bd_addr_t addr) {
-    char tok[16], tok2[16];
-    if (host_line_load(addr, tok, tok2) && bt_profile_from_name(tok) == BT_PROFILE_PS3) return BT_PROFILE_PS3;
+    char tok[72], tok2[16];
+    if (!host_line_load(addr, tok, tok2)) return BT_PROFILE_KEYBOARD;
+    if (host_token_is_plugin(tok)) return BT_PROFILE_PLUGIN;
+    if (bt_profile_from_name(tok) == BT_PROFILE_PS3) return BT_PROFILE_PS3;
     return BT_PROFILE_KEYBOARD;
 }
 
+bool host_profile_plugin_load(const bd_addr_t addr, char *out, size_t outsz) {
+    if (!out || outsz == 0) return false;
+    out[0] = '\0';
+    char tok[72], tok2[16];
+    if (host_line_load(addr, tok, tok2) && host_token_is_plugin(tok)) {
+        snprintf(out, outsz, "%s", tok + 7);
+        return true;
+    }
+    return false;
+}
+
 uint8_t host_paired_pages_load(const bd_addr_t addr) {
-    char tok[16], tok2[16];
+    char tok[72], tok2[16];
     int p = host_line_load(addr, tok, tok2) ? bt_pages_from_str(tok) : -1;
     return p > 0 ? (uint8_t)p : BT_PAGES_ALL;
 }
 
 uint8_t host_pages_load(const bd_addr_t addr) {
-    char tok[16], tok2[16];
+    char tok[72], tok2[16];
     if (!host_line_load(addr, tok, tok2)) return BT_PAGES_ALL;
     int paired = bt_pages_from_str(tok);
     int on = tok2[0] ? bt_pages_from_str(tok2) : -1;
@@ -154,21 +199,20 @@ void host_profile_save(const bd_addr_t addr, uint8_t profile) {
     host_mode_save(addr, profile, BT_PAGES_ALL, BT_PAGES_ALL);
 }
 
-void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages) {
+static void host_mode_write(const bd_addr_t addr, uint8_t profile, const char *plugin_id,
+                            uint8_t paired, uint8_t pages) {
     /* the other hosts' lines stay; this host's line is replaced, or dropped for the keyboard
      * with every page */
-    /* a line is at most "<addr> kbd+media+mouse kbd+media+mouse\n" (51 bytes): room for 16
-     * hosts and this one; a line that would not leave room for this host's own is dropped whole */
-    enum { HOST_LINE_MAX = 64 };
+    enum { HOST_LINE_MAX = 128 };
     char out[17 * HOST_LINE_MAX + 1] = "";
     size_t used = 0;
     FILE *f = fopen(BT_PROFILES_FILE, "r");
     if (f) {
         char line[HOST_LINE_MAX];
         while (fgets(line, sizeof(line), f)) {
-            char a[18], name[16], name2[16] = "", one[HOST_LINE_MAX];
+            char a[18], name[72], name2[16] = "", one[HOST_LINE_MAX];
             bd_addr_t la;
-            if (sscanf(line, "%17s %15s %15s", a, name, name2) < 2 || !parse_bd_addr(a, la) || !host_token_valid(name)) continue;
+            if (sscanf(line, "%17s %71s %15s", a, name, name2) < 2 || !parse_bd_addr(a, la) || !host_token_valid(name)) continue;
             if (memcmp(la, addr, 6) == 0) continue;
             int n = (name2[0] && bt_pages_from_str(name2) > 0) ? snprintf(one, sizeof(one), "%s %s %s\n", a, name, name2)
                                                                : snprintf(one, sizeof(one), "%s %s\n", a, name);
@@ -183,7 +227,9 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
     pages &= paired;
     if (!pages) pages = paired;
     char pbuf[16], obuf[16];
-    if (profile == BT_PROFILE_PS3) {
+    if (profile == BT_PROFILE_PLUGIN && plugin_id && plugin_id[0]) {
+        used += (size_t)snprintf(out + used, sizeof(out) - used, "%s plugin:%s\n", bd_addr_to_str(addr), plugin_id);
+    } else if (profile == BT_PROFILE_PS3) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", bd_addr_to_str(addr), bt_profile_name(profile));
     } else if (pages != paired) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s %s\n", bd_addr_to_str(addr),
@@ -200,6 +246,14 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
         snprintf(emsg, sizeof(emsg), "Could not save %s", BT_PROFILES_FILE);
         log_msg(emsg);
     }
+}
+
+void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8_t pages) {
+    host_mode_write(addr, profile, NULL, paired, pages);
+}
+
+void host_mode_save_plugin(const bd_addr_t addr, const char *plugin_id) {
+    host_mode_write(addr, BT_PROFILE_PLUGIN, plugin_id, BT_PAGES_ALL, BT_PAGES_ALL);
 }
 
 bool is_any_host_connected(void) {
@@ -308,6 +362,10 @@ void host_close_by_hub(host_conn_t *h) {
     if (!h || !h->hid_cid) return;
     h->hub_close = true;
     hid_device_disconnect(h->hid_cid);
+    if (h->profile == BT_PROFILE_PLUGIN && h->acl_handle != HCI_CON_HANDLE_INVALID &&
+        bt_classic_dev_drop_acl_on_disconnect(h->profile_plugin)) {
+        gap_disconnect(h->acl_handle);
+    }
 }
 
 bool host_manual_disconnect(const bd_addr_t addr) {
@@ -365,6 +423,11 @@ host_conn_t * register_host_target(const bd_addr_t addr, const char *name) {
              * used to call gap_disconnect(0), which can close another device's link */
             g_hosts[i].acl_handle = HCI_CON_HANDLE_INVALID;
             g_hosts[i].profile = host_profile_load(addr);
+            if (g_hosts[i].profile == BT_PROFILE_PLUGIN) {
+                host_profile_plugin_load(addr, g_hosts[i].profile_plugin, sizeof(g_hosts[i].profile_plugin));
+            } else {
+                g_hosts[i].profile_plugin[0] = '\0';
+            }
             g_hosts[i].pages = host_pages_load(addr);
             g_hosts[i].paired_pages = host_paired_pages_load(addr);
             if (name && name[0]) {
@@ -485,8 +548,10 @@ void update_status(const char *state_str) {
             if (memcmp(g_hosts[i].addr, pa, 6) == 0 && !is_placeholder_host_name(g_hosts[i].name)) v.pin_name = g_hosts[i].name;
         }
     }
+    static char s_prof_buf[BT_STATUS_MAX_HOSTS][72];
     for (int i = 0; i < MAX_HOST_CONNS && v.nhosts < BT_STATUS_MAX_HOSTS; i++) {
         if (is_null_bd_addr(g_hosts[i].addr)) continue;
+        int slot_idx = v.nhosts;
         bt_status_host_t *h = &v.hosts[v.nhosts++];
         /* paired = BTstack has a link key for it; hosts known only from devices.json
          * (e.g. after a reset, or migrated from the stock config) have none */
@@ -497,11 +562,20 @@ void update_status(const char *state_str) {
         snprintf(h->addr, sizeof(h->addr), "%s", bd_addr_to_str(g_hosts[i].addr));
         h->name = g_hosts[i].name;
         h->connected = g_hosts[i].connected;
-        /* a PS3 host never has one: it is paired once it registered the BD Remote */
-        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
+        /* a PS3 or security_exempt plugin host never has a link key */
+        bool no_key_ok = g_hosts[i].profile == BT_PROFILE_PS3 ||
+                         (g_hosts[i].profile == BT_PROFILE_PLUGIN &&
+                          bt_classic_dev_security_exempt(g_hosts[i].profile_plugin));
+        h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || no_key_ok;
         h->cid = g_hosts[i].hid_cid;
-        h->profile = bt_profile_name(g_hosts[i].profile);
-        h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
+        if (g_hosts[i].profile == BT_PROFILE_PLUGIN && g_hosts[i].profile_plugin[0]) {
+            snprintf(s_prof_buf[slot_idx], sizeof(s_prof_buf[slot_idx]), "plugin:%s", g_hosts[i].profile_plugin);
+            h->profile = s_prof_buf[slot_idx];
+        } else {
+            h->profile = bt_profile_name(g_hosts[i].profile);
+        }
+        h->pages = (g_hosts[i].profile == BT_PROFILE_PS3 || g_hosts[i].profile == BT_PROFILE_PLUGIN)
+                       ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
         h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;
@@ -1215,7 +1289,13 @@ void host_choose_for_activity(const bd_addr_t addr) {
  * switches itself on when the Hub connects, so it could not be switched off while its activity runs */
 static bool device_auto_reconnect(const cJSON *dev, const bd_addr_t host) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(dev, "btAutoReconnect");
-    if (!j || cJSON_IsNull(j)) return host_profile_load(host) != BT_PROFILE_PS3;
+    if (!j || cJSON_IsNull(j)) {
+        char pid[64];
+        if (host_profile_plugin_load(host, pid, sizeof(pid))) {
+            return bt_classic_dev_auto_reconnect_default(pid);
+        }
+        return host_profile_load(host) != BT_PROFILE_PS3;
+    }
     if (cJSON_IsNumber(j)) return j->valuedouble != 0;
     if (cJSON_IsString(j) && j->valuestring) return atoi(j->valuestring) != 0;
     return !cJSON_IsFalse(j);
@@ -1315,7 +1395,15 @@ bool host_auto_reconnect_disabled(const bd_addr_t host) {
         }
     }
     if (devs) cJSON_Delete(devs);
-    return disabled || (!set && host_profile_load(host) == BT_PROFILE_PS3);
+    if (host_is_dormant_plugin(host)) return true;
+    if (!set) {
+        char pid[64];
+        if (host_profile_plugin_load(host, pid, sizeof(pid))) {
+            return !bt_classic_dev_auto_reconnect_default(pid);
+        }
+        return host_profile_load(host) == BT_PROFILE_PS3;
+    }
+    return disabled;
 }
 
 void host_closed_reconnect(void) {
@@ -1457,6 +1545,16 @@ void try_connect_host_addr(const bd_addr_t addr) {
             snprintf(qmsg, sizeof(qmsg), "Host %s waits: another connection attempt is running", bd_addr_to_str(addr));
             log_msg(qmsg);
         }
+        return;
+    }
+    if (host_is_dormant_plugin(addr)) {
+        char pid[64] = "";
+        host_profile_plugin_load(addr, pid, sizeof(pid));
+        char dmsg[160];
+        snprintf(dmsg, sizeof(dmsg),
+                 "Host %s uses plugin '%s' which is disabled or not installed (dormant); skipping connect",
+                 bd_addr_to_str(addr), pid);
+        log_msg(dmsg);
         return;
     }
     char msg[128];

@@ -1999,6 +1999,19 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                               : NULL;
     if (ir_alt_code) is_plugin = 0;
 
+    /* A classic-hid-device-v1 output plugin (data-only or process-backed) goes over Bluetooth
+     * (hub_btstack handles both modes). Disabled/stopped refuses the send. */
+    int is_classic_hid_cmd = 0;
+    if (!is_macro_cmd && is_plugin && plugin_id[0] && strncasecmp(keycode_str, "PLUGIN:", 7) == 0) {
+        int ch_state = plugin_mgr_classic_hid_device_state(plugin_id);
+        if (ch_state < 0) return -1;
+        if (ch_state > 0) {
+            is_plugin = 0;
+            is_bt = 1;
+            is_classic_hid_cmd = 1;
+        }
+    }
+
     /* The output plugin check of a "PS3:" key below, for a Combined device: its command's transport
      * says plugin, but a data-only output plugin has no process to send it to */
     if (combined && !is_macro_cmd && is_plugin && plugin_id[0] && strncasecmp(keycode_str, "PS3:", 4) == 0) {
@@ -2337,9 +2350,20 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             /* "PS3:<hex>": a Sony BD Remote key code, for a host paired with the PS3 profile */
             unsigned int ps3_code = 0;
             char ps3_end = 0;
-            int ps3_parsed = !hid_parsed && strncasecmp(keycode_str, "PS3:", 4) == 0 &&
+            int ps3_parsed = !is_classic_hid_cmd && !hid_parsed && strncasecmp(keycode_str, "PS3:", 4) == 0 &&
                              sscanf(keycode_str + 4, "%x%c", &ps3_code, &ps3_end) == 1 && ps3_code <= 0xFF;
-            if (ps3_parsed) {
+            if (is_classic_hid_cmd) {
+                if (action == HW_BTN_ACTION_PRESS) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "PLUGIN_DOWN %s %s\n", plugin_id, plug_cmd);
+                } else if (action == HW_BTN_ACTION_RELEASE) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "PLUGIN_UP %s %s\n", plugin_id, plug_cmd);
+                } else if (action == HW_BTN_ACTION_REPEAT) {
+                    pipe_cmd[0] = '\0';
+                    ret = 0;
+                } else {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "PLUGIN %s %s\n", plugin_id, plug_cmd);
+                }
+            } else if (ps3_parsed) {
                 if (action == HW_BTN_ACTION_PRESS) {
                     snprintf(pipe_cmd, sizeof(pipe_cmd), "PS3_DOWN %02X\n", ps3_code);
                 } else if (action == HW_BTN_ACTION_RELEASE) {
@@ -3092,9 +3116,19 @@ static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     if (device_is_combined(dev)) return device_command_transport(dev, cmd) == DEV_TR_BT;
 
     char plugin_id[64];
+    if (strncasecmp(code, "PLUGIN:", 7) == 0) {
+        const char *p = code + 7;
+        const char *colon = strchr(p, ':');
+        if (colon && colon > p && (size_t)(colon - p) < sizeof(plugin_id)) {
+            size_t plen = (size_t)(colon - p);
+            memcpy(plugin_id, p, plen);
+            plugin_id[plen] = '\0';
+            if (plugin_mgr_classic_hid_device_state(plugin_id) != 0) return 1;
+        }
+        return 0;
+    }
     if (plugin_mgr_device_plugin_id(dev, plugin_id, sizeof(plugin_id)) || net_device_kind(dev)) return 0;
-    if (strncasecmp(code, "PLUGIN:", 7) == 0 ||
-        strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
+    if (strncmp(code, BLE_ADV_KEYCODE_PREFIX, BLE_ADV_KEYCODE_PREFIX_LEN) == 0) return 0;
 
     const cJSON *type = cJSON_GetObjectItemCaseSensitive(dev, "type");
     if (cJSON_IsString(type) && type->valuestring &&

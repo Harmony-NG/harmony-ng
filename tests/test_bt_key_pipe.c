@@ -80,6 +80,7 @@ bd_addr_t g_host_addr;
 bool g_host_connected = false;
 bool g_host_pairing = false;
 uint8_t g_pairing_profile = 0;
+char g_pairing_plugin[64] = "";
 uint8_t g_pairing_pages = BT_PAGES_ALL;
 bool g_pairing_keep_bond = false;
 bool g_pairing_new_key_valid = false;
@@ -250,7 +251,16 @@ bool send_host_ps3_code(unsigned int code) { record("ps3 %02x%s", code, g_host_s
 void bt_set_pairing_profile(uint8_t profile) { record("profile %u", profile); }
 void bt_pin_command(const char *cmd) { record("%s", cmd); }
 void bt_pin_pairing_end(void) {}
+#include "classic_hid_defs.h"
 void bt_classic_input_poll(void) {}
+void bt_classic_dev_poll(void) {}
+bool bt_classic_dev_active(const char *plugin_id) { UNUSED(plugin_id); return false; }
+bool bt_classic_dev_security_exempt(const char *plugin_id) { UNUSED(plugin_id); return false; }
+const classic_hid_device_t *bt_classic_dev_get(const char *plugin_id) { UNUSED(plugin_id); return NULL; }
+bool send_host_plugin_key(const char *plugin_id, const char *key_name, uint8_t action, bool hold_mode) {
+    record("plugin %s %s %u %d", plugin_id, key_name, (unsigned)action, (int)hold_mode);
+    return true;
+}
 void bt_classic_input_pair_start(void) { record("classic_input_pair"); }
 void bt_classic_input_forget(void) { record("classic_input_forget"); }
 #include "../payload/source/hub_btstack/bt_ps3.c"

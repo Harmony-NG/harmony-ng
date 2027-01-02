@@ -4300,9 +4300,9 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
-BD Remote Control, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
-`keyboard`, `media`, `mouse`; empty for `ps3`); `host` is the host keys go to. `pin` is legacy PIN pairing
+stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, `ps3` for the BD Remote Control, or `plugin:<id>`
+for a `classic-hid-device-v1` plugin, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
+`keyboard`, `media`, `mouse`; empty for `ps3` and `plugin:<id>`); `host` is the host keys go to. `pin` is legacy PIN pairing
 (section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
 entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
@@ -4365,7 +4365,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
     for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
     PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
-    drops every BD Remote report.
+    drops every BD Remote report. `plugin:<id>` pairs using an installed, active
+    `classic-hid-device-v1` output plugin's manifest identity, SDP record, descriptor, and pairing
+    flags (`docs/PLUGINS.md`).
   - `pages` (default every page; `keyboard` profile only): the HID pages the host gets, of
     `keyboard` (report ID 1), `media` (consumer control: D-pad, volume, playback, ID 2) and
     `mouse` (ID 3). The Hub's SDP record, class of device (keyboard, pointing device, or remote
@@ -4386,9 +4388,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
 - **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard", "pages": ["keyboard", "media"]}`
   (`pages` for the `keyboard` profile, in the shape of the request and of `hosts[].pages`; `keepBond: true` when enabled)
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
-  and `ps3`, `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`, or a
-  non-boolean `keepBond`.
+  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`,
+  `ps3`, or `plugin:<id>` for an active `classic-hid-device-v1` plugin, `pages` that is not a
+  non-empty array of `keyboard`, `media`, `mouse`, or a non-boolean `keepBond`.
 
 ### 6.2a Pairing PIN
 #### `POST /api/bt-pairing-pin`

@@ -4189,9 +4189,8 @@ paths:
                 deviceId: {type: string, description: "Device the paired host is linked to (also accepted as targetDev, which is read first). Required with enable true."}
                 profile:
                   type: string
-                  enum: [keyboard, ps3]
                   default: keyboard
-                  description: "What the Hub pairs as: the keyboard, or ps3 (Sony's BD Remote Control for a PlayStation 3, as the stock firmware did; name is not shown then). The host keeps it (hosts[].profile of GET /api/bt-status)."
+                  description: "What the Hub pairs as: keyboard, ps3 (Sony's BD Remote Control for a PlayStation 3; name is not shown then), or plugin:<id> for an active classic-hid-device-v1 output plugin (docs/PLUGINS.md). The host keeps it (hosts[].profile of GET /api/bt-status)."
                 pages:
                   type: array
                   minItems: 1
@@ -4216,7 +4215,7 @@ paths:
                 pairing: true
                 profile: keyboard
         '400':
-          description: enable true without a device (Target device is required for Bluetooth pairing), a profile other than keyboard and ps3, pages not a non-empty array of keyboard, media, mouse, or non-boolean keepBond
+          description: enable true without a device (Target device is required for Bluetooth pairing), a profile other than keyboard, ps3, or plugin:<id> for an active classic-hid-device-v1 plugin, pages not a non-empty array of keyboard, media, mouse, or non-boolean keepBond
 
   /api/bt-pairing-pin:
     post:

@@ -7,6 +7,7 @@
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
 #include "bt_classic_input.h"
+#include "bt_classic_dev.h"
 #include "bt_reply.h"
 #include "bt_paths.h"
 
@@ -112,6 +113,7 @@ void pairing_mode_off(const char *reason) {
     bt_pin_pairing_end();
     g_pairing_pages = BT_PAGES_ALL;
     g_pairing_keep_bond = false;
+    g_pairing_plugin[0] = '\0';
     bt_set_pairing_profile(BT_PROFILE_KEYBOARD);
     /* A pairing that never happened must not link its device to the next host that connects */
     unlink(BT_PENDING_PAIR_FILE);
@@ -531,6 +533,16 @@ void poll_bthid_fifo(void) {
                 send_host_release_all();
             } else if (strncmp(line, "KEY ", 4) == 0) {
                 send_key_or_name(line + 4, 0);
+            } else if (strncmp(line, "PLUGIN_DOWN ", 12) == 0 || strncmp(line, "PLUGIN_UP ", 10) == 0 ||
+                       strncmp(line, "PLUGIN ", 7) == 0) {
+                uint8_t act = line[6] == '_' ? (line[7] == 'D' ? CLASSIC_HID_ACTION_PRESS : CLASSIC_HID_ACTION_RELEASE)
+                                             : CLASSIC_HID_ACTION_TAP;
+                const char *arg = line + (act == CLASSIC_HID_ACTION_PRESS ? 12 : act == CLASSIC_HID_ACTION_RELEASE ? 10 : 7);
+                while (*arg == ' ') arg++;
+                char pid[64] = "", key[64] = "";
+                if (sscanf(arg, "%63s %63s", pid, key) == 2) {
+                    send_host_plugin_key(pid, key, act, act == CLASSIC_HID_ACTION_PRESS);
+                }
             } else if (strncmp(line, "PS3_DOWN ", 9) == 0 || strncmp(line, "PS3 ", 4) == 0) {
                 /* A BD Remote key code (hex) for a PS3 host; PS3_DOWN holds it until RELEASE */
                 bool hold = line[3] == '_';
@@ -785,6 +797,7 @@ void execute_btstack_cmd(const char *cmd_in) {
          * (default the keyboard with every page, keep_bond=0) */
         uint8_t profile = BT_PROFILE_KEYBOARD;
         uint8_t pages = BT_PAGES_ALL;
+        char plugin_id[64] = "";
         bool keep_bond = false;
         bool seen_profile = false, seen_pages = false, seen_keep_bond = false;
         for (;;) {
@@ -798,12 +811,17 @@ void execute_btstack_cmd(const char *cmd_in) {
             seen_pages |= is_pages;
             seen_keep_bond |= is_keep_bond;
             const char *val = name + (is_profile ? 8 : is_pages ? 6 : 10);
-            char vbuf[24] = "";
+            char vbuf[72] = "";
             size_t n = strcspn(val, " ");
             if (n < sizeof(vbuf)) memcpy(vbuf, val, n);
             if (is_profile) {
-                int p = bt_profile_from_name(vbuf);
-                if (p >= 0) profile = (uint8_t)p;
+                if (strncmp(vbuf, "plugin:", 7) == 0 && vbuf[7] && strlen(vbuf + 7) < sizeof(plugin_id)) {
+                    profile = BT_PROFILE_PLUGIN;
+                    snprintf(plugin_id, sizeof(plugin_id), "%s", vbuf + 7);
+                } else {
+                    int p = bt_profile_from_name(vbuf);
+                    if (p >= 0) profile = (uint8_t)p;
+                }
             } else if (is_pages) {
                 int p = bt_pages_from_str(vbuf);
                 if (p > 0) pages = (uint8_t)p;
@@ -813,15 +831,23 @@ void execute_btstack_cmd(const char *cmd_in) {
             name = (char *)val + n;
             while (*name == ' ') name++;
         }
-        g_pairing_pages = profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : pages;
-        g_pairing_keep_bond = keep_bond;
+        if (profile == BT_PROFILE_PLUGIN && !bt_classic_dev_active(plugin_id)) {
+            char emsg[160];
+            snprintf(emsg, sizeof(emsg), "pair_host_on: plugin '%s' is disabled or not installed; refusing to fall back to keyboard", plugin_id);
+            log_msg(emsg);
+            return;
+        }
+        g_pairing_pages = (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_PLUGIN) ? BT_PAGES_ALL : pages;
+        g_pairing_keep_bond = (profile == BT_PROFILE_PLUGIN && bt_classic_dev_security_exempt(plugin_id)) ? false : keep_bond;
+        if (profile == BT_PROFILE_PLUGIN) snprintf(g_pairing_plugin, sizeof(g_pairing_plugin), "%s", plugin_id);
+        else g_pairing_plugin[0] = '\0';
         if (name[0]) {
             /* set on the controller by bt_set_pairing_profile below */
             strncpy(g_host_name, name, sizeof(g_host_name) - 1);
         }
         g_host_pairing = true;
         g_pairing_new_key_valid = false;
-        /* name, class of device (keyboard + pointing device, or the BD Remote) and SDP records */
+        /* name, class of device (keyboard + pointing device, BD Remote, or plugin) and SDP records */
         bt_set_pairing_profile(profile);
         gap_connectable_control(1);
         gap_discoverable_control(1);
@@ -829,11 +855,15 @@ void execute_btstack_cmd(const char *cmd_in) {
          * pairing request; end it after PAIRING_TIMEOUT_MS */
         s_pairing_started_ms = btstack_run_loop_get_time_ms();
         pairing_timer_arm(PAIRING_TIMEOUT_MS);
-        char msg[128];
+        char msg[192];
         char pstr[24];
-        snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s%s%s, %d s)",
-                 profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name, bt_profile_name(profile),
-                 profile == BT_PROFILE_PS3 ? "" : " ", profile == BT_PROFILE_PS3 ? "" : bt_pages_str(g_pairing_pages, pstr, sizeof(pstr)),
+        const classic_hid_device_t *pdev = (profile == BT_PROFILE_PLUGIN) ? bt_classic_dev_get(plugin_id) : NULL;
+        snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s%s%s%s, %d s)",
+                 pdev ? pdev->name : (profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name),
+                 profile == BT_PROFILE_PLUGIN ? "plugin:" : bt_profile_name(profile),
+                 profile == BT_PROFILE_PLUGIN ? plugin_id : "",
+                 (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_PLUGIN) ? "" : " ",
+                 (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_PLUGIN) ? "" : bt_pages_str(g_pairing_pages, pstr, sizeof(pstr)),
                  PAIRING_TIMEOUT_MS / 1000);
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
@@ -894,8 +924,8 @@ void execute_btstack_cmd(const char *cmd_in) {
             char pmsg[160], pstr[24];
             if (!ph) {
                 log_msg("connect_host: pages= needs a paired host address, ignored");
-            } else if (ph->profile == BT_PROFILE_PS3) {
-                snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a PS3 host, pages= ignored", bd_addr_to_str(tgt));
+            } else if (ph->profile == BT_PROFILE_PS3 || ph->profile == BT_PROFILE_PLUGIN) {
+                snprintf(pmsg, sizeof(pmsg), "connect_host: %s uses a custom profile, pages= ignored", bd_addr_to_str(tgt));
                 log_msg(pmsg);
             } else {
                 /* only pages of the record the host paired with: its descriptor has no other
@@ -1129,6 +1159,7 @@ void cmd_poll_timeout(btstack_timer_source_t *ts) {
         return;
     }
     bt_classic_input_poll();
+    bt_classic_dev_poll();
     check_command_file();
     bt_req_tick(); /* the time limits of the requests (bt_reply.h) */
     btstack_run_loop_remove_timer(ts);

@@ -114,6 +114,7 @@ typedef struct {
     bool manual_disconnect;
     char name[64];
     uint8_t profile;
+    char profile_plugin[64];
     uint8_t pages;
     uint8_t paired_pages;
     bool hub_close;
@@ -138,6 +139,7 @@ extern bd_addr_t g_host_addr;
 extern bool g_host_connected;
 extern bool g_host_pairing;
 extern uint8_t g_pairing_profile;
+extern char g_pairing_plugin[64];
 extern uint8_t g_pairing_pages;
 extern bool g_pairing_new_key_valid;
 extern bd_addr_t g_pairing_new_key_addr;
@@ -217,6 +219,7 @@ static int host_of_cid(uint16_t cid) { return cid >= 0x41 && cid <= 0x44 ? cid -
 /* A test may make the stack refuse every report (BTSTACK_ACL_BUFFERS_FULL, the controller's
  * buffers full): the report queue then keeps them */
 static bool s_fake_refuse_reports;
+#ifndef BT_FAKE_CUSTOM_HID_SEND
 uint8_t hid_device_send_interrupt_message(uint16_t cid, const uint8_t *msg, uint16_t len) {
     if (s_fake_refuse_reports) {
         record("refused %04x", cid);
@@ -231,6 +234,7 @@ uint8_t hid_device_send_interrupt_message(uint16_t cid, const uint8_t *msg, uint
     }
     return 0;
 }
+#endif
 void hid_device_request_can_send_now_event(uint16_t cid) { UNUSED(cid); }
 /* A test may set this to play what BTstack does inside hid_device_disconnect(): for a connection
  * still being set up it reports a failed open at once */
@@ -394,5 +398,9 @@ int gap_inquiry_stop(void) { record("inquiry_stop"); return 0; }
 #define HARMONY_PLUGINS_RUN_DIR TEST_DIR
 #endif
 #include "../payload/source/hub_btstack/bt_classic_input.c"
+#ifndef CLASSIC_HID_DEVICES_DIR
+#define CLASSIC_HID_DEVICES_DIR TEST_DIR "/classic-hid-devices"
+#endif
+#include "../payload/source/hub_btstack/bt_classic_dev.c"
 
 #endif

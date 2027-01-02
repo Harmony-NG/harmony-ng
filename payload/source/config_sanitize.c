@@ -1022,7 +1022,7 @@ static void ha_keep(const cJSON *src, cJSON *dst, const char *const *keys) {
 static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed, int for_import) {
     static const char *const dev_keys[] = {
         "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
-        "hideInDevicesTab", "keepUntilOff", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
+        "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
         "powerOnSequence", "powerOffSequence", "linkedDevices", NULL
     };
     static const char *const cmd_keys[] = {

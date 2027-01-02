@@ -529,6 +529,32 @@ static void t_keep_until_off(void) {
     go("-1");
     run_out();
     check(at("send tv/PowerOff") < 0, "an unused TV is left alone");
+
+    /* Neither C nor D uses the TV. A fresh off report while in C ends retention. */
+    for (int off = 0; off < 2; off++) {
+        from("-1");
+        go("B");
+        run_out();
+        rec_clear();
+        go("C");
+        run_out();
+        check(in("C") && warm_find("tv") >= 0, "C retains the TV from B");
+        if (off) {
+            state("tv", 1); /* confirm B's power on so the following off cannot be a stale report */
+            state("tv", 0);
+        }
+        go("D");
+        run_out();
+        check(in("D") && (warm_find("tv") >= 0) == !off,
+              off ? "D drops the TV reported off" : "D still retains the TV from B");
+        if (!off) check(count("send tv/PowerOn") == 0 && count("send tv/PowerOff") == 0,
+                        "switching through C and D leaves the retained TV on");
+        rec_clear();
+        go("-1");
+        run_out();
+        check(in("-1") && warm_find("tv") < 0 && count("send tv/PowerOff") == !off,
+              off ? "All Off leaves the TV reported off alone" : "All Off after D powers off the TV once");
+    }
     keep_tv = 0;
 }
 

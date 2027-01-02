@@ -459,6 +459,7 @@ ensure_wifi() {
         wifi_ip=$(ifconfig ath0 2>/dev/null | grep 'inet addr' | awk -F: '{print $2}' | awk '{print $1}')
         if [ "$wifi_ip" != "$ETH_IP" ]; then
           log "Configuring static IP $ETH_IP on ath0..."
+          avoid_gadget_conflict "$ETH_IP" "${ETH_NETMASK:-255.255.255.0}"
           ifconfig ath0 "$ETH_IP" netmask "${ETH_NETMASK:-255.255.255.0}" up 2>/dev/null || true
           [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
           write_resolv_conf
@@ -768,6 +769,7 @@ monitor_wifi() {
       log "Restoring static IP $target_ip on ath0..."
       kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
       rm -f /var/run/udhcpc.ath0.pid
+      avoid_gadget_conflict "$target_ip" "${ETH_NETMASK:-255.255.255.0}"
       ifconfig ath0 "$target_ip" netmask "${ETH_NETMASK:-255.255.255.0}" up 2>/dev/null || true
       [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
       send_garp "ath0" "$target_ip"
@@ -777,6 +779,7 @@ monitor_wifi() {
       *:wifi-fallback:*)
         if [ -n "$target_ip" ]; then
           log "Restoring fallback static IP $target_ip on ath0..."
+          avoid_gadget_conflict "$target_ip" "${ETH_NETMASK:-255.255.255.0}"
           ifconfig ath0 "$target_ip" netmask "${ETH_NETMASK:-255.255.255.0}" up 2>/dev/null || true
           send_garp "ath0" "$target_ip"
           return 0
@@ -894,6 +897,14 @@ flush_iface_routes() {
   done
 }
 
+avoid_gadget_conflict() {
+  local ip="$1" mask="${2:-255.255.255.0}" _ug
+  [ -n "$ip" ] && [ -e /sys/class/net/gadget0 ] || return 0
+  for _ug in /usr/lib/kernel6/usb_gadget.sh /cache/kernel6/usb_gadget.sh; do
+    [ -f "$_ug" ] && { sh "$_ug" avoid-conflict "$ip" "$mask"; break; }
+  done
+}
+
 # The BusyBox with arping (the stock one has none), in ARP_BB; empty without one
 find_arping() {
   ARP_BB=""
@@ -936,6 +947,7 @@ migrate_to_ethernet() {
   ifconfig ath0 0.0.0.0 2>/dev/null || true
 
   # Assign IP to Ethernet
+  avoid_gadget_conflict "$target_ip" "$target_mask"
   ifconfig "$eth_if" "$target_ip" netmask "$target_mask" up >> "$LOG" 2>&1
 
 
@@ -993,6 +1005,7 @@ migrate_to_wifi() {
   ensure_wifi
 
   # Assign IP to ath0
+  avoid_gadget_conflict "$target_ip" "$target_mask"
   ifconfig ath0 "$target_ip" netmask "$target_mask" up >> "$LOG" 2>&1
 
   # Explicitly configure default route

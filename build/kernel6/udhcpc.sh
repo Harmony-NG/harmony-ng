@@ -6,6 +6,11 @@ case "$1" in
         rm -f "/tmp/udhcpc.${interface}.mask" 2>/dev/null || true
         ;;
     bound|renew)
+        if [ "$interface" != "gadget0" ]; then
+            for _ug in /usr/lib/kernel6/usb_gadget.sh /cache/kernel6/usb_gadget.sh; do
+                [ -f "$_ug" ] && { sh "$_ug" avoid-conflict "$ip" "${subnet:-255.255.255.0}"; break; }
+            done
+        fi
         ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}" up
         echo "${subnet:-255.255.255.0}" > "/tmp/udhcpc.${interface}.mask" 2>/dev/null || true
         if [ -n "$router" ]; then

@@ -25,11 +25,15 @@
     formatMediaTime,
     getNowPlaying,
     hasMediaControl,
+    MEDIA_REFRESH_DEBOUNCE_MS,
+    MEDIA_SEEK_HOLD_MS,
     MEDIA_WATCH_RENEW_MS,
     mediaCoverPath,
+    mediaSelectionSignature,
     nextRepeatValue,
     resolveNowPlayingView,
     sendMediaControl,
+    type LiveMediaPosition,
   } from '../../lib/services/media';
   import type {
     MediaControlName,
@@ -88,17 +92,32 @@
 
   let snapshot = $state.raw<NowPlayingResponse | null>(null);
   let snapshotAnchorMs = $state(0);
+  let livePos = $state.raw<LiveMediaPosition | null>(null);
+  let seekHold = $state.raw<{
+    device: string;
+    title: string | null;
+    value: number;
+    expiresAt: number;
+  } | null>(null);
   let nowMs = $state(Date.now());
   let failedCoverHash = $state<string | null>(null);
   let dragSeconds = $state<number | null>(null);
   let busy = $state(false);
+  let seekInFlight = false;
+  let pendingSeek: { device: string; value: number } | null = null;
+  let lastLiveMarker: { device: string; elapsed: number | null; elapsedAt: number | null } | null =
+    null;
+  let lastSelectionSig: string | null = null;
+  let lastActivityKey: string | null = null;
+  let activeFetch: AbortController | null = null;
   let pageVisible = $state(
     typeof document === 'undefined' ? true : document.visibilityState !== 'hidden',
   );
 
+  const selectionSig = $derived(mediaSelectionSignature(hub.deviceStates ?? {}));
   const view = $derived(
     hasCap
-      ? resolveNowPlayingView(snapshot, snapshotAnchorMs, hub.deviceStates ?? {}, nowMs)
+      ? resolveNowPlayingView(snapshot, snapshotAnchorMs, hub.deviceStates ?? {}, nowMs, livePos)
       : null,
   );
   const coverPath = $derived(
@@ -112,7 +131,14 @@
       view.duration !== null &&
       view.duration > 0,
   );
-  const shownPos = $derived(dragSeconds ?? view?.position ?? null);
+  const activeSeekHold = $derived.by(() => {
+    if (!seekHold || !view) return null;
+    if (seekHold.device !== view.device || seekHold.title !== view.title) return null;
+    if (nowMs >= seekHold.expiresAt) return null;
+    if (view.position !== null && Math.abs(view.position - seekHold.value) <= 2) return null;
+    return seekHold.value;
+  });
+  const shownPos = $derived(dragSeconds ?? activeSeekHold ?? view?.position ?? null);
   const progressPct = $derived(
     shownPos !== null && view?.duration && view.duration > 0
       ? Math.max(0, Math.min(100, (shownPos / view.duration) * 100))
@@ -153,6 +179,41 @@
         hasMediaControl(view.controls, 'VolumeUp')),
   );
 
+  function fetchNowPlaying(clearOnError: boolean): void {
+    activeFetch?.abort();
+    const controller = new AbortController();
+    activeFetch = controller;
+    getNowPlaying(http, { signal: controller.signal }).then(
+      (data) => {
+        if (controller.signal.aborted) return;
+        const arrivedAt = Date.now();
+        snapshot = data;
+        snapshotAnchorMs = arrivedAt;
+        livePos = null;
+        nowMs = arrivedAt;
+        const dev = data.device;
+        const live = dev ? hub.deviceStates?.[dev] : undefined;
+        lastLiveMarker = dev
+          ? {
+              device: dev,
+              elapsed: typeof live?.elapsed === 'number' ? live.elapsed : null,
+              elapsedAt: typeof live?.elapsedAt === 'number' ? live.elapsedAt : null,
+            }
+          : null;
+      },
+      () => {
+        if (controller.signal.aborted) return;
+        if (clearOnError) {
+          snapshot = null;
+          snapshotAnchorMs = 0;
+          livePos = null;
+          seekHold = null;
+          lastLiveMarker = null;
+        }
+      },
+    );
+  }
+
   // Track document visibility so both `media_watch` and the 1 s clock pause while hidden.
   $effect(() => {
     if (typeof document === 'undefined') return;
@@ -166,21 +227,47 @@
   // Fetch `GET /api/media/now-playing` on capability activation, reconnect, or activity change.
   $effect(() => {
     if (!hasCap || !pageVisible) return;
-    void activityKey;
+    const currentActivity = activityKey;
     void hub.connection;
-    const controller = new AbortController();
-    getNowPlaying(http, { signal: controller.signal }).then(
-      (data) => {
-        if (controller.signal.aborted) return;
-        snapshot = data;
-        snapshotAnchorMs = Date.now();
-        nowMs = snapshotAnchorMs;
-      },
-      () => {
-        // Silent failure: the card simply stays hidden until the next successful read.
-      },
-    );
-    return () => controller.abort();
+    const activityChanged = lastActivityKey !== null && lastActivityKey !== currentActivity;
+    lastActivityKey = currentActivity;
+    lastSelectionSig = untrack(() => selectionSig);
+    fetchNowPlaying(activityChanged);
+    return () => {
+      activeFetch?.abort();
+    };
+  });
+
+  // Re-fetch when any device's selection inputs (playing/title/artist/app/available) change.
+  $effect(() => {
+    if (!hasCap || !pageVisible) return;
+    const sig = selectionSig;
+    if (lastSelectionSig === null || sig === lastSelectionSig) return;
+    lastSelectionSig = sig;
+    const timer = setTimeout(() => fetchNowPlaying(false), MEDIA_REFRESH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  // Anchor live `elapsed` updates to local arrival time (immune to phone vs. Hub clock skew).
+  $effect(() => {
+    if (!hasCap) return;
+    const dev = snapshot?.device;
+    if (!dev) return;
+    const live = hub.deviceStates?.[dev];
+    if (!live || typeof live.elapsed !== 'number' || !Number.isFinite(live.elapsed)) return;
+    const elapsedAt = typeof live.elapsedAt === 'number' ? live.elapsedAt : null;
+    if (
+      lastLiveMarker &&
+      lastLiveMarker.device === dev &&
+      lastLiveMarker.elapsed === live.elapsed &&
+      lastLiveMarker.elapsedAt === elapsedAt
+    ) {
+      return;
+    }
+    const arrivedAt = Date.now();
+    lastLiveMarker = { device: dev, elapsed: live.elapsed, elapsedAt };
+    livePos = { device: dev, position: live.elapsed, anchorMs: arrivedAt };
+    nowMs = arrivedAt;
   });
 
   // WebSocket `media_watch`: active while visible, renewed every 60 s, ended on hide/unmount.
@@ -203,11 +290,14 @@
     };
   });
 
-  // Tick playback clock once per second only while actively playing and visible.
+  // Tick playback clock once per second while actively playing or holding an optimistic seek.
   $effect(() => {
-    if (!view || view.playing !== 'playing' || view.position === null || !pageVisible) return;
+    if (!view || !pageVisible) return;
+    const holding = seekHold !== null && nowMs < seekHold.expiresAt;
+    if ((view.playing !== 'playing' || view.position === null) && !holding) return;
     const timer = setInterval(() => {
       nowMs = Date.now();
+      if (seekHold && nowMs >= seekHold.expiresAt) seekHold = null;
     }, 1000);
     return () => clearInterval(timer);
   });
@@ -231,7 +321,7 @@
       case 'Repeat':
         return t('now_playing.repeat');
       case 'Mute':
-        return view?.muted ? t('now_playing.unmute') : t('now_playing.mute');
+        return t('now_playing.mute');
       case 'VolumeDown':
         return t('now_playing.volume_down');
       case 'VolumeUp':
@@ -243,11 +333,43 @@
     }
   }
 
+  function reportControlError(control: MediaControlName, error: unknown): void {
+    const reason = error instanceof Error ? error.message : String(error);
+    snackbar.show(t('now_playing.control_failed', { control: controlLabel(control), reason }));
+  }
+
+  async function flushSeek(device: string, value: number): Promise<void> {
+    if (seekInFlight) {
+      pendingSeek = { device, value };
+      return;
+    }
+    seekInFlight = true;
+    try {
+      await sendMediaControl(http, { device, control: 'SeekTo', value, live: true });
+    } catch (error) {
+      reportControlError('SeekTo', error);
+    } finally {
+      seekInFlight = false;
+      const next = pendingSeek;
+      pendingSeek = null;
+      if (next) void flushSeek(next.device, next.value);
+    }
+  }
+
   async function sendControl(
     control: MediaControlName,
     extra: Partial<MediaControlRequest> = {},
   ): Promise<void> {
-    if (!view || busy) return;
+    if (!view) return;
+    if (control === 'VolumeUp' || control === 'VolumeDown' || control === 'Mute') {
+      try {
+        await sendMediaControl(http, { device: view.device, control, live: true, ...extra });
+      } catch (error) {
+        reportControlError(control, error);
+      }
+      return;
+    }
+    if (busy) return;
     busy = true;
     try {
       await sendMediaControl(http, {
@@ -257,8 +379,7 @@
         ...extra,
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      snackbar.show(t('now_playing.control_failed', { control: controlLabel(control), reason }));
+      reportControlError(control, error);
     } finally {
       busy = false;
     }
@@ -273,8 +394,16 @@
     const target = event.currentTarget as HTMLInputElement;
     const value = Math.round(Number(target.value));
     dragSeconds = null;
-    if (Number.isFinite(value)) {
-      void sendControl('SeekTo', { value });
+    if (view && Number.isFinite(value)) {
+      const now = Date.now();
+      nowMs = now;
+      seekHold = {
+        device: view.device,
+        title: view.title,
+        value,
+        expiresAt: now + MEDIA_SEEK_HOLD_MS,
+      };
+      void flushSeek(view.device, value);
     }
   }
 </script>
@@ -465,8 +594,8 @@
           <div class="np-volume">
             {#if hasMediaControl(view.controls, 'Mute')}
               <IconButton
-                aria-label={view.muted ? t('now_playing.unmute') : t('now_playing.mute')}
-                title={view.muted ? t('now_playing.unmute') : t('now_playing.mute')}
+                aria-label={t('now_playing.mute')}
+                title={t('now_playing.mute')}
                 aria-pressed={view.muted === true}
                 variant={view.muted ? 'solid' : 'ghost'}
                 onclick={() => void sendControl('Mute', { value: -1 })}

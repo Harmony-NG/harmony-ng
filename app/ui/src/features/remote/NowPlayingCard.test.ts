@@ -235,4 +235,145 @@ describe('NowPlayingCard', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(screen.getByText('1:38')).toBeTruthy();
   });
+
+  it('re-fetches and appears when playback starts after an empty initial answer', async () => {
+    vi.useFakeTimers();
+    const empty = npResponse({ device: null, position: null, state: null });
+    const playing = npResponse();
+    const get = vi.fn().mockResolvedValueOnce(empty).mockResolvedValueOnce(playing);
+    const http = makeHttp(empty);
+    http.get = get;
+
+    const hub = makeHub(['now_playing'], {});
+    const { rerender } = render(NowPlayingCard, {
+      props: { hub, http, snackbar: makeSnackbar() },
+    });
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(screen.queryByText('Teardrop')).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+
+    await rerender({
+      hub: makeHub(['now_playing'], { sonos_living: mediaEntry({ duration: 331 }) }),
+      http,
+      snackbar: makeSnackbar(),
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Teardrop')).toBeTruthy();
+  });
+
+  it('re-fetches and switches to a newly winning device on device_state change', async () => {
+    vi.useFakeTimers();
+    const devA = npResponse({ device: 'tv', state: mediaEntry({ device: 'tv', title: 'Movie' }) });
+    const devB = npResponse({
+      device: 'speaker',
+      state: mediaEntry({ device: 'speaker', title: 'Song' }),
+    });
+    const get = vi.fn().mockResolvedValueOnce(devA).mockResolvedValueOnce(devB);
+    const http = makeHttp(devA);
+    http.get = get;
+
+    const { rerender } = render(NowPlayingCard, {
+      props: {
+        hub: makeHub(['now_playing'], { tv: mediaEntry({ device: 'tv', title: 'Movie' }) }),
+        http,
+        snackbar: makeSnackbar(),
+      },
+    });
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(screen.getByText('Movie')).toBeTruthy();
+
+    await rerender({
+      hub: makeHub(['now_playing'], {
+        tv: mediaEntry({ device: 'tv', title: 'Movie', playing: 'paused' }),
+        speaker: mediaEntry({ device: 'speaker', title: 'Song', playing: 'playing' }),
+      }),
+      http,
+      snackbar: makeSnackbar(),
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Song')).toBeTruthy();
+  });
+
+  it('sends rapid volume taps immediately and queues the latest SeekTo while busy', async () => {
+    const hub = makeHub();
+    const http = makeHttp();
+    const resolvers: Array<() => void> = [];
+    http.post = vi.fn(
+      () =>
+        new Promise<{ ok: boolean; device: string }>((resolve) => {
+          resolvers.push(() => resolve({ ok: true, device: 'sonos_living' }));
+        }),
+    ) as unknown as typeof http.post;
+    render(NowPlayingCard, { props: { hub, http, snackbar: makeSnackbar() } });
+
+    await waitFor(() => expect(screen.getByText('Teardrop')).toBeTruthy());
+
+    // Rapid VolumeUp taps must NOT be dropped while earlier requests are in flight.
+    const volUp = screen.getByRole('button', { name: 'Volume up' });
+    await fireEvent.click(volUp);
+    await fireEvent.click(volUp);
+    await fireEvent.click(volUp);
+    expect(http.post).toHaveBeenCalledTimes(3);
+    resolvers.splice(0).forEach((r) => r());
+
+    // Rapid seeks keep and flush the latest pending value once the first completes.
+    const slider = screen.getByRole('slider', { name: 'Playback position' }) as HTMLInputElement;
+    await fireEvent.change(slider, { target: { value: '120' } });
+    await fireEvent.change(slider, { target: { value: '180' } });
+    await fireEvent.change(slider, { target: { value: '240' } });
+    expect(http.post).toHaveBeenCalledTimes(4);
+    expect(http.post).toHaveBeenLastCalledWith('/api/media/control', {
+      device: 'sonos_living',
+      control: 'SeekTo',
+      value: 120,
+      live: true,
+    });
+    // Optimistic seek hold keeps slider at 240 immediately while awaiting Hub.
+    expect(slider.value).toBe('240');
+
+    resolvers.shift()?.();
+    await waitFor(() => expect(http.post).toHaveBeenCalledTimes(5));
+    expect(http.post).toHaveBeenLastCalledWith('/api/media/control', {
+      device: 'sonos_living',
+      control: 'SeekTo',
+      value: 240,
+      live: true,
+    });
+    resolvers.shift()?.();
+  });
+
+  it('keeps Mute label constant with aria-pressed when muted', async () => {
+    const hub = makeHub();
+    const http = makeHttp(npResponse({ state: mediaEntry({ duration: 331, muted: true }) }));
+    render(NowPlayingCard, { props: { hub, http, snackbar: makeSnackbar() } });
+
+    await waitFor(() => expect(screen.getByText('Teardrop')).toBeTruthy());
+    const muteBtn = screen.getByRole('button', { name: 'Mute' });
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Unmute' })).toBeNull();
+  });
+
+  it('clears the old session when GET fails after an activity change', async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(npResponse())
+      .mockRejectedValueOnce(new Error('network error'));
+    const http = makeHttp();
+    http.get = get;
+
+    const { rerender } = render(NowPlayingCard, {
+      props: { hub: makeHub(), http, snackbar: makeSnackbar() },
+    });
+    await waitFor(() => expect(screen.getByText('Teardrop')).toBeTruthy());
+
+    const nextHub = makeHub();
+    nextHub.activityState = { ...nextHub.activityState, activity: '1002' };
+    await rerender({ hub: nextHub, http, snackbar: makeSnackbar() });
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('Teardrop')).toBeNull());
+  });
 });

@@ -11,6 +11,19 @@ import type { DeviceStates } from './wsProtocol';
 /** Renew `media_watch` every 60 s while visible (docs/NOW_PLAYING_DESIGN.md 5). */
 export const MEDIA_WATCH_RENEW_MS = 60_000;
 
+/** Debounce interval when re-fetching after a device_state selection-input change. */
+export const MEDIA_REFRESH_DEBOUNCE_MS = 150;
+
+/** How long to hold an optimistically committed seek position while waiting for the Hub state. */
+export const MEDIA_SEEK_HOLD_MS = 3000;
+
+/** Locally anchored live playback position (avoids comparing Hub wall clock to browser clock). */
+export interface LiveMediaPosition {
+  device: string;
+  position: number;
+  anchorMs: number;
+}
+
 const COVER_HASH_RE = /^[0-9a-f]{16}$/;
 
 export interface NowPlayingView {
@@ -89,22 +102,40 @@ export function extrapolateMediaPosition(
   return Math.floor(value);
 }
 
-/** Next repeat mode integer for `POST /api/media/control` (0 off, 1 one, 2 all). */
-export function nextRepeatValue(current: 'off' | 'one' | 'all' | null): 0 | 1 | 2 {
+/** Next repeat mode integer for `POST /api/media/control` (-1 cycle when unknown, 0 off, 1 one, 2 all). */
+export function nextRepeatValue(current: 'off' | 'one' | 'all' | null): -1 | 0 | 1 | 2 {
+  if (current === null) return -1;
   if (current === 'off') return 1;
   if (current === 'one') return 2;
   return 0;
 }
 
 /**
+ * Compact signature of the selection inputs across all devices (docs/NOW_PLAYING_DESIGN.md 4).
+ * Ignores smooth `elapsed` changes so the card only re-fetches when selection inputs change.
+ */
+export function mediaSelectionSignature(deviceStates: DeviceStates): string {
+  return Object.keys(deviceStates)
+    .sort()
+    .map((id) => {
+      const e = deviceStates[id];
+      return `${id}|${e.available ? 1 : 0}|${e.playing ?? ''}|${e.title ?? ''}|${e.artist ?? ''}|${e.app ?? ''}`;
+    })
+    .join('\n');
+}
+
+/**
  * Merges the initial `GET /api/media/now-playing` snapshot with live `device_state` updates
- * from the Hub WebSocket. Returns null when nothing is playing or paused.
+ * from the Hub WebSocket. Extrapolation uses local arrival timestamps (`snapshotAnchorMs` and
+ * `livePos.anchorMs`) rather than comparing Hub wall-clock `elapsedAt` against browser `Date.now()`.
+ * Returns null when nothing is playing or paused.
  */
 export function resolveNowPlayingView(
   snapshot: NowPlayingResponse | null,
   snapshotAnchorMs: number,
   deviceStates: DeviceStates,
   nowMs: number,
+  livePos: LiveMediaPosition | null = null,
 ): NowPlayingView | null {
   if (!snapshot?.device || !snapshot.state) return null;
   const live: DeviceStateEntry | undefined = deviceStates[snapshot.device];
@@ -127,17 +158,12 @@ export function resolveNowPlayingView(
       ? durationRaw
       : null;
 
-  // Use live `elapsed` + `elapsedAt` only when the Hub reports a fresh live position with a set clock.
+  // Never compare Hub `elapsedAt` against browser `Date.now()`; use local arrival anchors only.
   let basePos = snapshot.position;
   let anchorMs = snapshotAnchorMs;
-  if (
-    live &&
-    typeof live.elapsed === 'number' &&
-    typeof live.elapsedAt === 'number' &&
-    live.elapsedAt > 0
-  ) {
-    basePos = live.elapsed;
-    anchorMs = live.elapsedAt;
+  if (livePos && livePos.device === snapshot.device && livePos.anchorMs >= snapshotAnchorMs) {
+    basePos = livePos.position;
+    anchorMs = livePos.anchorMs;
   }
   const position = extrapolateMediaPosition(basePos, duration, playing, anchorMs, nowMs);
 

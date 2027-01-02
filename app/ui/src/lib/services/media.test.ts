@@ -5,6 +5,7 @@ import {
   getNowPlaying,
   hasMediaControl,
   mediaCoverPath,
+  mediaSelectionSignature,
   nextRepeatValue,
   resolveNowPlayingView,
   sendMediaControl,
@@ -85,11 +86,49 @@ describe('media service', () => {
     expect(extrapolateMediaPosition(null, 100, 'playing', 1000, 10000)).toBeNull();
   });
 
-  it('cycles repeat values off -> one -> all -> off', () => {
+  it('cycles repeat values null -> -1, off -> one -> all -> off', () => {
+    expect(nextRepeatValue(null)).toBe(-1);
     expect(nextRepeatValue('off')).toBe(1);
     expect(nextRepeatValue('one')).toBe(2);
     expect(nextRepeatValue('all')).toBe(0);
-    expect(nextRepeatValue(null)).toBe(0);
+  });
+
+  it('builds a selection signature that ignores smooth elapsed changes', () => {
+    const base = { sonos_living: entry({ elapsed: 10 }) };
+    const moved = { sonos_living: entry({ elapsed: 42, volume: 0.2 }) };
+    const changed = { sonos_living: entry({ title: 'Angel' }) };
+    expect(mediaSelectionSignature(base)).toBe(mediaSelectionSignature(moved));
+    expect(mediaSelectionSignature(base)).not.toBe(mediaSelectionSignature(changed));
+  });
+
+  it('ignores Hub vs. browser wall-clock skew when extrapolating position', () => {
+    const browserNow = 1_700_000_000_000;
+    const hubClock5MinAhead = browserNow + 5 * 60 * 1000;
+    const snap: NowPlayingResponse = {
+      ok: true,
+      activity: '10',
+      device: 'sonos_living',
+      position: 100,
+      state: entry({ elapsed: 100, elapsedAt: hubClock5MinAhead, duration: 400 }),
+    };
+    const fromSnap = resolveNowPlayingView(
+      snap,
+      browserNow,
+      { sonos_living: entry({ elapsed: 100, elapsedAt: hubClock5MinAhead, duration: 400 }) },
+      browserNow + 4000,
+    );
+    expect(fromSnap?.position).toBe(104);
+
+    const fromLiveArrival = resolveNowPlayingView(
+      snap,
+      browserNow,
+      {
+        sonos_living: entry({ elapsed: 120, elapsedAt: hubClock5MinAhead + 20_000, duration: 400 }),
+      },
+      browserNow + 25_000,
+      { device: 'sonos_living', position: 120, anchorMs: browserNow + 20_000 },
+    );
+    expect(fromLiveArrival?.position).toBe(125);
   });
 
   it('merges live device_state updates and hides idle sessions', () => {

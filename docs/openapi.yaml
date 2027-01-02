@@ -1720,6 +1720,7 @@ paths:
                     defaultInterDeviceDelay: 500
                     powerOnDelay: 1500
                     isPowerAlwaysOn: false
+                    keepUntilOff: true
                     powerOnSequence: []
                     powerOffSequence: []
                     inputs:
@@ -1760,6 +1761,7 @@ paths:
                     defaultInterDeviceDelay: 500
                     powerOnDelay: 1500
                     isPowerAlwaysOn: false
+                    keepUntilOff: true
                     powerOnSequence: []
                     powerOffSequence: []
                     inputs:
@@ -1816,6 +1818,14 @@ paths:
                 icon: {oneOf: [{type: string}, {type: integer}]}
                 powerOnDelay: {type: integer}
                 isPowerAlwaysOn: {type: boolean}
+                keepUntilOff:
+                  type: boolean
+                  description: >-
+                    Keep this device on after an activity uses it, even if the next one does
+                    not. All Off still powers it down unless isPowerAlwaysOn is true.
+                    Omit on an edit to preserve the setting or send false to disable it.
+                    A new device defaults to false. Excludes HomeAssistant catalog devices.
+                    See docs/API.md 3.2 and 4.4.
                 repeatPerHold: {type: boolean, description: "Infrared devices: a held key steps instead of streaming: after the press, one step (the code's press at pressMinRepeats 0) per hold of the remote that comes after at least a step's length of silence (holds that come sooner are dropped), so the silence before every step is at least a step long; a code with a toggle bit flips it at every step; a timed hold still streams. true, 1 or the text true sets it; any other value removes it; left out, the stored value is kept"}
                 hideOnRemote: {type: boolean, description: "left out of the remote's device lists at the next config push; activity buttons and keys still send its commands"}
                 hideInDevicesTab: {type: boolean, description: "left out of the Devices tab of the web UIs and of the device list on the Remote tab of app/ui; the physical remote and the device editor still list it"}

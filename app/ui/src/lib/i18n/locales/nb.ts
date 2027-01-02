@@ -2461,6 +2461,9 @@ const nb: Catalog = {
     power: 'Strøm',
     always_on: 'Hold alltid på',
     always_on_detail: 'Huben slår den aldri på eller av når aktiviteter starter og slutter.',
+    keep_until_off: 'La stå på til alt slås av',
+    keep_until_off_detail:
+      'Etter første bruk forblir enheten på når du bytter aktivitet, til du slår av alt.',
     power_on_delay: 'Oppvarmingstid (ms)',
     power_on_delay_hint:
       'Hvor lenge huben venter etter å ha slått den på før den sender de neste kommandoene.',

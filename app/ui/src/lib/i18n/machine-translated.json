@@ -1,6 +1,8 @@
 {
   "about": "Texts in these lists were translated by machine and not yet checked by a person. When you have checked or corrected a text in a language, remove its key from that language's list. scripts/i18n-check.mjs reports what is left.",
   "de": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -3571,6 +3573,8 @@
     "app_settings.language_wrong_pack"
   ],
   "es": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -7136,6 +7140,8 @@
     "app_settings.language_wrong_pack"
   ],
   "fr": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -10719,6 +10725,8 @@
     "app_settings.language_wrong_pack"
   ],
   "it": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -14284,6 +14292,8 @@
     "app_settings.language_wrong_pack"
   ],
   "nl": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -17862,6 +17872,8 @@
     "app_settings.language_wrong_pack"
   ],
   "nb": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",
@@ -21515,6 +21527,8 @@
     "app_settings.language_wrong_pack"
   ],
   "nn": [
+    "device_settings.keep_until_off",
+    "device_settings.keep_until_off_detail",
     "remote_map.swipe_order",
     "remote_map.swipe_order_hint",
     "b25.typing",

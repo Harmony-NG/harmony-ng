@@ -2469,6 +2469,9 @@ const it: Catalog = {
     always_on: 'Tieni sempre acceso',
     always_on_detail:
       'L’Hub non lo accende né lo spegne mai all’inizio e alla fine delle attività.',
+    keep_until_off: 'Lascia acceso fino allo spegnimento generale',
+    keep_until_off_detail:
+      'Dopo il primo utilizzo, il dispositivo resta acceso tra le attività fino allo spegnimento generale.',
     power_on_delay: 'Tempo di riscaldamento (ms)',
     power_on_delay_hint:
       'Quanto attende l’Hub dopo l’accensione prima di inviare i comandi successivi.',

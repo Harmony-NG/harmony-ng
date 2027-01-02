@@ -168,6 +168,17 @@ describe('DeviceSettingsScreen', () => {
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Living TV');
   });
 
+  it('saves the option to stay on until All Off for a TV', async () => {
+    const { http } = setup('2001');
+    await userEvent.click(await screen.findByRole('switch', { name: 'Stay on until All Off' }));
+    await userEvent.click(save());
+
+    expect(http.post).toHaveBeenCalledWith('/api/device-save', {
+      deviceId: '2001',
+      keepUntilOff: true,
+    });
+  });
+
   it('sends the timings, warm-up and blasters, each held to its limit', async () => {
     const { http } = setup('2001');
     await screen.findByRole('textbox', { name: 'Name' });
@@ -629,6 +640,8 @@ describe('DeviceSettingsScreen', () => {
     setup('2005');
 
     expect(await screen.findByText('Its name and commands come from Home Assistant.')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Keep powered on' })).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Stay on until All Off' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Convert to combined device' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Between repeats (ms)' })).toBeNull();

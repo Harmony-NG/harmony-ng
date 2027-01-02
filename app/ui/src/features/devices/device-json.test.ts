@@ -77,6 +77,13 @@ describe('device files', () => {
     });
   });
 
+  it('keeps the between-activity power setting separate from always-on', () => {
+    for (const keepUntilOff of [true, false]) {
+      const text = JSON.stringify(buildDeviceExport({ ...device, keepUntilOff }));
+      expect(parseDeviceImport(text)).toMatchObject({ keepUntilOff, isPowerAlwaysOn: false });
+    }
+  });
+
   it('names what it leaves out', () => {
     expect(leftOut(device)).toEqual([
       'device_file.out_network',

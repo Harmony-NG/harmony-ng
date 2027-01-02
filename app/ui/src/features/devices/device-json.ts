@@ -26,6 +26,7 @@ const SETTINGS = [
   'repeatPerHold',
   'powerOnDelay',
   'isPowerAlwaysOn',
+  'keepUntilOff',
   'hideOnRemote',
   'hideInDevicesTab',
   'inputs',

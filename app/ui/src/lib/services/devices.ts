@@ -50,6 +50,7 @@ export interface DeviceChanges extends NetConnectionSave {
   repeatPerHold?: boolean;
   powerOnDelay?: number;
   isPowerAlwaysOn?: boolean;
+  keepUntilOff?: boolean;
   powerOnSequence?: ActivityStep[];
   powerOffSequence?: ActivityStep[];
   hideOnRemote?: boolean;
@@ -356,6 +357,7 @@ export interface NewDevice {
   model: string;
   icon: string;
   controlPort?: number;
+  keepUntilOff?: boolean;
   transports?: string[];
   plugin?: string;
   config?: Record<string, unknown>;

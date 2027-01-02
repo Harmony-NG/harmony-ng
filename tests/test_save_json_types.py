@@ -4,7 +4,8 @@ Device and activity saves with JSON values of the wrong type, against hub_daemon
 a timing field set to null, a bool, an array or an object is refused with 400 (it used to
 reach atoi(NULL) and kill the daemon); a sequence step whose type, command or deviceId is
 not a string no longer crashes the step sanitizer, on a save or when the config is loaded
-at start. A numeric step deviceId is kept.
+at start. A numeric step deviceId is kept. Only a stored boolean true keeps a device on
+until All Off, and Home Assistant catalog devices never carry that setting.
 """
 
 import json
@@ -47,8 +48,39 @@ def find(items, key, value):
     return None
 
 
+def check_keep_until_off():
+    values = [True, False, None, 1, "true", [], {}]
+    devices = [{"id": str(i), "name": "TV %d" % i, "type": "Television", "commands": [],
+                "keepUntilOff": value} for i, value in enumerate(values, 1)]
+    devices.append({"id": "8", "name": "Lamp", "type": "HomeAssistant", "source": "ha",
+                    "ha": {"key": "lamp", "exported": True}, "commands": [], "keepUntilOff": True})
+    with HubHarness(port=PORT, extra_config_files={"devices.json": {"devices": devices}}) as hub:
+        st, body = hub.http_get("/api/devices")
+        loaded = {d["id"]: d for d in body["devices"]}
+        check(st == 200 and loaded["1"].get("keepUntilOff") is True, "keepUntilOff loads true")
+        for i, value in enumerate(values[1:], 2):
+            check("keepUntilOff" not in loaded[str(i)], "keepUntilOff drops %r on load" % value)
+        check(loaded["8"]["type"] == "HomeAssistant" and "keepUntilOff" not in loaded["8"],
+              "HomeAssistant catalog devices drop keepUntilOff on load")
+
+        def save(did, **fields):
+            status, _ = hub.http_post("/api/device-save", dict(fields, deviceId=did))
+            stored = find(load(hub, "devices.json")["devices"], "id", did)
+            return status, stored
+
+        st, dev = save("2", keepUntilOff=True)
+        check(st == 200 and dev.get("keepUntilOff") is True, "device-save sets keepUntilOff")
+        st, dev = save("2", name="Renamed")
+        check(st == 200 and dev.get("keepUntilOff") is True, "omitting keepUntilOff preserves it")
+        st, dev = save("2", keepUntilOff=False)
+        check(st == 200 and "keepUntilOff" not in dev, "device-save clears keepUntilOff")
+        st, dev = save("8", keepUntilOff=True)
+        check(st == 200 and "keepUntilOff" not in dev, "device-save ignores keepUntilOff for a catalog device")
+
+
 def main():
     print("[-] Device and activity saves with values of the wrong type")
+    check_keep_until_off()
     with HubHarness(port=PORT) as hub:
         for field in TIMING_FIELDS:
             for bad in BAD_VALUES:

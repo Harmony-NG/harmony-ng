@@ -1321,6 +1321,13 @@ int orch_build_steps(const char *current_id, const char *target_id,
     for (int i = 0; cut_devs && i < cut_devs->device_count; i++) {
         if (!act_has(leaving_devs, cut_devs->device_ids[i])) from_devs[from_n++] = cut_devs->device_ids[i];
     }
+    if (!s_takeover) {
+        for (size_t i = 0; i < s_warm_n; i++) {
+            const orch_warm_t *h = &s_warm[i];
+            if (h->retained && !h->off && !act_has(leaving_devs, h->device_id))
+                from_devs[from_n++] = h->device_id;
+        }
+    }
     if (s_takeover) {
         size_t listed = s_warm_n;
         /* what the interrupted switch did not list was on already: the activity being left uses it
@@ -1452,6 +1459,21 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     if (defer_bt) deferred_bt[deferred_bt_n++] = dev;
                     else if (bt_disconnect) append_bt_disconnect(main_steps, &main_count, max_main, dev, &t_sim);
                     continue;
+                }
+
+                /* Never take ownership of a device that was not already in use.
+                 * A preview only marks the caller's temporary hints. */
+                if (entering_devs && dev->keep_until_off && s_warm && dev_on(dev_id, leaving_devs)) {
+                    orch_warm_t *h = hint_any(dev_id);
+                    if (!h && s_warm_n < ORCH_WARM_MAX) {
+                        h = &s_warm[s_warm_n++];
+                        memset(h, 0, sizeof(*h));
+                        snprintf(h->device_id, sizeof(h->device_id), "%s", dev_id);
+                    }
+                    if (h) {
+                        h->seq = h->retained = 1;
+                        continue;
+                    }
                 }
 
                 size_t first = main_count;

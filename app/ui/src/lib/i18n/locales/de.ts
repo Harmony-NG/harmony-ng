@@ -2510,6 +2510,9 @@ const de: Catalog = {
     power: 'Ein/Aus',
     always_on: 'Immer eingeschaltet lassen',
     always_on_detail: 'Der Hub schaltet es beim Start und Ende von Aktivitäten nie ein oder aus.',
+    keep_until_off: 'Bis zum Ausschalten aller Geräte eingeschaltet lassen',
+    keep_until_off_detail:
+      'Nach der ersten Verwendung bleibt das Gerät bei Aktivitätswechseln an, bis Sie alle Geräte ausschalten.',
     power_on_delay: 'Aufwärmzeit (ms)',
     power_on_delay_hint:
       'Wie lange der Hub nach dem Einschalten wartet, bevor er die nächsten Befehle sendet.',

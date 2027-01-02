@@ -106,6 +106,7 @@ export interface DeviceForm {
   repeatPerHold: boolean;
   powerOnDelay: number;
   isPowerAlwaysOn: boolean;
+  keepUntilOff: boolean;
   powerMode: PowerMode;
   /** The custom steps, kept while another mode is tried. */
   powerOnSequence: ActivityStep[];
@@ -343,6 +344,7 @@ export function deviceForm(device: Device): DeviceForm {
     repeatPerHold: device.repeatPerHold === true,
     powerOnDelay: device.powerOnDelay ?? HUB_DELAYS_MS.powerOnDelay,
     isPowerAlwaysOn: device.isPowerAlwaysOn === true,
+    keepUntilOff: device.keepUntilOff === true,
     powerMode: powerMode(device, powerOnSequence, powerOffSequence),
     powerOnSequence,
     powerOffSequence,
@@ -521,6 +523,7 @@ export function formChanges(
   }
 
   if (!kinds.ha) {
+    if (changed('keepUntilOff')) changes.keepUntilOff = form.keepUntilOff;
     if (changed('stateSource')) changes.stateSource = form.stateSource;
     // The Hub keeps a probe under any source: one stored under another source stays until the
     // source or the target is changed here.

@@ -2505,6 +2505,9 @@ const fr: Catalog = {
     always_on: 'Toujours allumé',
     always_on_detail:
       'Le Hub ne l’allume ni ne l’éteint jamais au début et à la fin des activités.',
+    keep_until_off: 'Laisser allumé jusqu’à l’arrêt général',
+    keep_until_off_detail:
+      'Après sa première utilisation, l’appareil reste allumé entre les activités jusqu’à l’arrêt général.',
     power_on_delay: 'Temps de chauffe (ms)',
     power_on_delay_hint:
       'Le temps que le Hub attend après l’avoir allumé avant d’envoyer les commandes suivantes.',

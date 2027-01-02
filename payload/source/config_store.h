@@ -73,6 +73,7 @@ struct ir_device {
     struct ir_command *commands;
     int power_on_delay;
     int is_power_always_on;
+    int keep_until_off; /* Keep a participating device on through later activities. */
     int power_on_count;
     struct activity_step *power_on_steps;
     int power_off_count;

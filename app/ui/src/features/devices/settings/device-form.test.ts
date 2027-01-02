@@ -198,6 +198,20 @@ describe('deviceForm', () => {
 });
 
 describe('formChanges', () => {
+  it('can keep a device on between activities and restore ordinary switching', () => {
+    const device: Device = { id: '7', name: 'Receiver', type: 'IR', commands: [] };
+    const form = deviceForm(device);
+    form.keepUntilOff = true;
+    expect(formChanges(device, form)).toEqual({ keepUntilOff: true });
+    form.keepUntilOff = false;
+    expect(formChanges({ ...device, keepUntilOff: true }, form)).toEqual({ keepUntilOff: false });
+  });
+
+  it('keeps the power option for a Combined device with Home Assistant as a transport', () => {
+    const combined: Device = { ...receiver, transports: ['ir', 'ha'] };
+    expect(edited(combined, (form) => (form.keepUntilOff = true))).toEqual({ keepUntilOff: true });
+  });
+
   it('leaves out the links to devices the Hub no longer has, once its list is known', () => {
     const linked: Device = { ...tv, linkedDevices: ['2002', '3001'] };
     const form = { ...deviceForm(linked), linkedDevices: ['2002', '3002'] };
@@ -260,6 +274,7 @@ describe('formChanges', () => {
     expect(
       edited(lamp, (form) => {
         form.name = 'Lamp 2';
+        form.keepUntilOff = true;
         form.holdInterKeyDelay = 300;
         form.stateSource = 'probe';
         form.icon = 'fan';

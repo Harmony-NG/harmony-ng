@@ -9,6 +9,7 @@
 #include <string.h>
 #include <strings.h>
 #include "cJSON.h"
+#include "classic_hid_defs.h"
 
 #ifndef HARMONY_PLUGINS_RUN_DIR
 #define HARMONY_PLUGINS_RUN_DIR "/tmp/plugins"
@@ -65,12 +66,22 @@ static inline int output_keycode_ok(const char *k) {
            strchr(hex, k[4]) && strchr(hex, k[5]);
 }
 
-/* 1: a valid bluetooth-bd-v1 output manifest. why gets the reason otherwise. */
+/* 1: a valid output manifest (bluetooth-bd-v1 or classic-hid-device-v1). why gets the reason otherwise. */
 static inline int output_definition_ok(const cJSON *m, const char **why) {
+    if (classic_hid_is_device_manifest(m)) {
+        classic_hid_device_t *tmp = (classic_hid_device_t *)calloc(1, sizeof(*tmp));
+        if (!tmp) {
+            *why = "Out of memory validating classic-hid-device-v1 manifest";
+            return 0;
+        }
+        int ok = classic_hid_device_parse(m, tmp, why);
+        free(tmp);
+        return ok;
+    }
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(m, "output_definition");
     const cJSON *dd = cJSON_GetObjectItemCaseSensitive(m, "device_definition");
     const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dd, "default_commands");
-    *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " only";
+    *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " or " CLASSIC_HID_DEVICE_TRANSPORT " only";
     if (!cJSON_IsObject(o) || !input_string_is(o, "transport", BD_OUTPUT_TRANSPORT)) return 0;
     *why = "Output plugins are data only: no entrypoint, files, needs, events, on_demand, apps or remote_definition";
     if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||

@@ -24,6 +24,7 @@ static hidq_send_fn s_send;
 static hidq_request_fn s_request;
 static hidq_log_fn s_log;
 static hidq_done_fn s_done;
+static hidq_release_fn s_release_fn;
 static unsigned s_waits;
 static unsigned s_dropped;
 
@@ -51,6 +52,10 @@ void hidq_set_done(hidq_done_fn done) {
     s_done = done;
 }
 
+void hidq_set_release_fn(hidq_release_fn fn) {
+    s_release_fn = fn;
+}
+
 static void report_done(uint32_t tag, int ok, const char *why) {
     if (tag && s_done) s_done(tag, ok, why);
 }
@@ -61,6 +66,14 @@ int hidq_is_release(const uint8_t *report, uint16_t len) {
         if (report[i] != 0) return 0;
     }
     return 1;
+}
+
+int hidq_is_release_for(uint16_t cid, const uint8_t *report, uint16_t len) {
+    if (s_release_fn) {
+        int r = s_release_fn(cid, report, len);
+        if (r >= 0) return r;
+    }
+    return hidq_is_release(report, len);
 }
 
 static hidq_host_t *find_host(uint16_t cid, int create) {
@@ -91,7 +104,7 @@ static void make_room(hidq_host_t *h) {
     int victim = 0;
     for (int i = 0; i < h->count; i++) {
         hidq_report_t *r = at(h, i);
-        if (!hidq_is_release(r->data, r->len)) {
+        if (!hidq_is_release_for(h->cid, r->data, r->len)) {
             victim = i;
             break;
         }
@@ -108,13 +121,13 @@ static void make_room(hidq_host_t *h) {
 }
 
 /* Short name of a report for the log: which key or which release */
-static void describe(const uint8_t *r, uint16_t len, char *out, size_t n) {
+static void describe(uint16_t cid, const uint8_t *r, uint16_t len, char *out, size_t n) {
     if (len < 2) {
         snprintf(out, n, "report (%u bytes)", (unsigned)len);
         return;
     }
     const char *kind = r[1] == 0x01 ? "keyboard" : r[1] == 0x02 ? "consumer" : r[1] == 0x03 ? "mouse" : "report";
-    if (hidq_is_release(r, len)) {
+    if (hidq_is_release_for(cid, r, len)) {
         snprintf(out, n, "%s release", kind);
     } else if (r[1] == 0x01 && len >= 5) {
         snprintf(out, n, "keyboard press 0x%02x", r[4]);
@@ -133,7 +146,7 @@ static void flush(hidq_host_t *h, uint32_t now_ms) {
         if (status != 0) {
             if (!h->refused_logged) {
                 char what[40];
-                describe(r->data, r->len, what, sizeof(what));
+                describe(h->cid, r->data, r->len, what, sizeof(what));
                 h->refused_logged = 1;
                 logf_line("HID %s for cid 0x%04x refused by the stack (status 0x%02x): waiting to send %u report(s)",
                           what, (unsigned)h->cid, (unsigned)status, (unsigned)h->count);
@@ -143,7 +156,7 @@ static void flush(hidq_host_t *h, uint32_t now_ms) {
         }
         if (h->refused_logged) {
             char what[40];
-            describe(r->data, r->len, what, sizeof(what));
+            describe(h->cid, r->data, r->len, what, sizeof(what));
             logf_line("HID %s for cid 0x%04x sent after waiting %u ms (%u still waiting)",
                       what, (unsigned)h->cid, (unsigned)(now_ms - r->queued_ms), (unsigned)(h->count - 1));
         }

@@ -42,6 +42,8 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode);
 void send_host_consumer_report(uint16_t usage_id);
 /* A BD Remote key (bt_ps3.h code) to a PS3 host; false for a code the remote does not have */
 bool send_host_ps3_code(unsigned int code);
+/* A classic-hid-device-v1 plugin command (action: CLASSIC_HID_ACTION_TAP/PRESS/RELEASE) */
+bool send_host_plugin_key(const char *plugin_id, const char *key_name, uint8_t action, bool hold_mode);
 int parse_hex_bytes(const char *hex, uint8_t *out, int max_len);
 bool send_host_named_key(const char *name);
 bool send_host_named_key_ex(const char *name, int hold_mode);

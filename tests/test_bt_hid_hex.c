@@ -68,7 +68,16 @@ void log_msg(const char *msg) { UNUSED(msg); }
 int is_null_bd_addr(const bd_addr_t addr) { UNUSED(addr); return 1; }
 int get_pinned_host_target(bd_addr_t addr) { UNUSED(addr); return 0; }
 uint16_t get_target_host_hid_cid(void) { return 0x41; }
+#include "../payload/source/classic_hid_defs.h"
 uint8_t target_host_profile(void) { return 0; } /* every host a keyboard */
+bool target_host_profile_plugin(char *out, size_t outsz) { if (out && outsz) out[0] = '\0'; return false; }
+const classic_hid_device_t *bt_classic_dev_get(const char *id) { UNUSED(id); return NULL; }
+bool bt_classic_dev_send_key(uint16_t cid, const char *id, const char *k, uint8_t a, bool h) { UNUSED(cid); UNUSED(id); UNUSED(k); UNUSED(a); UNUSED(h); return false; }
+bool bt_classic_dev_send_idle(uint16_t cid, const char *id) { UNUSED(cid); UNUSED(id); return false; }
+uint32_t bt_classic_dev_default_hold_ms(const char *id) { UNUSED(id); return 40; }
+bool target_host_key_hold_ms_opt(uint32_t *out) { UNUSED(out); return false; }
+const char *bt_classic_dev_map_keyboard(const char *id, uint8_t u) { UNUSED(id); UNUSED(u); return NULL; }
+const char *bt_classic_dev_map_consumer(const char *id, uint16_t u) { UNUSED(id); UNUSED(u); return NULL; }
 uint8_t target_host_pages(void) { return BT_PAGES_ALL; }
 uint32_t target_host_key_hold_ms(void) { return 40; }
 uint8_t host_pages_effective(const host_conn_t *h) { (void)h; return BT_PAGES_ALL; }

@@ -17,6 +17,17 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/harmony_limits.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_classic_input"
+# classic-hid-device-v1 manifest validation, LE wire framing, and masked idle_report queue rules
+build_test -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_classic_hid_transport" "$SCRIPT_DIR/test_classic_hid_transport.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_hid_queue.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_classic_hid_transport"
+# classic-hid-device-v1 hub_btstack transport: data-only, SOCK_SEQPACKET IPC, hang guard, dormant plugin
+build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_classic_dev" "$SCRIPT_DIR/test_bt_classic_dev.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/harmony_limits.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_bt_classic_dev"
 # roadmap 3.3: hub_btstack answers hub_daemon (ACK / NACK of a request, after the real send) and
 # pushes its link events (LINK_UP / LINK_DOWN / LINK_GONE, HELLO); no hub_daemon socket blocks nothing
 build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \

@@ -202,17 +202,25 @@ bool bt_identity_for(const char *addr, const bt_identity_t *in, bt_identity_t *o
     return false;
 }
 
-uint32_t bt_identity_key_hold_ms(const char *addr) {
+bool bt_identity_key_hold_ms_opt(const char *addr, uint32_t *out) {
     if (!s_path[0]) bt_identity_load(BT_IDENTITY_DEVICES_FILE);
     else refresh();
     uint8_t a[6];
-    if (!addr || !parse_addr(addr, a)) return HUB_BT_KEY_HOLD_MS_DEFAULT;
+    if (!addr || !parse_addr(addr, a)) return false;
     for (int i = 0; i < BT_IDENTITY_MAX; i++) {
         const bt_identity_entry_t *e = &s_entries[i];
         if (!e->used || memcmp(e->addr, a, 6) != 0) continue;
-        return e->has_key_hold_ms ? (uint32_t)e->key_hold_ms : HUB_BT_KEY_HOLD_MS_DEFAULT;
+        if (!e->has_key_hold_ms) return false;
+        if (out) *out = (uint32_t)e->key_hold_ms;
+        return true;
     }
-    return HUB_BT_KEY_HOLD_MS_DEFAULT;
+    return false;
+}
+
+uint32_t bt_identity_key_hold_ms(const char *addr) {
+    uint32_t ms = HUB_BT_KEY_HOLD_MS_DEFAULT;
+    bt_identity_key_hold_ms_opt(addr, &ms);
+    return ms;
 }
 
 bool bt_identity_keep_bond(const char *addr) {

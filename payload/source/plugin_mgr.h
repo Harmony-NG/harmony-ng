@@ -67,6 +67,10 @@ int plugin_mgr_classic_input(char *id, size_t cap);
    For the key path: no manifest is read. */
 int plugin_mgr_output_plugin_state(const char *plugin_id);
 
+/* classic-hid-device-v1 output plugin state (both data-only and process-backed):
+   0 if not a classic-hid-device-v1 plugin, 1 if enabled and active, -1 if disabled or stopped. */
+int plugin_mgr_classic_hid_device_state(const char *plugin_id);
+
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);
 

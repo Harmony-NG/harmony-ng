@@ -30,6 +30,7 @@ const SETTINGS = [
   'hideInDevicesTab',
   'inputs',
   'inputSwitching',
+  'channelFinishCommand',
   'btAutoReconnect',
   'btReconnectDurationSec',
   'btReconnectDelaySec',

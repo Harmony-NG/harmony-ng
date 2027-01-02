@@ -370,6 +370,7 @@ export interface NewDevice {
   btVendorId?: number;
   btProductId?: number;
   btName?: string;
+  channelFinishCommand?: string;
   commands?: DeviceCommand[];
 }
 

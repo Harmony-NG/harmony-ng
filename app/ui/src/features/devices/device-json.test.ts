@@ -96,6 +96,19 @@ describe('device files', () => {
     expect(keyOf(file({}))).toBeUndefined();
   });
 
+  it('keeps the channel finish command with the device that defines it', () => {
+    const tv: Device = {
+      id: '1',
+      name: 'TV',
+      type: 'IR',
+      commands: ['Enter'],
+      channelFinishCommand: 'Enter',
+    };
+    const restored = parseDeviceImport(JSON.stringify(buildDeviceExport(tv)));
+    expect(restored.channelFinishCommand).toBe('Enter');
+    expect(restored.commands).toEqual([{ name: 'Enter' }]);
+  });
+
   it('never takes a private field or an id from a file made by hand', () => {
     const made = { name: 'TV', type: 'IR', id: '1', deviceId: '1', bdaddr: 'x', commands: [] };
     expect(parseDeviceImport(file({ device: made }))).toEqual({

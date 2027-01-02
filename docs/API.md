@@ -898,7 +898,7 @@ integration is needed.
   | `...?getCurrentActivity` | `{"result":"<activity id>"}`, `"-1"` when idle |
   | `harmony.activityengine?runactivity`, also as `vnd.logitech.harmony/vnd.logitech.harmony.engine?startactivity` (`activityId`, `"-1"` = power off) | `{}` with `code` 200 at once (`500` "Unknown activity"), then the start sequence below. A request while a transition runs is acknowledged the same way and takes over from it (REST 4.3): its frames follow, and the request it took over gets no `startActivityFinished` |
   | `...?holdAction` (`status` `press`, `hold` or `release`; `hold` is the held key's heartbeat, as `"action": "hold"` of 5.1; any other value counts as a new press; `action` with `::` for `:`) | no reply on success; `code` 500 reply on error; `code` 403 for a command of a `HomeAssistant` device or an `ha` command of a Combined device (12.1), nothing sent. Same press, hold and release path as `send_command` on 8089 |
-  | `harmony.engine?changeChannel` (`channel` digits) | `{}`; the first device with digit commands in the running activity receives the digits, then its optional `channelFinishCommand`, 200 ms apart. `500` if no device matches or the number exceeds 23 digits. `403` when a digit or final command is an `ha` command of that device (a Combined device, 12.1), nothing sent |
+  | `harmony.engine?changeChannel` (`channel` as 1 to 23 digits) | `200` and `{}` when accepted. Pass a string to keep leading zeros. The first device with digit commands in the running activity receives the digits, then its optional `channelFinishCommand` (3.2), with 200 ms between sends. `500` for an invalid channel, a busy channel sender or no matching device. `403` before sending any digits if a digit or the finish command is an `ha` command (12.1). |
   | `setup.sync?None` | `{}` |
   | `vnd.logitech.connect/vnd.logitech.statedigest?get` | the digest: `activityId`, `activityStatus` (0 idle, 1 starting, 2 running, 3 stopping), `configVersion` (changes when the inventory changes), `syncStatus` 0, `hubSwVersion`, `runningActivityList`, `updates` (`[]`, matching stock 4.15.600), and the other stock fields |
   | `connect.discoveryinfo?get` | `friendlyName`, `remoteId`, `hubId`, `current_fw_version`, `protocolVersion` |
@@ -1760,14 +1760,22 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   changed; a larger value already in `devices.json` is lowered to 10000 when the file is loaded.
   The three waits are for commands a program sends (API, MQTT, activity sequences); a key pressed
   on a remote is sent without them.
-- `channelFinishCommand` optionally names one command on the device, such as `Select`.
-  In Device settings, choose **After entering a channel** under **Timing and repeats**.
-  A complete `changeChannel` request sends the command once after the last digit. The favorites
-  importer offers it as the final step of new channel sequences. Existing sequences stay unchanged.
-  On the device keypad, Enter uses this command when the key has no explicit binding or `NumberEnter`
-  command. Individual digits send only their own commands. Send an empty string or `null` to clear it.
-  Stock import accepts one available `IRPressAction` without a hold in `ChannelTuningFeature.FinishActions`.
-  A blank placeholder is ignored. A held, missing or multi-step finish produces a warning.
+- `channelFinishCommand` names the command that completes a channel number. For example,
+  send `{"deviceId":"70321456","channelFinishCommand":"Select"}` when the TV needs Select
+  after the digits. In the app, choose **After entering a channel** under **Timing and repeats**.
+  - Name a single command on this device, up to 127 bytes. The Hub matches the name without
+    regard to case and stores the command's spelling. A missing command, macro or invalid
+    value returns `400`. You can supply the command in `commands` in the same save.
+  - Omit the field to keep the setting, or send `""` or `null` to clear it. Replacing
+    `commands` without the named command also clears it. The app's single-device JSON file
+    (schema 1) carries the name and commands together.
+  - A complete `changeChannel` request (1.12) sends this command once after the digits.
+    Pressing a digit alone sends just that digit. On the device keypad, Enter uses this
+    command when there is no explicit binding or `NumberEnter` command. The favorites
+    importer offers it as the final step for new channels. Existing sequences stay unchanged.
+  - Stock import accepts one available `IRPressAction` without a hold in
+    `ChannelTuningFeature.FinishActions`. It ignores a blank placeholder and warns about
+    a held, missing or multi-step finish.
 - `pressMinRepeats` (infrared devices): how many frames a press sends after the first, as the
   Logitech account's `PressMinRepeats` (5.1, "Frames of a press"); at 0 a held key also repeats
   only from the remote's first hold, as on a stock Hub. 0 to 20 (a number or numeric

@@ -248,6 +248,7 @@ static void steps_of(struct activity_step *steps, int *n, const char *spec) {
 /* the commands that are macros: "tv/PowerOn Code -1000 Ok" */
 static const char *s_macros[4];
 
+static int ordered_power;
 static int s_no_inventory;
 static const char *s_deleted; /* an activity that is gone from the configuration */
 int load_activity_inventory(struct activity_inventory *inv) {
@@ -261,6 +262,11 @@ int load_activity_inventory(struct activity_inventory *inv) {
     STOP("Delay", "", "", 5000);
     STOP("Command", "tv", "PowerOff", 100);
     STOP("Command", "amp", "PowerToggle", 100);
+    if (ordered_power) {
+        static struct activity_power_rule rules[] = {{.off_order = 2, .wait_ms = 1200}, {.off_order = 1}};
+        a->power_rules = rules;
+        a->stop_count = 0;
+    }
     a = act(inv, "B", "tv", "box", NULL);
     START("Command", "box", "Select", 200);
     START("Switched", "", "", 0);
@@ -467,6 +473,24 @@ static long gap(const char *a, const char *b) { return at(b) - at(a); }
 static int near(long ms, long want) { return ms >= want - 2 && ms < want + 60; }
 
 /* ---- the scenarios -------------------------------------------------------------------------------- */
+static void t_power_rules(void) {
+    ordered_power = 1;
+    from("-1");
+    go("A");
+    run_out();
+    check(near(gap("send tv/PowerOn", "send amp/PowerToggle"), 1300), "activity adds 1200ms after TV");
+    rec_clear();
+    go("-1");
+    run_out();
+    check_sends("send amp/PowerToggle | send tv/PowerOff", "the amplifier shuts down first");
+    from("B");
+    go("A");
+    run_out();
+    check(at("send tv/PowerOn") < 0 && at("send amp/PowerToggle") >= 0 && at("send amp/PowerToggle") < 1200,
+          "no wait for a shared TV");
+    ordered_power = 0;
+}
+
 static void t_stop_during_start(void) {
     printf("[-] 1. a stop during a start\n");
     from("-1");
@@ -3714,6 +3738,7 @@ int main(void) {
     s_acts = cJSON_Parse("{\"activities\":[{\"id\":\"A\"},{\"id\":\"B\"},{\"id\":\"C\"},{\"id\":\"S\"},{\"id\":\"M\"},{\"id\":\"H\"},{\"id\":\"T\"},{\"id\":\"D\"},{\"id\":\"R\"},{\"id\":\"X\"},{\"id\":\"Y\"},{\"id\":\"P\"},{\"id\":\"K\"},{\"id\":\"Q\"}]}");
     s_inputs = cJSON_Parse("[{\"name\":\"One\"},{\"name\":\"Two\"},{\"name\":\"Three\"}]");
     s_profile = cJSON_Parse("{\"mode\":\"current\",\"open\":\"Source\",\"next\":\"Down\",\"confirm\":\"Ok\"}");
+    t_power_rules();
     t_stop_during_start();
     t_switch_during_start();
     t_leaving();

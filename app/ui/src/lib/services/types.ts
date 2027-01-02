@@ -1229,6 +1229,7 @@ export interface Activity {
   order: number;
   isDefault?: boolean;
   deviceIds: string[];
+  powerRules?: { deviceId: string; offOrder?: number; waitMs?: number }[];
   /** Optional media device override: device id, `'none'`, or absent/empty for automatic. */
   mediaDevice?: string | null;
   startSequence: StoredSequence;

@@ -2202,6 +2202,9 @@ paths:
                     type: Custom
                     icon: tv.png
                     order: 1
+                    deviceIds: ["70321456"]
+                    powerRules:
+                      - {deviceId: "70321456", offOrder: 1}
                     startSequence:
                       - {type: Command, command: PowerOn, deviceId: "70321456"}
                     stopSequence:
@@ -3343,6 +3346,24 @@ paths:
                 type: {type: string}
                 icon: {type: string}
                 order: {type: integer, description: "Display Order. Left out, an existing activity keeps its order and a new one is put after the highest (99 at most)"}
+                powerRules:
+                  type: array
+                  maxItems: 96
+                  description: >-
+                    One rule per device ID in this activity. Omit to keep the rules, send an
+                    array to replace them or [] to clear. Saving drops rules for devices outside
+                    the resulting deviceIds. Invalid values and duplicate IDs return 400.
+                    See docs/API.md 4.6.
+                  items:
+                    type: object
+                    required: [deviceId]
+                    properties:
+                      deviceId: {type: string, minLength: 1, maxLength: 31, description: "At most 31 bytes."}
+                      waitMs: {type: integer, minimum: 0, maximum: 120000, default: 0, description: "Pause in ms after this device in the automatic startup plan."}
+                      offOrder: {type: integer, minimum: 0, maximum: 65535, default: 0, description: "Lower numbers turn off first. Zero uses the one-based position in deviceIds. Ties keep list order."}
+                  example:
+                    - {deviceId: "7", waitMs: 800, offOrder: 2}
+                    - {deviceId: "8", offOrder: 1}
                 inputTargets:
                   type: object
                   maxProperties: 8

@@ -2506,6 +2506,7 @@ activities the same way; an activity without `order` gets one after the highest 
         "icon": "apple_tv.png",
         "order": 1,
         "deviceIds": ["70321456"],
+        "powerRules": [{"deviceId": "70321456", "waitMs": 800}],
         "startSequence": [],
         "stopSequence": []
       }
@@ -3144,6 +3145,25 @@ Saves activity configuration with start and stop sequence steps.
     commas. When left out, the list is built from the devices the steps of the two sequences send
     commands to, those in a branch of an `If` step included (4.6c); it stays as stored when the
     request has no sequence either.
+  - `powerRules` sets startup waits and shutdown order for this activity. Each item names one
+    `deviceId` from `deviceIds`. For example, with `deviceIds` set to `["7","8"]`, the following
+    rules let device 7 start first, wait 800 ms before starting device 8, and turn 8 off first.
+
+    ```json
+    {"powerRules":[{"deviceId":"7","waitMs":800,"offOrder":2},{"deviceId":"8","offOrder":1}]}
+    ```
+
+    - `waitMs` is an integer from 0 to 120000. It pauses the automatic startup plan at this
+      device, including an always-on device. A device shared with the previous activity and
+      already on adds no wait. This leaves the device's own `powerOnDelay` unchanged.
+    - `offOrder` is an integer from 0 to 65535. Lower numbers turn off first. Zero or an omitted
+      value uses the device's position in `deviceIds`, starting at 1. Ties keep that list order.
+      The rules apply to automatic power steps. Explicit sequence steps keep their order.
+    - Omit `powerRules` to keep the saved rules, send an array to replace them, or send `[]` to
+      clear them. The Hub drops rules for devices outside the resulting `deviceIds`. Read the
+      saved rules with `GET /api/activities` (4.1).
+    - The Hub returns `400` for a non-array, more than 96 entries, duplicate IDs, a missing or
+      empty ID, an ID other than a string of at most 31 bytes, or an invalid order or wait.
   - Steps are stored in one form, each with `type`, `command` and `deviceId`. Types: `Command` (a
     device command, with an optional `delay` after it, and an optional `hold`: how long the key is
     held, in ms, 0 to 10000; without it the key is tapped), `BTCommand` (a Bluetooth command: also any

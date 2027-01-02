@@ -2745,6 +2745,13 @@ const it: Catalog = {
     pages_used: 'Pagine in uso',
     more_icons: 'Altre icone',
     icon: 'Icona',
+    power_timing: 'Alimentazione di {name}',
+    power_wait: 'Attesa aggiuntiva in avvio (ms)',
+    power_wait_hint:
+      'Attendi dopo l’avvio del dispositivo. Se è già in uso, l’attesa viene saltata.',
+    off_order: 'Ordine di spegnimento',
+    off_order_hint:
+      'Prima i numeri più bassi. Con 0 si usa la posizione nell’ordine di accensione.',
     power_order: 'Ordine di accensione',
     no_devices: 'Ancora nessun dispositivo: aggiungili qui sotto.',
     add_devices: 'Aggiungi dispositivi',

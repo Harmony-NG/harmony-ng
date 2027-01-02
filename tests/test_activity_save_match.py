@@ -47,6 +47,39 @@ def summary(act):
                        seq("startSequence"), seq("stopSequence")])
 
 
+def check_power_rules(hub):
+    rules = [{"deviceId": "2", "offOrder": 65535, "waitMs": 120000},
+             {"deviceId": "1", "offOrder": 0, "waitMs": 0}]
+    new = {"name": "Power rules", "deviceIds": ["1", "2"]}
+    before = activities(hub)
+    st, r = hub.http_post("/api/activity-save", dict(new, powerRules={}))
+    check(st == 400 and activities(hub) == before, "invalid rules do not create an activity", (st, r))
+    st, r = hub.http_post("/api/activity-save", dict(new, powerRules=rules))
+    created = [a for a in activities(hub) if a.get("name") == new["name"]]
+    check(st == 200 and len(created) == 1 and created[0].get("powerRules") == rules,
+          "new activity saves both ends of the power rule ranges", (st, r))
+    if len(created) != 1:
+        return
+    act_id = str(created[0]["id"])
+
+    def edit(**fields):
+        status, _ = hub.http_post("/api/activity-save", dict(fields, id=act_id))
+        return status, by_id(activities(hub), act_id)
+
+    invalid = [None, {}, [{"deviceId": 1}], [rules[0], rules[0]]]
+    invalid.extend([{"deviceId": "1", "waitMs": v}] for v in (1.5, -1, 120001, "50"))
+    invalid.extend([{"deviceId": "1", "offOrder": v}] for v in (1.5, -1, 65536, True))
+    for bad in invalid:
+        st, act = edit(name="Refused", powerRules=bad)
+        check(st == 400 and act == created[0], "invalid powerRules %r leave the activity unchanged" % bad, st)
+    st, act = edit(name="Renamed")
+    check(st == 200 and act.get("powerRules") == rules, "omitting powerRules keeps both rules")
+    st, act = edit(deviceIds=["2"])
+    check(st == 200 and act.get("powerRules") == rules[:1], "removing a device drops only its rule")
+    st, act = edit(powerRules=[])
+    check(st == 200 and act.get("powerRules", []) == [], "an empty list clears the rules")
+
+
 def main():
     print("[-] POST /api/activity-save matches by id only")
     step = [{"type": "Command", "command": "Home", "deviceId": "2"}]
@@ -132,6 +165,7 @@ def main():
         check("page" not in by_id(activities(hub), "10"), "an empty one takes the activity off its page", str(page()))
         hub.http_post("/api/activity-save", {"name": "Paged", "page": "TV", "startSequence": step})
         check([a.get("page") for a in activities(hub) if a.get("name") == "Paged"] == ["TV"], "a new activity can have one")
+        check_power_rules(hub)
 
     if failed:
         print("[-] %d check(s) failed" % failed)

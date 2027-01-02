@@ -12,6 +12,7 @@
 //! `write_kernel`, `deploy`, and `rollback`).
 
 pub mod backup;
+pub mod stage;
 
 use std::fmt;
 use std::path::Path;

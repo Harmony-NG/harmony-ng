@@ -78,7 +78,7 @@ The number is the section of API.md.
 | 2.4a Language packs of the web app | `test_http_api_locales.c`, `test_publish_ota_locales.py`, `test_publish_dev_ota.py`, `test_deploy_hub_locales.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |
 | 3.1 Inventory | `test_inventory_string_ids.py`, `test_combined_device.py`, `test_device_inputs_hub.py` | asserted | |
-| 3.2 Save a device | `test_save_json_types.py`, `test_device_save_ranges.py`, `test_device_inputs_hub.py`, `test_devices_reorder.py`, `test_name_sanitize.py` | asserted | |
+| 3.2 Save a device | `test_save_json_types.py`, `test_device_save_ranges.py`, `test_device_inputs_hub.py`, `test_devices_reorder.py`, `test_name_sanitize.py`, `test_command_api_edge_cases.py` (`channelFinishCommand`) | asserted | |
 | 3.3 Delete a device | `test_device_delete_in_use.py` | asserted | |
 | 3.4 Commands of a device | `test_config_cache_race.py` | partly | the content of the answer |
 | 3.5 Save a command | `test_command_api_edge_cases.py`, `test_command_port_order.py`, `test_command_icons.py` | asserted | |

@@ -631,6 +631,48 @@ export interface DeviceStateEntry {
   commands?: Record<string, { power: 'on' | 'off' | 'unknown'; level: number | null }>;
 }
 
+/** Standard Now Playing v2 control names (docs/NOW_PLAYING_DESIGN.md 3). */
+export type MediaControlName =
+  | 'Play'
+  | 'Pause'
+  | 'PlayPause'
+  | 'Stop'
+  | 'Next'
+  | 'Previous'
+  | 'SeekTo'
+  | 'SetVolume'
+  | 'VolumeUp'
+  | 'VolumeDown'
+  | 'Mute'
+  | 'Shuffle'
+  | 'Repeat';
+
+/** Answer of `GET /api/media/now-playing` (docs/NOW_PLAYING_DESIGN.md 3 & 4). */
+export interface NowPlayingResponse {
+  ok: boolean;
+  activity: string | null;
+  device: string | null;
+  position: number | null;
+  held?: boolean;
+  state: DeviceStateEntry | null;
+}
+
+/** Body of `POST /api/media/control` (docs/NOW_PLAYING_DESIGN.md 3). */
+export interface MediaControlRequest {
+  device?: string;
+  control: MediaControlName;
+  value?: number;
+  action?: 'tap' | 'press' | 'hold' | 'release';
+  live?: boolean;
+}
+
+/** Answer of `POST /api/media/control`. */
+export interface MediaControlResponse {
+  ok: boolean;
+  device?: string;
+  error?: string;
+}
+
 /** docs/API.md 10.13f: a device that left the list of devices with a state. */
 export interface DeviceStateRemoved {
   device: string;

@@ -155,9 +155,11 @@ describe('locale', () => {
     await expect(setLocale('ja' as Locale)).rejects.toThrow('Unsupported locale "ja"');
   });
 
-  it('accepts the eight languages only', () => {
+  it('accepts the ten languages only', () => {
     expect(isLocale('de')).toBe(true);
     expect(isLocale('nn')).toBe(true);
+    expect(isLocale('zh')).toBe(true);
+    expect(isLocale('zh-Hant')).toBe(true);
     expect(isLocale('no')).toBe(false);
     expect(isLocale('pseudo')).toBe(false);
     expect(isLocale(null)).toBe(false);
@@ -194,6 +196,47 @@ describe('locale', () => {
     expect(t('nav.devices')).toBe('Enheter');
     await setLocale('nn');
     expect(t('nav.devices')).toBe('Einingar');
+  });
+
+  it('selects Simplified or Traditional Chinese from the browser language tag', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get');
+    for (const tag of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant', 'zh-Hant-CN', 'zh_HK']) {
+      languages.mockReturnValue([tag]);
+      expect(detectBrowserLocale(), tag).toBe('zh-Hant');
+    }
+    for (const tag of ['zh-CN', 'zh-SG', 'zh-Hans', 'zh-Hans-HK', 'zh-CN-u-ca-hant']) {
+      languages.mockReturnValue([tag]);
+      expect(detectBrowserLocale(), tag).toBe('zh');
+    }
+    // An unsupported first language falls through to a regional Traditional Chinese tag.
+    languages.mockReturnValue(['ja-JP', 'zh-HK']);
+    expect(detectBrowserLocale()).toBe('zh-Hant');
+  });
+
+  it('loads the Traditional Chinese catalogue and keeps it distinct from Simplified', async () => {
+    for (const [locale, press, port, driver, device] of [
+      ['zh', '按键方式', '端口', '驱动程序', '设备'],
+      ['zh-Hant', '按鍵方式', '連接埠', '驅動程式', '裝置'],
+    ] as const) {
+      await setLocale(locale);
+      expect(t('activity_editor.press')).toBe(press);
+      expect(t('kpkg.title')).toBe(driver);
+      expect(t('terms.device')).toBe(device);
+      for (const key of [
+        'command_add.net_port',
+        'device_settings.probe_port',
+        'mqtt.port',
+      ] as const)
+        expect(t(key)).toBe(port);
+      expect(t('remote_keys.play')).toBe('播放');
+      expect(t('remote.key_play')).toBe('播放');
+    }
+    await setLocale('zh-Hant');
+    expect(document.documentElement.lang).toBe('zh-Hant');
+    expect(t('actions.save')).toBe('儲存');
+    expect(t('settings.network')).toBe('網路');
+    await setLocale('zh');
+    expect(t('actions.save')).toBe('保存');
   });
 
   it('forgets the saved language and follows the browser language', async () => {

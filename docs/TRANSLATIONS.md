@@ -1,14 +1,14 @@
 # Translating the web app
 
 The web app (`app/ui`, served by the Hub at `/app/`) shows its texts in English, German, French,
-Dutch, Spanish, Italian and Norwegian (Bokmål and Nynorsk). This page is for translators and for
-contributors who add or change a text.
+Dutch, Spanish, Italian, Norwegian (Bokmål and Nynorsk), and Chinese (Simplified and Traditional).
+This page is for translators and for contributors who add or change a text.
 
 | UI | Language files | Look-up function |
 |---|---|---|
 | Web app (served by the Hub at `/app/`) | `app/ui/src/lib/i18n/locales/<lang>.ts` | `t()` in `app/ui/src/lib/i18n/index.svelte.ts` |
 
-`<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb` or `nn`. Each catalogue is a TypeScript
+`<lang>` is `en`, `de`, `fr`, `nl`, `es`, `it`, `nb`, `nn`, `zh` or `zh-Hant`. Each catalogue is a TypeScript
 module with nested keys (`nav.settings`) and plural forms (`{ one, other }`), typed by the English
 one, and [`app/ui/src/lib/i18n/README.md`](../app/ui/src/lib/i18n/README.md) describes it. English
 is the reference: every key in it must exist in the other files.
@@ -41,6 +41,10 @@ Rules for texts:
   file already uses for the same thing (device, activity, remote, slot).
 - French: type normal spaces inside « » and before `:`, `;`, `?` and `!`. The build makes them
   no-break spaces (`withFrenchSpaces` in `app/ui/src/lib/i18n/catalog-pack.ts`).
+- Chinese: use 设备 / 裝置 for a device, 驱动程序 / 驅動程式 for a driver, and
+  端口 / 連接埠 for a network port. Check short labels in context: media playback is 播放.
+  Keep product names, protocol names, filenames and button codes intact. Both Chinese
+  catalogues are AI-assisted and flagged for fluent-speaker review.
 
 ## Machine translations still to check
 

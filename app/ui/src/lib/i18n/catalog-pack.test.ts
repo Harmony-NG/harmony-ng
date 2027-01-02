@@ -283,8 +283,31 @@ describe('packCatalogs()', () => {
     };
     const expectedHash = keysHashOf(keysOf(en));
     expect(index.keysHash).toBe(expectedHash);
-    expect(Object.keys(index.locales)).toEqual(['de', 'es', 'fr', 'it', 'nb', 'nl', 'nn']);
+    expect(Object.keys(index.locales)).toEqual([
+      'de',
+      'es',
+      'fr',
+      'it',
+      'nb',
+      'nl',
+      'nn',
+      'zh-Hant',
+      'zh',
+    ]);
     expect(index.locales).not.toHaveProperty('en');
+
+    for (const code of ['zh', 'zh-Hant']) {
+      const meta = index.locales[code];
+      const bytes = readFileSync(join(outDir, meta.file));
+      expect(bytes.byteLength).toBe(meta.size);
+      expect(createHash('sha256').update(bytes).digest('hex')).toBe(meta.sha256);
+      const pack = JSON.parse(gunzipSync(bytes).toString('utf8'));
+      expect(pack.code).toBe(code);
+      const written = evaluate(sources[`./locales/${code}.ts`]);
+      expect(unpackLocalePack(keysOf(en), expectedHash, pack)).toEqual(
+        unpackMessages(keysOf(en), packMessages(en, written).messages),
+      );
+    }
 
     const frMeta = index.locales.fr;
     const gz = readFileSync(join(outDir, frMeta.file));

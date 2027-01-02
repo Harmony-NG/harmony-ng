@@ -1238,12 +1238,29 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       );
     });
 
-    it('offers Choose again when the stored picture does not load', async () => {
-      setup('2001', undefined, (device) => ({ ...device, cardPicture: 'card_2001.png' }), [], hub);
+    it('offers Choose again when the stored picture does not load, and shows a new one saved', async () => {
+      const user = userEvent.setup();
+      setup(
+        '2001',
+        async (path) =>
+          path === '/api/custom-icons' ? { ok: true, filename: 'card_2001.png' } : { ok: true },
+        (device) => ({ ...device, cardPicture: 'card_2001.png' }),
+        [],
+        hub,
+      );
       await fireEvent.error(await screen.findByRole('img', { name: 'Card picture' }));
       expect(screen.queryByRole('img', { name: 'Card picture' })).toBeNull();
       expect(screen.getByRole('button', { name: 'Choose a picture' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Remove picture' })).toBeInTheDocument();
+
+      // the same file name, uploaded again, is shown again
+      await user.upload(picker(), file());
+      await user.click(save());
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Card picture' }).getAttribute('src')).toMatch(
+          /^\/assets\/icons\/card_2001\.png\?v=\d+$/,
+        ),
+      );
     });
   });
 

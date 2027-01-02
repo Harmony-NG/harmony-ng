@@ -171,6 +171,12 @@ describe('RemoteScreen', () => {
     await fireEvent.error(card.querySelector('img')!);
     expect(card.querySelector('img')).toBeNull();
     expect(card.querySelector('svg')).not.toBeNull();
+
+    // a new upload of the same name is tried again
+    uploadedIconVersions.set('card_2001.png', 7);
+    await tick();
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png?v=7');
+    uploadedIconVersions.delete('card_2001.png');
   });
 
   it('has Edit remotes beside the title under the activity bar, after the devices on a phone', async () => {

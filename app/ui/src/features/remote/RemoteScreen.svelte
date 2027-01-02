@@ -64,8 +64,9 @@
   const barred = activityBarWindow();
   const uid = $props.id();
   /**
-   * The card pictures that did not load, by device: the card shows its drawing instead. Keyed
-   * by file name, so a new picture is tried again.
+   * The card pictures that did not load, by device: the card shows its drawing instead. Kept as
+   * the address, which an upload or a delete changes, so a new picture of the same name is tried
+   * again.
    */
   const brokenCards = $state<Record<string, string>>({});
   const noHubPaths = phosphorPaths(hubIcon);
@@ -184,14 +185,15 @@
           {#each visible as device (device.id)}
             <li>
               <a href={'#' + fillPattern('/devices/:id', { id: device.id })}>
-                {#if device.cardPicture && brokenCards[device.id] !== device.cardPicture}
+                {#if device.cardPicture && brokenCards[device.id] !== cardPictureUrl(device.cardPicture)}
                   <!-- its own picture (docs/API.md 3.2), else (none, or its file is gone) a drawing of its kind -->
                   <div class="mini picture">
                     <HubImage
                       src={cardPictureUrl(device.cardPicture)}
                       alt=""
                       size={96}
-                      onerror={() => (brokenCards[device.id] = device.cardPicture ?? '')}
+                      onerror={() =>
+                        (brokenCards[device.id] = cardPictureUrl(device.cardPicture ?? ''))}
                     />
                   </div>
                 {:else}

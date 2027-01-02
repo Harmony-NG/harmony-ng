@@ -26,8 +26,13 @@
   let reading = $state(false);
   let problem = $state('');
   let fileInput = $state<HTMLInputElement>();
-  /** The stored file that did not load (deleted, or a configuration from another Hub). */
+  /**
+   * The address of the stored picture that did not load (deleted, or a configuration from another
+   * Hub). An upload or a delete gives the file a new address, so a new picture of the same name
+   * is tried again.
+   */
   let failed = $state('');
+  const url = $derived(value ? cardPictureUrl(value) : '');
 
   async function chosen(file: File | undefined): Promise<void> {
     if (!file) return;
@@ -55,7 +60,7 @@
     onchange('');
   }
 
-  const shown = $derived(!!pending || (!!value && failed !== value));
+  const shown = $derived(!!pending || (!!url && failed !== url));
 </script>
 
 <div class="card-picture">
@@ -65,13 +70,13 @@
     <div class="preview">
       <img src={pending.dataUrl} alt={t('device_settings.card_picture')} height="96" />
     </div>
-  {:else if value && failed !== value}
+  {:else if url && failed !== url}
     <div class="preview">
       <HubImage
-        src={cardPictureUrl(value)}
+        src={url}
         alt={t('device_settings.card_picture')}
         size={96}
-        onerror={() => (failed = value)}
+        onerror={() => (failed = url)}
       />
     </div>
   {/if}

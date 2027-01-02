@@ -19,6 +19,8 @@
    code as ir-send does (409): an activity step carries "error": 409 in activity_progress (it
    carried -1030), and a Help answer for a power toggle without a code is refused with 409 and
    stays open (it answered 200 "sent": true for a toggle that never went out).
+6. POST /api/device-save checks channelFinishCommand against the commands saved in the same
+   request. Removing the command or making it a macro clears the stored reference.
 """
 
 import json
@@ -94,6 +96,45 @@ def devices():
              {"id": "p16", "name": "Rew", "keyCode": "PLUGIN:beta:rew", "raw": "PLUGIN:beta:rew", "transport": "plugin"},
              {"id": "i16", "name": "Rew", "keyCode": PRONTO, "raw": PRONTO, "transport": "ir"}]},
     ]
+
+
+def check_channel_finish(hub):
+    digit = {"name": "Number1", "keyCode": PRONTO}
+    select = {"name": "Select", "keyCode": PRONTO}
+    macro = {"name": "Pair", "transport": "macro", "macroSteps": [{"command": "Number1"}]}
+    commands = [digit, select, macro]
+
+    def save(**fields):
+        status, _ = hub.http_post("/api/device-save", dict(fields, deviceId="30"))
+        with open(os.path.join(hub.data_dir, "config", "devices.json")) as f:
+            dev = next(d for d in json.load(f)["devices"] if d["id"] == "30")
+        return status, dev
+
+    def has_macro(dev, name):
+        return any(c["name"] == name and c.get("macroSteps") for c in dev["commands"])
+
+    st, saved = save(commands=commands, channelFinishCommand="select")
+    check(st == 200 and saved.get("channelFinishCommand") == "Select",
+          "save commands and the channel finish together using the stored spelling", (st, saved))
+    check(has_macro(saved, "Pair"), "the rejected macro exists on the device", saved)
+    for bad in ("Missing", "Pair", 1, True, []):
+        st, dev = save(name="Refused", channelFinishCommand=bad)
+        check(st == 400 and dev == saved, "invalid channel finish %r refuses the whole save" % bad, (st, dev))
+
+    for clear in ("", None):
+        st, dev = save(channelFinishCommand=clear)
+        check(st == 200 and "channelFinishCommand" not in dev, "%r clears the channel finish" % clear, st)
+        st, dev = save(channelFinishCommand="Select")
+        check(st == 200 and dev.get("channelFinishCommand") == "Select", "set the finish by name", st)
+
+    st, dev = save(commands=[digit])
+    check(st == 200 and "channelFinishCommand" not in dev and [c["name"] for c in dev["commands"]] == ["Number1"],
+          "removing the target clears the finish", (st, dev))
+    st, dev = save(commands=commands, channelFinishCommand="Select")
+    check(st == 200 and dev.get("channelFinishCommand") == "Select", "restore the command and finish", st)
+    st, dev = save(commands=[digit, dict(macro, name="Select")])
+    check(st == 200 and "channelFinishCommand" not in dev and has_macro(dev, "Select"),
+          "turning the target into a macro clears the finish", (st, dev))
 
 
 def main():
@@ -372,6 +413,8 @@ def main():
         check(("IR Keycode simulated: " + NAME_CODE) in text,
               "a stored command without a code whose name is a code goes out as infrared by its name",
               [l for l in text.splitlines() if "Code TV" in l or "IR Keycode" in l][-6:])
+
+        check_channel_finish(hub)
 
     if failed:
         print("[-] %d check(s) failed; daemon log: %s" % (failed, log))

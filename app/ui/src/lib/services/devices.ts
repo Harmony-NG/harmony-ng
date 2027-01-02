@@ -46,6 +46,8 @@ export interface DeviceChanges extends NetConnectionSave {
   interDeviceDelay?: number;
   interKeyDelay?: number;
   holdInterKeyDelay?: number;
+  /** An empty string clears the channel finish command. */
+  channelFinishCommand?: string;
   pressMinRepeats?: number | '';
   repeatPerHold?: boolean;
   powerOnDelay?: number;
@@ -368,6 +370,7 @@ export interface NewDevice {
   btVendorId?: number;
   btProductId?: number;
   btName?: string;
+  channelFinishCommand?: string;
   commands?: DeviceCommand[];
 }
 

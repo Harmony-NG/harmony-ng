@@ -1724,7 +1724,9 @@ paths:
                     powerOffSequence: []
                     inputs:
                       - {name: HDMI 1, command: InputHdmi1}
+                    channelFinishCommand: Select
                     commands:
+                      - {name: Select, keyCode: "", raw: "0000 006d 0022 0002 0155 00aa ...", repeats: 3}
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
@@ -1764,7 +1766,9 @@ paths:
                     powerOffSequence: []
                     inputs:
                       - {name: HDMI 1, command: InputHdmi1}
+                    channelFinishCommand: Select
                     commands:
+                      - {name: Select, keyCode: "", raw: "0000 006d 0022 0002 0155 00aa ...", repeats: 3}
                       - name: PowerToggle
                         keyCode: ""
                         raw: "0000 006d 0022 0002 0155 00aa ..."
@@ -1794,6 +1798,16 @@ paths:
                 manufacturer: {type: string}
                 model: {type: string}
                 controlPort: {type: integer}
+                channelFinishCommand:
+                  type: [string, "null"]
+                  maxLength: 127
+                  description: >-
+                    Command sent once after a complete channel number. Use a non-macro command
+                    on this device (up to 127 bytes, matched case-insensitively). The same save
+                    can supply it in commands. An invalid reference returns 400. Omit to keep it
+                    or send an empty string or null to clear it. Replacing commands without that
+                    command clears it. See docs/API.md 3.2.
+                  example: Select
                 inputSwitching:
                   description: "Menu-walking profile for inputs entries without a command. Omit to keep it or send null to remove it. See API.md 4.6a."
                   type: [object, "null"]

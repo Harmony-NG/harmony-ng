@@ -261,6 +261,22 @@ int main(void) {
     check("an entry with a binding of its own (VolumeUp only): no number pad, as before navKeys", np_nav_map,
           "30\n", "Number5", NULL, NULL);
 
+    /* A configured finish beats the Enter alias, but not NumberEnter or an explicit binding. */
+    write_file(s_devs_path, "{\"devices\":["
+                            "{\"id\":\"42\",\"channelFinishCommand\":\"Select\","
+                            "\"commands\":[{\"name\":\"Enter\"},{\"name\":\"Select\"}]},"
+                            "{\"id\":\"43\",\"channelFinishCommand\":\"Select\","
+                            "\"commands\":[{\"name\":\"Select\"},{\"name\":\"NumberEnter\"}]}]}");
+    rf_keymap_invalidate_devices_cache();
+    const char *finish_map = "{\"activities\":{\"10\":{\"numpadDevice\":\"42\"},"
+                             "\"20\":{\"numpadDevice\":\"42\",\"NumberEnter\":" BTN("9", "Override") "}},"
+                             "\"devices\":{\"43\":{\"NumberEnter\":" BTN("43", "Bound") "}}}";
+    check("activity keypad uses the channel finish before Enter", finish_map, "10\n", "NumberEnter", "42", "Select");
+    check("an activity binding wins over the finish", finish_map, "20\n", "NumberEnter", "9", "Override");
+    check_on("42", "device keypad uses the channel finish", finish_map, "10\n", "NumberEnter", "42", "Select");
+    check_on("43", "a real NumberEnter wins over the finish", np_map, "10\n", "NumberEnter", "43", "NumberEnter");
+    check_on("43", "a device binding wins over both", finish_map, "10\n", "NumberEnter", "43", "Bound");
+
     /* The home control keys on a device's page. Device 5 is a lamp with no command of their names,
      * 6 has one named RockerUp */
     write_file(s_devs_path, "{\"devices\":[{\"id\":\"5\",\"commands\":[{\"name\":\"PowerToggle\"}]},"

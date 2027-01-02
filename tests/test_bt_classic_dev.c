@@ -174,6 +174,15 @@ static void test_data_only(void) {
     CHECK(s_nhid == 1 && memcmp(s_hid_pkts[0], k0b, 13) == 0, "key_map.consumer translated 0x0041 -> 0b");
     CHECK(!bt_classic_dev_keep_bond("data-dev"), "security_exempt plugin never keeps bond");
 
+    /* Explicit btKeyHoldMs: 40 overrides plugin default_hold_ms (55); unset uses 55 */
+    s_fake_bt_key_hold_ms = 40;
+    s_fake_bt_key_hold_ms_set = false;
+    CHECK(plugin_hold_ms("data-dev") == 55, "unset btKeyHoldMs falls back to plugin default_hold_ms (55)");
+    s_fake_bt_key_hold_ms = 40;
+    s_fake_bt_key_hold_ms_set = true;
+    CHECK(plugin_hold_ms("data-dev") == 40, "explicit btKeyHoldMs: 40 overrides plugin default_hold_ms");
+    s_fake_bt_key_hold_ms_set = false;
+
     free(def);
 }
 
@@ -205,6 +214,9 @@ static void test_process_ipc_and_hang_guard(void) {
     memcpy(def->idle_mask, mask, 13);
     def->key_count = 1;
     snprintf(def->keys[0].name, sizeof(def->keys[0].name), "Home");
+    def->kbd_map_count = 1;
+    def->kbd_map[0].usage = 0x4a;
+    snprintf(def->kbd_map[0].key, sizeof(def->kbd_map[0].key), "Home");
     write_bin(def);
 
     int sfd = make_server_sock("proc-dev");
@@ -242,6 +254,41 @@ static void test_process_ipc_and_hang_guard(void) {
     CHECK(n == 8 + 5 && type == CLASSIC_HID_MSG_COMMAND && (flags & CLASSIC_HID_FLAG_HOLD) &&
           buf[8] == CLASSIC_HID_ACTION_PRESS && memcmp(buf + 9, "Home", 4) == 0,
           "0x05 COMMAND sent with canonical key name and HOLD flag");
+    send_host_plugin_key("proc-dev", "home", CLASSIC_HID_ACTION_RELEASE, false);
+    n = recv(cfd, buf, sizeof(buf), 0);
+    classic_hid_unpack_hdr(buf, &ver, &type, &cid, &flags, &len);
+    CHECK(n == 8 + 5 && type == CLASSIC_HID_MSG_COMMAND && buf[8] == CLASSIC_HID_ACTION_RELEASE,
+          "explicit RELEASE sends action=2 to plugin");
+
+    /* Held key via key_map (KBD_DOWN -> RELEASE / RELEASE_ALL) sends action=1 and action=2 */
+    g_host_send_hold_mode = 1;
+    send_host_keyboard_report(0, 0x4a);
+    g_host_send_hold_mode = 0;
+    n = recv(cfd, buf, sizeof(buf), 0);
+    classic_hid_unpack_hdr(buf, &ver, &type, &cid, &flags, &len);
+    CHECK(n == 8 + 5 && type == CLASSIC_HID_MSG_COMMAND && buf[8] == CLASSIC_HID_ACTION_PRESS &&
+          memcmp(buf + 9, "Home", 4) == 0 && g_host_pending_release_type == 7 &&
+          g_host_key_release_timer.armed,
+          "KBD_DOWN via key_map sends COMMAND press and arms hold safety timer");
+    send_host_release_all();
+    n = recv(cfd, buf, sizeof(buf), 0);
+    classic_hid_unpack_hdr(buf, &ver, &type, &cid, &flags, &len);
+    CHECK(n == 8 + 5 && type == CLASSIC_HID_MSG_COMMAND && buf[8] == CLASSIC_HID_ACTION_RELEASE &&
+          memcmp(buf + 9, "Home", 4) == 0 && !g_host_key_release_timer.armed,
+          "RELEASE/RELEASE_ALL sends COMMAND release to process-backed plugin");
+
+    /* Hold safety timer expiry also emits COMMAND release */
+    g_host_send_hold_mode = 1;
+    send_host_keyboard_report(0, 0x4a);
+    g_host_send_hold_mode = 0;
+    (void)recv(cfd, buf, sizeof(buf), 0); /* drain press */
+    CHECK(g_host_key_release_timer.armed, "safety timer armed on second KBD_DOWN");
+    g_host_key_release_timer.armed = false;
+    g_host_key_release_timer.process(&g_host_key_release_timer);
+    n = recv(cfd, buf, sizeof(buf), 0);
+    classic_hid_unpack_hdr(buf, &ver, &type, &cid, &flags, &len);
+    CHECK(n == 8 + 5 && type == CLASSIC_HID_MSG_COMMAND && buf[8] == CLASSIC_HID_ACTION_RELEASE,
+          "hold safety timer expiry sends COMMAND release to process-backed plugin");
 
     /* INPUT_REPORT isolation: unowned cid dropped, owned cid delivered */
     classic_hid_slot_t *slot = find_slot("proc-dev");
@@ -280,14 +327,23 @@ static void test_process_ipc_and_hang_guard(void) {
     /* Drain and reconnect after backoff -> CONNECTED replayed */
     while (recv(cfd, buf, sizeof(buf), MSG_DONTWAIT) > 0) {}
     close(cfd);
+    /* Connect succeeded before, backoff was NOT reset yet (already doubled to 200ms) */
+    uint32_t prev_backoff = slot->backoff_ms;
     s_now_ms += 500;
     bt_classic_dev_poll();
     int cfd2 = accept_nb(sfd);
     CHECK(cfd2 >= 0, "reconnected after backoff");
+    CHECK(!slot->healthy && slot->backoff_ms == prev_backoff,
+          "backoff is not reset solely by connect()");
     n = recv(cfd2, buf, sizeof(buf), 0);
     classic_hid_unpack_hdr(buf, &ver, &type, &cid, &flags, &len);
     CHECK(n == 20 && type == CLASSIC_HID_MSG_CONNECTED && cid == 0x61,
           "0x01 CONNECTED replayed for open host on reconnect");
+    /* Promote to healthy after 5 s */
+    s_now_ms += CLASSIC_HID_HEALTHY_MS;
+    bt_classic_dev_poll();
+    CHECK(slot->healthy && slot->backoff_ms == CLASSIC_HID_BACKOFF_MIN_MS,
+          "backoff resets after connection stays healthy for 5 s");
 
     /* DISCONNECTED emitted on close */
     bt_classic_dev_on_closed(0x61);

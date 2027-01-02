@@ -282,14 +282,14 @@ Two modes share the same manifest schema:
 - **Data-only mode (`entrypoint` omitted, `"platform": "any"`):** no process runs. Archive contains only `manifest.json` (no `files`, `dev_files`, `needs`, `requires_libs`, `events`, `on_demand`, `apps`, `remote_definition`, or `optional_commands`). `plugin_mgr` validates and publishes a fixed-size binary definition to `/tmp/plugins/classic-hid-devices/<id>.bin` for `hub_btstack`. Core handles press, hold, and release using `key_reports` and `idle_report`.
 - **Process-backed mode (`entrypoint` set, e.g. `"platform": "v4"`):** `hub_daemon` supervises the plugin process and passes `HARMONY_HID_SOCKET=/tmp/plugins/<id>.hid.sock` alongside the standard plugin environment variables. `plugin_mgr` also publishes the validated binary definition to `/tmp/plugins/classic-hid-devices/<id>.bin` so `hub_btstack` registers identity/SDP and validates incoming reports.
 
-Both modes reject raw dev-install URLs for data-only packages. Disabled or uninstalled plugins are unlinked from `/tmp/plugins/classic-hid-devices/`.
+Both modes reject raw dev-install URLs for data-only packages and refuse `"on_demand": true`. At most **4** `classic-hid-device-v1` plugins may be active at the same time; starting/enabling a 5th is refused until one is stopped or disabled. Disabled or uninstalled plugins are unlinked from `/tmp/plugins/classic-hid-devices/`.
 
 ##### Top-level `output_definition` fields
 
 | Field | Type | Required | Description / Bounds |
 | :--- | :--- | :--- | :--- |
 | `transport` | `string` | Yes | Must be `"classic-hid-device-v1"`. |
-| `pairing_hint` | `string` | No | Pairing instructions shown in the UI (max 256 UTF-8 bytes). |
+| `pairing_hint` | `string` | No | Pairing instructions stored in the manifest/API (max 256 UTF-8 bytes; Web UI display and plugin pairing UI are planned follow-ups). |
 | `identity` | `object` | Yes | GAP & Device ID SDP identity (see below). |
 | `sdp` | `object` | Yes | HID SDP record parameters (see below). |
 | `pairing` | `object` | No | Generic pairing flags (`security_exempt`, `keep_bond`, `pin`, `inquiry`). |
@@ -297,7 +297,7 @@ Both modes reject raw dev-install URLs for data-only packages. Disabled or unins
 | `max_report_bytes` | `integer` | No | Maximum HID packet length including the leading `0xA1`/`0xA2` DATA header and report ID. Range `2..64`, default `64` (`HIDQ_REPORT_MAX`). |
 | `idle_report` | `string` | **Yes (both modes)** | Lowercase hex bytes (`2..max_report_bytes`, starting with `a1`) representing the neutral/release input report. Used for releases in data-only mode, sent to all open hosts when a plugin stops/disconnects/hangs, and checked by `hidq_is_release_for()` so non-zero releases are never dropped on a full queue. |
 | `idle_mask` | `string` | No | Optional lowercase hex byte mask (`1..len(idle_report)` bytes) for `hidq_is_release_for()`: `(pkt[i] & mask[i]) == (idle[i] & mask[i])`; bytes past `idle_mask` are ignored (allows matching reports with rolling timers or trailing IMU bytes). Defaults to exact full-report match. |
-| `code_space` | `string` | No | Optional `1..23` chars of `[a-z0-9_-]` (e.g. `"ps3-bd"`). |
+| `code_space` | `string` | No | Optional `1..23` chars of `[a-z0-9_-]` (e.g. `"ps3-bd"`). Parsed and validated now; reserved for the PS3 follow-up migration PR (no runtime effect yet). |
 | `key_reports` | `object` | Data-only: Yes<br>Process: Forbidden | Map of `1..64` key IDs (`[A-Za-z0-9_-]{1,24}`, unique case-insensitively) to lowercase hex input reports (`2..max_report_bytes`, starting with `a1`). |
 | `keys` | `array` | Process: Yes<br>Data-only: Forbidden | List of `1..64` accepted key/command names (`[A-Za-z0-9_-]{1,24}`, unique case-insensitively). |
 | `key_map` | `object` | No | Optional translation from standard HID usages to declared keys (matched case-insensitively): `keyboard` (page `0x07`, 2-digit lowercase hex → key ID) and `consumer` (page `0x0C`, 4-digit lowercase hex → key ID). |
@@ -309,8 +309,8 @@ Key IDs in `keys`, `key_reports`, `key_map`, and `PLUGIN:<id>:<key>` commands ar
 Numeric IDs accept either an integer or a `"0x..."` hex string.
 
 - **`identity`:** `name` (required, 1..63 printable ASCII bytes), `cod` (required, 24-bit `0..0xFFFFFF`, preserving the limited discoverable bit `0x2000`), `vendor_id_source` (`"usb"` default or `"bluetooth"`), `vendor_id` (required `0..0xFFFF`), `product_id` (required `0..0xFFFF`), `version` (optional `0..0xFFFF`, default `0x0100`).
-- **`sdp` (mapped 1:1 to BTstack's `hid_create_sdp_record`):** `hid_descriptor_hex` (required, lowercase hex, even length, `1..1024` bytes; larger descriptors are refused at install), `subclass` (`0..0xFFFF`, default `cod & 0xff`), `country_code` (`0..255`, default `33`), booleans `virtual_cable` (default `true`), `remote_wake` (default `true`), `reconnect_initiate` (default `true`), `normally_connectable` (default `false`), `boot_device` (default `false`), `ssr_host_max_latency` (`0..0xFFFF`, default `0xffff`), `ssr_host_min_timeout` (`0..0xFFFF`, default `0xffff`), `supervision_timeout` (`0..0xFFFF`, default `8000`).
-- **`pairing`:** `security_exempt` (bool, default `false` — allow L2CAP HID channels without authentication or link key), `keep_bond` (bool, default `false` — preserve local SSP General Bonding when the host requests `auth_req=0x00`), `pin` (optional 1..16 ASCII digits), `inquiry` (`"limited"` default or `"general"`). **`security_exempt` and `keep_bond` are mutually exclusive.**
+- **`sdp` (mapped 1:1 to BTstack's `hid_create_sdp_record`):** `hid_descriptor_hex` (required, lowercase hex, even length, `1..1024` bytes; larger descriptors are refused at install), `subclass` (`0..0xFF`, 8 bits, default `cod & 0xff`), `country_code` (`0..255`, default `33`), booleans `virtual_cable` (default `true`), `remote_wake` (default `true`), `reconnect_initiate` (default `true`), `normally_connectable` (default `false`), `boot_device` (default `false`), `ssr_host_max_latency` (`0..0xFFFF`, default `0xffff`), `ssr_host_min_timeout` (`0..0xFFFF`, default `0xffff`), `supervision_timeout` (`0..0xFFFF`, default `8000`).
+- **`pairing`:** `security_exempt` (bool, default `false` — allow L2CAP HID channels without authentication or link key), `keep_bond` (bool, default `false` — preserve local SSP General Bonding when the host requests `auth_req=0x00`), `pin` (optional 1..16 ASCII digits), `inquiry` (`"limited"` default or `"general"` — parsed and validated now; reserved for the PS3 follow-up migration PR, as `hub_btstack` currently answers both LIAC and GIAC). **`security_exempt` and `keep_bond` are mutually exclusive.**
 - **`link`:** `auto_reconnect` (bool, default `true`), `drop_acl_on_disconnect` (bool, default `false` — also disconnect the ACL baseband handle on Hub-initiated HID disconnect), `default_hold_ms` (integer `10..1000`, default `40`).
 
 ##### Process-backed IPC (`AF_UNIX`, `SOCK_SEQPACKET`)
@@ -328,7 +328,7 @@ Numeric IDs accept either an integer or a `"0x..."` hex string.
     - `0x10 INPUT_REPORT`: raw HID `INPUT` packet (`0xA1 <report_id> ...`, `2 <= len <= max_report_bytes`)
   - Reserved: `0x04` (`FEATURE_REPORT`), `0x11` (`REPEAT_CONFIG`).
 - **Isolation:** `hub_btstack` emits events only for `cid`s bound to `<id>` on its adapter and drops any `INPUT_REPORT` for an unowned `cid`.
-- **Non-blocking hang protection & restarts:** If `send()` returns `EAGAIN`/`EWOULDBLOCK` (socket full) or any error, or the socket closes, `hub_btstack` closes the socket immediately without blocking, sends `idle_report` to every open host bound to `<id>` on that adapter, and reconnects with growing backoff (`100 ms` doubling up to `3000 ms`). On reconnect, `hub_btstack` replays `0x01 CONNECTED` for every currently open host bound to `<id>`. When a plugin process sees its client socket close, it drops all state and timers for that `client_fd`.
+- **Non-blocking hang protection & restarts:** If `send()` returns `EAGAIN`/`EWOULDBLOCK` (socket full) or any error, or the socket closes, `hub_btstack` closes the socket immediately without blocking, sends `idle_report` to every open host bound to `<id>` on that adapter, and reconnects with growing backoff (`100 ms` doubling up to `3000 ms`). The backoff resets only after receiving a valid `0x10 INPUT_REPORT` from the plugin or after the connection stays up for 5 seconds (so a hung plugin that still accepts `connect()` does not reset the backoff). On reconnect, `hub_btstack` replays `0x01 CONNECTED` for every currently open host bound to `<id>`. When a plugin process sees its client socket close, it drops all state and timers for that `client_fd`.
 
 ##### Host binding, dormant state, and identity precedence
 

@@ -243,6 +243,20 @@ static void test_manifests(void) {
     CHECK(classic_hid_device_parse(m, def, &why) == 0, "data-only manifest with needs rejected");
     cJSON_Delete(m);
 
+    /* Reject on_demand: true in process-backed mode */
+    m = cJSON_Parse(SWITCH_MANIFEST);
+    cJSON_AddBoolToObject(m, "on_demand", 1);
+    CHECK(classic_hid_device_parse(m, def, &why) == 0, "process-backed manifest with on_demand: true rejected");
+    cJSON_Delete(m);
+
+    /* Reject sdp.subclass > 0xff */
+    m = cJSON_Parse(SWITCH_MANIFEST);
+    cJSON_ReplaceItemInObjectCaseSensitive(
+        cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(m, "output_definition"), "sdp"),
+        "subclass", cJSON_CreateString("0x100"));
+    CHECK(classic_hid_device_parse(m, def, &why) == 0, "sdp.subclass > 0xff rejected");
+    cJSON_Delete(m);
+
     free(def);
 }
 

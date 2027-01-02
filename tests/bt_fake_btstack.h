@@ -363,9 +363,17 @@ bool bt_identity_for(const char *addr, const bt_identity_t *in, bt_identity_t *o
     return false;
 }
 static uint32_t s_fake_bt_key_hold_ms = 40;
-uint32_t bt_identity_key_hold_ms(const char *addr) {
+static bool s_fake_bt_key_hold_ms_set = false;
+bool bt_identity_key_hold_ms_opt(const char *addr, uint32_t *out) {
     UNUSED(addr);
-    return s_fake_bt_key_hold_ms;
+    if (!s_fake_bt_key_hold_ms_set && s_fake_bt_key_hold_ms == 40) return false;
+    if (out) *out = s_fake_bt_key_hold_ms;
+    return true;
+}
+uint32_t bt_identity_key_hold_ms(const char *addr) {
+    uint32_t ms = 40;
+    bt_identity_key_hold_ms_opt(addr, &ms);
+    return ms;
 }
 /* The controller's PIN replies. BTstack keeps the pointer and copies the digits later: the test
  * reads s_pin_reply_ptr after the command buffer is gone. s_pin_reply_rc is what it returns. */

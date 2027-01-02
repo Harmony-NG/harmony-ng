@@ -69,8 +69,14 @@ static inline int output_keycode_ok(const char *k) {
 /* 1: a valid output manifest (bluetooth-bd-v1 or classic-hid-device-v1). why gets the reason otherwise. */
 static inline int output_definition_ok(const cJSON *m, const char **why) {
     if (classic_hid_is_device_manifest(m)) {
-        static classic_hid_device_t tmp;
-        return classic_hid_device_parse(m, &tmp, why);
+        classic_hid_device_t *tmp = (classic_hid_device_t *)calloc(1, sizeof(*tmp));
+        if (!tmp) {
+            *why = "Out of memory validating classic-hid-device-v1 manifest";
+            return 0;
+        }
+        int ok = classic_hid_device_parse(m, tmp, why);
+        free(tmp);
+        return ok;
     }
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(m, "output_definition");
     const cJSON *dd = cJSON_GetObjectItemCaseSensitive(m, "device_definition");

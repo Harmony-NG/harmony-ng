@@ -296,6 +296,10 @@ static inline int classic_hid_device_parse(const cJSON *m, classic_hid_device_t 
         return 0;
     }
 
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(m, "on_demand"))) {
+        *why = "classic-hid-device-v1 plugins cannot set on_demand: true";
+        return 0;
+    }
     out->has_process = cJSON_GetObjectItemCaseSensitive(m, "entrypoint") != NULL ? 1u : 0u;
     if (!out->has_process) {
         if (cJSON_GetObjectItemCaseSensitive(m, "files") ||
@@ -381,9 +385,9 @@ static inline int classic_hid_device_parse(const cJSON *m, classic_hid_device_t 
     }
     out->descriptor_len = (uint16_t)dlen;
 
-    int rsub = classic_hid_parse_uint(cJSON_GetObjectItemCaseSensitive(sdp, "subclass"), 0xFFFFu, &v);
+    int rsub = classic_hid_parse_uint(cJSON_GetObjectItemCaseSensitive(sdp, "subclass"), 0xFFu, &v);
     if (rsub < 0) {
-        *why = "output_definition.sdp.subclass must be a 16-bit integer or hex string";
+        *why = "output_definition.sdp.subclass must be an 8-bit integer or hex string (0..0xff)";
         return 0;
     }
     out->subclass = rsub == 1 ? (uint16_t)v : (uint16_t)(out->cod & 0xFFu);

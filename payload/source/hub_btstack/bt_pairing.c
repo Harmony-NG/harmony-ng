@@ -148,17 +148,23 @@ uint8_t target_host_pages(void) {
     return BT_PAGES_ALL;
 }
 
-uint32_t target_host_key_hold_ms(void) {
+bool target_host_key_hold_ms_opt(uint32_t *out) {
     if (g_active_host_idx >= 0 && g_active_host_idx < MAX_HOST_CONNS) {
-        return bt_identity_key_hold_ms(bd_addr_to_str(g_hosts[g_active_host_idx].addr));
+        return bt_identity_key_hold_ms_opt(bd_addr_to_str(g_hosts[g_active_host_idx].addr), out);
     }
     uint16_t cid = get_target_host_hid_cid();
     for (int i = 0; cid && i < MAX_HOST_CONNS; i++) {
         if (g_hosts[i].connected && g_hosts[i].hid_cid == cid) {
-            return bt_identity_key_hold_ms(bd_addr_to_str(g_hosts[i].addr));
+            return bt_identity_key_hold_ms_opt(bd_addr_to_str(g_hosts[i].addr), out);
         }
     }
-    return 40;
+    return false;
+}
+
+uint32_t target_host_key_hold_ms(void) {
+    uint32_t ms = 40;
+    target_host_key_hold_ms_opt(&ms);
+    return ms;
 }
 
 uint8_t host_profile_load(const bd_addr_t addr) {

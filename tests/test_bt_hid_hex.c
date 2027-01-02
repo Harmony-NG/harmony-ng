@@ -75,6 +75,7 @@ const classic_hid_device_t *bt_classic_dev_get(const char *id) { UNUSED(id); ret
 bool bt_classic_dev_send_key(uint16_t cid, const char *id, const char *k, uint8_t a, bool h) { UNUSED(cid); UNUSED(id); UNUSED(k); UNUSED(a); UNUSED(h); return false; }
 bool bt_classic_dev_send_idle(uint16_t cid, const char *id) { UNUSED(cid); UNUSED(id); return false; }
 uint32_t bt_classic_dev_default_hold_ms(const char *id) { UNUSED(id); return 40; }
+bool target_host_key_hold_ms_opt(uint32_t *out) { UNUSED(out); return false; }
 const char *bt_classic_dev_map_keyboard(const char *id, uint8_t u) { UNUSED(id); UNUSED(u); return NULL; }
 const char *bt_classic_dev_map_consumer(const char *id, uint16_t u) { UNUSED(id); UNUSED(u); return NULL; }
 uint8_t target_host_pages(void) { return BT_PAGES_ALL; }

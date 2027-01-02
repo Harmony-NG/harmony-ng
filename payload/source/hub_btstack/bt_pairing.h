@@ -31,7 +31,9 @@ bool target_host_profile_plugin(char *out, size_t outsz);
 /* BT_PAGE_* that host gets: the pages switched on that its record has (every page when none) */
 uint8_t target_host_pages(void);
 uint8_t host_pages_effective(const host_conn_t *h);
-/* Per-device Bluetooth HID tap hold duration (ms) of the target host; default 40 ms */
+/* Per-device Bluetooth HID tap hold duration (ms) of the target host; default 40 ms.
+ * _opt() returns true only when explicitly configured on the device. */
+bool target_host_key_hold_ms_opt(uint32_t *out);
 uint32_t target_host_key_hold_ms(void);
 /* The profile a host paired with, kept in BT_PROFILES_FILE (keyboard with every page: no line;
  * a keyboard with fewer pages: its pages, "kbd+media"; a plugin: "plugin:<id>") */

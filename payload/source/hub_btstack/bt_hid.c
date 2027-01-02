@@ -183,8 +183,9 @@ void bt_hid_link_closed(uint16_t cid) {
     hidq_drop(cid);
     hidq_arm_timer();
 }
-uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote, 6 = plugin data-only
+uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote, 6 = plugin data-only, 7 = plugin process-backed
 static char s_pending_plugin_id[64];
+static char s_pending_plugin_key[CLASSIC_HID_MAX_KEY_NAME + 1];
 uint8_t g_host_custom_release_buf[16];
 int     g_host_custom_release_len = 0;
 int     g_host_send_hold_mode = 0;
@@ -328,6 +329,11 @@ void send_host_release_all(void) {
     } else if (prev_type == 6 && s_pending_plugin_id[0]) {
         bt_classic_dev_send_idle(cid, s_pending_plugin_id);
         s_pending_plugin_id[0] = '\0';
+        s_pending_plugin_key[0] = '\0';
+    } else if (prev_type == 7 && s_pending_plugin_id[0] && s_pending_plugin_key[0]) {
+        bt_classic_dev_send_key(cid, s_pending_plugin_id, s_pending_plugin_key, CLASSIC_HID_ACTION_RELEASE, false);
+        s_pending_plugin_id[0] = '\0';
+        s_pending_plugin_key[0] = '\0';
     } else if (prev_type == 5 || (prev_type == 0 && target_host_profile() == BT_PROFILE_PS3)) {
         /* a PS3 host knows only the remote's report: a keyboard release means nothing to it */
         uint8_t release[PS3_REPORT_LEN];
@@ -502,8 +508,8 @@ static void ps3_translated(const ps3_key_t *key, const char *what, unsigned int 
 }
 
 static uint32_t plugin_hold_ms(const char *plugin_id) {
-    uint32_t dev_ms = target_host_key_hold_ms();
-    if (dev_ms != 40u) return dev_ms;
+    uint32_t dev_ms = 0;
+    if (target_host_key_hold_ms_opt(&dev_ms)) return dev_ms;
     return bt_classic_dev_default_hold_ms(plugin_id);
 }
 
@@ -533,8 +539,29 @@ bool send_host_plugin_key(const char *plugin_id, const char *key_name, uint8_t a
         return false;
     }
     if (def->has_process) {
+        if (action == CLASSIC_HID_ACTION_RELEASE) {
+            if (g_host_pending_release_type == 7) {
+                btstack_run_loop_remove_timer(&g_host_key_release_timer);
+                g_host_pending_release_type = 0;
+                g_host_pending_cid = 0;
+                s_pending_plugin_id[0] = '\0';
+                s_pending_plugin_key[0] = '\0';
+            }
+            return bt_classic_dev_send_key(cid, plugin_id, key_name, action, false);
+        }
+        if (action == CLASSIC_HID_ACTION_PRESS && g_host_pending_release_type != 0) {
+            btstack_run_loop_remove_timer(&g_host_key_release_timer);
+            host_key_release_timer_handler(NULL);
+        }
         bool ok = bt_classic_dev_send_key(cid, plugin_id, key_name, action, hold_mode);
-        if (ok && action != CLASSIC_HID_ACTION_RELEASE) {
+        if (ok) {
+            if (action == CLASSIC_HID_ACTION_PRESS) {
+                g_host_pending_cid = cid;
+                g_host_pending_release_type = 7;
+                snprintf(s_pending_plugin_id, sizeof(s_pending_plugin_id), "%s", plugin_id);
+                snprintf(s_pending_plugin_key, sizeof(s_pending_plugin_key), "%s", key_name);
+                arm_host_key_release_timer(HOST_KEY_HOLD_MAX_MS);
+            }
             g_keys_sent++;
             update_bthid_status();
         }

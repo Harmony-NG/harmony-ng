@@ -15,6 +15,7 @@
 
 #define CLASSIC_HID_BACKOFF_MIN_MS  100u
 #define CLASSIC_HID_BACKOFF_MAX_MS  3000u
+#define CLASSIC_HID_HEALTHY_MS      5000u
 #define CLASSIC_HID_MAX_RECV_BATCH  16
 
 typedef struct {
@@ -26,6 +27,8 @@ typedef struct {
     int sock_fd;
     btstack_data_source_t sock_ds;
     bool ds_added;
+    bool healthy;
+    uint32_t connected_at_ms;
     uint32_t backoff_ms;
     uint32_t next_reconnect_ms;
 } classic_hid_slot_t;
@@ -217,6 +220,10 @@ static classic_hid_slot_t *load_slot_file(const char *plugin_id) {
         }
     }
     if (free_idx < 0) {
+        char emsg[160];
+        snprintf(emsg, sizeof(emsg), "Classic HID device '%s': all %d slots are in use",
+                 plugin_id, CLASSIC_HID_MAX_PLUGINS);
+        log_msg(emsg);
         free(tmp);
         return NULL;
     }
@@ -302,6 +309,11 @@ static void sock_on_read(btstack_data_source_t *ds, btstack_data_source_callback
         if (len < 2 || len > slot->def.max_report_bytes) continue;
         const uint8_t *payload = buf + CLASSIC_HID_IPC_HDR_LEN;
         if (payload[0] != 0xA1u) continue;
+        /* Plugin is responsive: reset reconnect backoff */
+        if (!slot->healthy) {
+            slot->healthy = true;
+            slot->backoff_ms = CLASSIC_HID_BACKOFF_MIN_MS;
+        }
         /* Isolation: drop any INPUT_REPORT whose cid is not bound to this plugin on this adapter */
         if (!host_for_cid_plugin(cid, slot->def.id)) {
             hub_bt_log_debug("Classic HID device: dropped INPUT_REPORT for unowned cid");
@@ -349,7 +361,8 @@ static bool ensure_socket_connected(classic_hid_slot_t *slot, bool force) {
     }
 
     slot->sock_fd = fd;
-    slot->backoff_ms = CLASSIC_HID_BACKOFF_MIN_MS;
+    slot->healthy = false;
+    slot->connected_at_ms = now;
     slot->next_reconnect_ms = 0;
     btstack_run_loop_set_data_source_fd(&slot->sock_ds, fd);
     btstack_run_loop_set_data_source_handler(&slot->sock_ds, sock_on_read);
@@ -413,10 +426,18 @@ void bt_classic_dev_poll(void) {
         closedir(d);
     }
 
-    /* Retry disconnected process-backed sockets when an open host is bound to them */
+    /* Promote healthy sockets (resets backoff) and retry disconnected process-backed sockets */
+    uint32_t now = now_ms();
     for (int i = 0; i < CLASSIC_HID_MAX_PLUGINS; i++) {
         classic_hid_slot_t *slot = s_slots[i];
-        if (!slot || !slot->def.has_process || slot->sock_fd >= 0) continue;
+        if (!slot || !slot->def.has_process) continue;
+        if (slot->sock_fd >= 0) {
+            if (!slot->healthy && time_reached(now, slot->connected_at_ms + CLASSIC_HID_HEALTHY_MS)) {
+                slot->healthy = true;
+                slot->backoff_ms = CLASSIC_HID_BACKOFF_MIN_MS;
+            }
+            continue;
+        }
         if (bt_classic_dev_has_open_host(slot->def.id)) {
             ensure_socket_connected(slot, false);
         }
@@ -461,11 +482,6 @@ const char *bt_classic_dev_pin(const char *plugin_id) {
 uint32_t bt_classic_dev_default_hold_ms(const char *plugin_id) {
     const classic_hid_device_t *def = bt_classic_dev_get(plugin_id);
     return (def && def->default_hold_ms >= 10) ? (uint32_t)def->default_hold_ms : 40u;
-}
-
-const char *bt_classic_dev_code_space(const char *plugin_id) {
-    const classic_hid_device_t *def = bt_classic_dev_get(plugin_id);
-    return (def && def->code_space[0]) ? def->code_space : NULL;
 }
 
 const char *bt_classic_dev_map_keyboard(const char *plugin_id, uint8_t usage) {

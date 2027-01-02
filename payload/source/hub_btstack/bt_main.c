@@ -69,6 +69,7 @@ static uint32_t s_hid_sdp_handle, s_did_sdp_handle;
 static uint8_t s_sdp_profile = 0xff; /* none registered yet */
 static uint8_t s_sdp_pages = 0;
 static char s_sdp_plugin[64];
+static uint64_t s_sdp_plugin_hash;
 static uint16_t s_sdp_vendor_id, s_sdp_product_id; /* keyboard identity last registered */
 static char s_sdp_name[64];
 static uint8_t s_ps3_hid_sdp[512];
@@ -106,11 +107,40 @@ static void default_host_identity(bt_identity_t *id) {
     if (g_host_name[0]) snprintf(id->name, sizeof(id->name), "%s", g_host_name);
 }
 
+static uint64_t fnv1a_bytes(uint64_t h, const void *data, size_t len) {
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (uint64_t)p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static uint64_t plugin_sdp_hash(const classic_hid_device_t *d) {
+    uint64_t h = 14695981039346656037ULL;
+    h = fnv1a_bytes(h, d->id, strlen(d->id) + 1);
+    h = fnv1a_bytes(h, d->name, strlen(d->name) + 1);
+    h = fnv1a_bytes(h, &d->vendor_id_source, sizeof(d->vendor_id_source));
+    h = fnv1a_bytes(h, &d->vendor_id, sizeof(d->vendor_id));
+    h = fnv1a_bytes(h, &d->product_id, sizeof(d->product_id));
+    h = fnv1a_bytes(h, &d->dev_version, sizeof(d->dev_version));
+    h = fnv1a_bytes(h, &d->subclass, sizeof(d->subclass));
+    h = fnv1a_bytes(h, &d->country_code, sizeof(d->country_code));
+    h = fnv1a_bytes(h, &d->sdp_flags, sizeof(d->sdp_flags));
+    h = fnv1a_bytes(h, &d->ssr_host_max_latency, sizeof(d->ssr_host_max_latency));
+    h = fnv1a_bytes(h, &d->ssr_host_min_timeout, sizeof(d->ssr_host_min_timeout));
+    h = fnv1a_bytes(h, &d->supervision_timeout, sizeof(d->supervision_timeout));
+    h = fnv1a_bytes(h, &d->descriptor_len, sizeof(d->descriptor_len));
+    h = fnv1a_bytes(h, d->descriptor, d->descriptor_len);
+    return h;
+}
+
 static void sdp_register_hid_ex(uint8_t profile, uint8_t pages, const char *plugin_id, const bt_identity_t *id) {
     pages &= BT_PAGES_ALL;
     if (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_PLUGIN) pages = 0;
     else if (!pages) pages = BT_PAGES_ALL;
     const classic_hid_device_t *pdev = NULL;
+    uint64_t phash = 0;
     if (profile == BT_PROFILE_PLUGIN) {
         pdev = (plugin_id && plugin_id[0]) ? bt_classic_dev_get(plugin_id) : NULL;
         if (!pdev) {
@@ -118,6 +148,7 @@ static void sdp_register_hid_ex(uint8_t profile, uint8_t pages, const char *plug
             log_msg("SDP: classic-hid-device-v1 plugin not active, keeping current SDP");
             return;
         }
+        phash = plugin_sdp_hash(pdev);
     }
     bt_identity_t fallback;
     if (!id) {
@@ -127,8 +158,7 @@ static void sdp_register_hid_ex(uint8_t profile, uint8_t pages, const char *plug
     if (profile == s_sdp_profile && pages == s_sdp_pages) {
         if (profile == BT_PROFILE_PS3) return;
         if (profile == BT_PROFILE_PLUGIN && strcmp(s_sdp_plugin, pdev->id) == 0 &&
-            pdev->vendor_id == s_sdp_vendor_id && pdev->product_id == s_sdp_product_id &&
-            strcmp(pdev->name, s_sdp_name) == 0) return;
+            phash == s_sdp_plugin_hash) return;
         if (profile == BT_PROFILE_KEYBOARD &&
             id->vendor_id == s_sdp_vendor_id && id->product_id == s_sdp_product_id &&
             strcmp(id->name, s_sdp_name) == 0) return;
@@ -166,6 +196,7 @@ static void sdp_register_hid_ex(uint8_t profile, uint8_t pages, const char *plug
         hid_buf = s_plugin_hid_sdp;
         did_buf = s_plugin_did_sdp;
         snprintf(s_sdp_plugin, sizeof(s_sdp_plugin), "%s", pdev->id);
+        s_sdp_plugin_hash = phash;
         s_sdp_vendor_id = pdev->vendor_id;
         s_sdp_product_id = pdev->product_id;
         snprintf(s_sdp_name, sizeof(s_sdp_name), "%s", pdev->name);
@@ -213,7 +244,10 @@ static void sdp_register_hid_ex(uint8_t profile, uint8_t pages, const char *plug
     sdp_register_service(did_buf);
     s_sdp_profile = profile;
     s_sdp_pages = pages;
-    if (profile != BT_PROFILE_PLUGIN) s_sdp_plugin[0] = '\0';
+    if (profile != BT_PROFILE_PLUGIN) {
+        s_sdp_plugin[0] = '\0';
+        s_sdp_plugin_hash = 0;
+    }
 }
 
 static void sdp_register_hid(uint8_t profile, uint8_t pages, const bt_identity_t *id) {
@@ -1457,7 +1491,7 @@ int main(int argc, const char *argv[]) {
         log_msg("FATAL: hci_power_control failed, exiting");
         fprintf(stderr, "[hub_btstack] FATAL: hci_power_control failed (%d), exiting\n", pwr_err);
         bt_classic_dev_shutdown();
-    cleanup_cmd_socket();
+        cleanup_cmd_socket();
         if (g_bthid_fifo_fd >= 0) {
             close(g_bthid_fifo_fd);
             g_bthid_fifo_fd = -1;

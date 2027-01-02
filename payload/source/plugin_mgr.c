@@ -1730,6 +1730,29 @@ static int publish_classic_hid_device(const char *plugin_id) {
     }
     mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
     mkdir(CLASSIC_HID_DEVICES_DIR, 0755);
+    /* Enforce the hub_btstack slot limit (CLASSIC_HID_MAX_PLUGINS) so a 5th plugin is refused
+     * cleanly at start/enable instead of reporting active and failing later in hub_btstack. */
+    char self_bin[80];
+    snprintf(self_bin, sizeof(self_bin), "%s.bin", plugin_id);
+    int other_bins = 0;
+    DIR *cd = opendir(CLASSIC_HID_DEVICES_DIR);
+    if (cd) {
+        struct dirent *de;
+        while ((de = readdir(cd)) != NULL) {
+            size_t len = strlen(de->d_name);
+            if (len > 4 && strcmp(de->d_name + len - 4, ".bin") == 0 &&
+                strcmp(de->d_name, self_bin) != 0) {
+                other_bins++;
+            }
+        }
+        closedir(cd);
+    }
+    if (other_bins >= CLASSIC_HID_MAX_PLUGINS) {
+        printf("[!] Classic HID device plugin '%s' refused: at most %d may be active at once\n",
+               plugin_id, CLASSIC_HID_MAX_PLUGINS);
+        free(def);
+        return -1;
+    }
     char bpath[256];
     int rc = -1;
     if (classic_hid_bin_path(plugin_id, bpath, sizeof(bpath)) == 0 &&

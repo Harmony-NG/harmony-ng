@@ -37,7 +37,6 @@ bool bt_classic_dev_auto_reconnect_default(const char *plugin_id);
 bool bt_classic_dev_drop_acl_on_disconnect(const char *plugin_id);
 const char *bt_classic_dev_pin(const char *plugin_id);
 uint32_t bt_classic_dev_default_hold_ms(const char *plugin_id);
-const char *bt_classic_dev_code_space(const char *plugin_id);
 
 /* Key map lookup (keyboard page 0x07 / consumer page 0x0C -> canonical key name, or NULL). */
 const char *bt_classic_dev_map_keyboard(const char *plugin_id, uint8_t usage);

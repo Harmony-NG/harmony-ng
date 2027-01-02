@@ -28,6 +28,8 @@
 #define STOCK_NUMPAD_GROUP          2
 #define SCREEN_BUTTONS_PER_REMOTE   240
 #define SCREEN_LABEL_MAX            12 /* characters */
+#define DEVICE_LABEL_MAX            32
+#define DEVICE_PAGE_MAX            255 /* RF_MSG_DEVICE_CMD_CHUNK */
 #define MAX_WARNINGS                200
 #define STOCK_GESTURE_REMOVED       4
 
@@ -1516,7 +1518,7 @@ static void convert_gesture(struct map_ctx *m, const cJSON *b, cJSON *target) {
 struct screen_button {
     int group, index, pos;
     const char *pad_key; /* NULL: not of the number pad */
-    char label[SCREEN_LABEL_MAX * 4 + 1];
+    char label[DEVICE_LABEL_MAX * 4 + 1];
     cJSON *entry;
 };
 
@@ -1528,9 +1530,9 @@ static int cmp_screen(const void *a, const void *b) {
 }
 
 /* The first characters of a text, never a part of one */
-static void copy_label(char *out, size_t out_sz, const char *s) {
+static void copy_label(char *out, size_t out_sz, const char *s, int limit) {
     size_t n = 0;
-    for (int chars = 0; s[n] && chars < SCREEN_LABEL_MAX; chars++) {
+    for (int chars = 0; s[n] && chars < limit; chars++) {
         size_t next = n + 1;
         while (((unsigned char)s[next] & 0xC0) == 0x80) next++;
         if (next >= out_sz) break;
@@ -1578,6 +1580,12 @@ static int cmp_remote(const void *a, const void *b) {
     return x->buttons != y->buttons ? y->buttons - x->buttons : x->pos - y->pos;
 }
 
+static int device_pad(const cJSON *button) {
+    const cJSON *a = get(button, "ButtonAction");
+    return strcmp(jstr(button, "__type"), "SoftRemoteButton") == 0 &&
+           strcmp(jstr(a, "__type"), "ButtonClientAction") == 0 && strcmp(jstr(a, "ActionName"), "Numpad") == 0;
+}
+
 static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct map_ctx *m, const cJSON *start_screens) {
     const char *ident = jstr(bm, "ButtonMapIdentifier");
     char rid[32], raw[48];
@@ -1608,12 +1616,30 @@ static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct 
         return;
     }
     if (!n_btns) btns = NULL;
+    int has_device_pad = 0;
+    if (m->kind == MAP_DEVICE) {
+        cJSON_ArrayForEach(b, btns) {
+            if (device_pad(b)) { has_device_pad = 1; break; }
+        }
+    }
     cJSON_ArrayForEach(b, btns) {
         pos++;
         const char *btype = jstr(b, "__type"), *key = jstr(b, "ButtonKey");
         if (!cJSON_IsObject(b)) continue;
         if (strcmp(btype, "GestureRemoteButton") == 0) {
             convert_gesture(m, b, target);
+            continue;
+        }
+        if (has_device_pad && device_pad(b)) {
+            struct screen_button *s = &soft[n_soft++];
+            s->index = jint(get(get(b, "MenuItem"), "IndexInMenu"), 0);
+            s->pos = pos; /* group 36 shares the main menu's positions */
+            s->entry = new_obj();
+            put_str(s->entry, "action", "open_page");
+            put_str(s->entry, "page", "numpad");
+            const char *label = jstr(b, "TextOnRemote");
+            if (label[0]) copy_label(s->label, sizeof(s->label), label, DEVICE_LABEL_MAX);
+            else snprintf(s->label, sizeof(s->label), "123");
             continue;
         }
         enum drop_reason drop[3];
@@ -1640,17 +1666,20 @@ static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct 
                 warn(m->warnings, "%s: stock key '%s' has no hub_rf button name, skipped", m->label, key);
             }
         } else if (strcmp(btype, "SoftRemoteButton") == 0) {
-            if (m->kind == MAP_ACTIVITY) {
+            if (m->kind == MAP_ACTIVITY || (m->kind == MAP_DEVICE && jstr(entry, "command")[0])) {
                 struct screen_button *s = &soft[n_soft++];
                 s->group = jint(get(b, "FunctionGroupType"), 0);
                 s->index = jint(get(get(b, "MenuItem"), "IndexInMenu"), 0);
                 s->pos = pos;
-                if (s->group == STOCK_NUMPAD_GROUP) s->pad_key = numpad_key(jstr(get(b, "ButtonAction"), "CommandName"));
                 const char *label = jstr(b, "TextOnRemote");
+                if ((m->kind == MAP_ACTIVITY || has_device_pad) && s->group == STOCK_NUMPAD_GROUP) {
+                    s->pad_key = numpad_key(jstr(get(b, "ButtonAction"), "CommandName"));
+                    if (has_device_pad && !s->pad_key) s->pad_key = numpad_key(label);
+                }
                 if (!label[0]) label = jstr(entry, "command");
                 if (!label[0]) label = jstr(get(entry, "longPress"), "command");
                 if (!label[0]) label = jstr(get(entry, "doublePress"), "command");
-                copy_label(s->label, sizeof(s->label), label);
+                copy_label(s->label, sizeof(s->label), label, m->kind == MAP_DEVICE ? DEVICE_LABEL_MAX : SCREEN_LABEL_MAX);
                 s->entry = entry;
                 continue;
             }
@@ -1681,7 +1710,15 @@ static void convert_button_map(const cJSON *bm, struct remotes *remotes, struct 
         push(screen, soft[i].entry);
     }
     free(soft);
-    if (cJSON_GetArraySize(screen)) {
+    int size = cJSON_GetArraySize(screen);
+    if (size && m->kind == MAP_DEVICE) {
+        /* Device rows travel separately from the shared activity button list. */
+        r->buttons += size;
+        if (size > DEVICE_PAGE_MAX)
+            warn(m->warnings, "device %s: %d screen buttons, kept the first %d", ctx, size, DEVICE_PAGE_MAX);
+        while (size > DEVICE_PAGE_MAX) cJSON_DeleteItemFromArray(screen, --size);
+        put(target, "screen_buttons", screen);
+    } else if (size) {
         put(r->screen, ctx, screen);
     } else {
         cJSON_Delete(screen);

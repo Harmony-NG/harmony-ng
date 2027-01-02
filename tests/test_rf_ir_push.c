@@ -40,6 +40,7 @@ static uint8_t *s_held[MAX_PAIRED_REMOTES + 1];
 static size_t s_held_len[MAX_PAIRED_REMOTES + 1];
 static uint8_t s_play[5];
 static int s_play_slot;
+static int s_unreach_slot;
 static void (*s_during_send)(void);
 static rf_blob_result_t s_proto_result = RF_BLOB_SENT;
 static int s_cfg_sends;
@@ -60,6 +61,7 @@ rf_blob_result_t __wrap_rf_blob_send_buf(const uint8_t *data, size_t len, uint8_
 
 int __wrap_rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
     (void)timeout_ms;
+    if (s_unreach_slot && f->dev_slot == s_unreach_slot) return -1;
     memcpy(s_play, f->payload, sizeof(s_play));
     s_play_slot = f->dev_slot;
     g_ack_status = RF_IR_ST_PLAYING;
@@ -316,6 +318,37 @@ static void protocols_refused(void) {
           "slot 1 is not left marked ready after IR_PROTOCOLS refusal");
 }
 
+static void fallback_when_asleep(void) {
+    printf("[-] Asleep activity remote falls back to another ready remote (#1209)\n");
+    pair(1, true);
+    pair(2, true);
+    set_devices(OLD_LIST);
+    rf_ir_push_after_config(1, 21);
+    rf_ir_push_after_config(2, 21);
+    rf_ir_note_activity_slot(1);
+
+    s_unreach_slot = 1;
+    int used = 0;
+    int rc = rf_ir_play(0, "1001", "PowerOff", "", RF_IR_ACT_TAP, -1, &used);
+    CHECK(rc == RF_IR_PLAY_OK && used == 2 && s_play_slot == 2 && !strcmp(sent_code(), "G:TOSHIBA:1"),
+          "slot 0 falls back from unreachable slot 1 to slot 2 (rc=%d used=%d)", rc, used);
+
+    /* Explicit slot request does not fall back */
+    used = 0;
+    rc = rf_ir_play(1, "1001", "PowerOff", "", RF_IR_ACT_TAP, -1, &used);
+    CHECK(rc == RF_IR_PLAY_UNREACHABLE && used == 1,
+          "explicit slot 1 does not fall back (rc=%d used=%d)", rc, used);
+
+    /* Press falls back to slot 2, so its release goes to slot 2 */
+    used = 0;
+    rc = rf_ir_play(0, "1001", "VolumeUp", "", RF_IR_ACT_PRESS, -1, &used);
+    CHECK(rc == RF_IR_PLAY_OK && used == 2, "press falls back to slot 2 (rc=%d used=%d)", rc, used);
+    s_unreach_slot = 0;
+    used = 0;
+    rc = rf_ir_play(0, "1001", "VolumeUp", "", RF_IR_ACT_RELEASE, -1, &used);
+    CHECK(rc == RF_IR_PLAY_OK && used == 2, "release goes to slot 2 where press succeeded (rc=%d used=%d)", rc, used);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     two_remotes();
@@ -324,6 +357,7 @@ int main(void) {
     combined_device_with_plugin();
     device_page_with_other_device();
     protocols_refused();
+    fallback_when_asleep();
     if (s_failures) {
         printf("[!] test_rf_ir_push: %d failure(s)\n", s_failures);
         return 1;

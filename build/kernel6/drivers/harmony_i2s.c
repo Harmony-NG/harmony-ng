@@ -18,6 +18,7 @@
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/miscdevice.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
@@ -62,6 +63,11 @@
 #define BUF_SIZE		768
 #define TX_DESCS		512
 #define RX_DESCS		128
+#define MAX_RING_DESCS		TX_DESCS
+/* Allocate DMA data buffers per PAGE_SIZE (order-0) rather than one contiguous
+ * TX_DESCS * BUF_SIZE (order-7) block that fails under fragmentation on 32 MB Hubs (#1497). */
+#define MIN_PAGE_SIZE		4096
+#define MAX_RING_PAGES		((MAX_RING_DESCS + (MIN_PAGE_SIZE / BUF_SIZE) - 1) / (MIN_PAGE_SIZE / BUF_SIZE))
 #define DESC_OWN		BIT(31)	/* set: the DMA owns the buffer */
 #define DESC_EOM		BIT(30)
 #define NR_PORTS		3
@@ -75,8 +81,10 @@ struct mbox_desc {
 struct ring {
 	struct mbox_desc *desc;
 	dma_addr_t desc_dma;
-	u8 *buf;
-	dma_addr_t buf_dma;
+	u8 *pages[MAX_RING_PAGES];
+	dma_addr_t pages_dma[MAX_RING_PAGES];
+	int npages;
+	int bpp;	/* BUF_SIZE buffers per PAGE_SIZE page */
 	int n;
 	int head;	/* next descriptor to fill (tx) or to read (rx) */
 	bool open;
@@ -107,40 +115,66 @@ static void stereo_reset(struct hi2s *s)
 	udelay(100);
 }
 
-static int ring_alloc(struct hi2s *s, struct ring *r, int n, bool rx)
+static u8 *ring_buf(const struct ring *r, int idx)
+{
+	return r->pages[idx / r->bpp] + (idx % r->bpp) * BUF_SIZE;
+}
+
+static void ring_free(struct hi2s *s, struct ring *r)
 {
 	int i;
 
+	for (i = 0; i < r->npages; i++) {
+		if (r->pages[i]) {
+			dma_free_coherent(s->dev, PAGE_SIZE, r->pages[i], r->pages_dma[i]);
+			r->pages[i] = NULL;
+			r->pages_dma[i] = 0;
+		}
+	}
+	r->npages = 0;
+	r->bpp = 0;
+	if (r->desc) {
+		dma_free_coherent(s->dev, r->n * sizeof(*r->desc), r->desc, r->desc_dma);
+		r->desc = NULL;
+	}
+}
+
+static int ring_alloc(struct hi2s *s, struct ring *r, int n, bool rx)
+{
+	int i;
+	int bpp = PAGE_SIZE / BUF_SIZE;
+	int npages;
+
+	if (bpp < 1)
+		return -EINVAL;
+	npages = (n + bpp - 1) / bpp;
+	if (npages > MAX_RING_PAGES)
+		return -EINVAL;
+
 	r->n = n;
+	r->bpp = bpp;
+	r->npages = 0;
 	r->head = 0;
 	r->started = false;
 	r->desc = dma_alloc_coherent(s->dev, n * sizeof(*r->desc), &r->desc_dma, GFP_KERNEL);
-	r->buf = dma_alloc_coherent(s->dev, n * BUF_SIZE, &r->buf_dma, GFP_KERNEL);
-	if (!r->desc || !r->buf)
+	if (!r->desc)
 		goto fail;
+	for (i = 0; i < npages; i++) {
+		r->pages[i] = dma_alloc_coherent(s->dev, PAGE_SIZE, &r->pages_dma[i], GFP_KERNEL);
+		if (!r->pages[i])
+			goto fail;
+		r->npages = i + 1;
+	}
 	for (i = 0; i < n; i++) {
 		r->desc[i].ctrl = BUF_SIZE | (BUF_SIZE << 12) | (rx ? DESC_OWN : 0);
-		r->desc[i].buf = r->buf_dma + i * BUF_SIZE;
+		r->desc[i].buf = r->pages_dma[i / bpp] + (i % bpp) * BUF_SIZE;
 		r->desc[i].next = r->desc_dma + ((i + 1) % n) * sizeof(*r->desc);
 	}
 	wmb();
 	return 0;
 fail:
-	if (r->desc)
-		dma_free_coherent(s->dev, n * sizeof(*r->desc), r->desc, r->desc_dma);
-	if (r->buf)
-		dma_free_coherent(s->dev, n * BUF_SIZE, r->buf, r->buf_dma);
-	r->desc = NULL;
-	r->buf = NULL;
+	ring_free(s, r);
 	return -ENOMEM;
-}
-
-static void ring_free(struct hi2s *s, struct ring *r)
-{
-	dma_free_coherent(s->dev, r->n * sizeof(*r->desc), r->desc, r->desc_dma);
-	dma_free_coherent(s->dev, r->n * BUF_SIZE, r->buf, r->buf_dma);
-	r->desc = NULL;
-	r->buf = NULL;
 }
 
 static bool tx_idle(struct hi2s *s)
@@ -261,7 +295,7 @@ static ssize_t hi2s_write(struct file *f, const char __user *ubuf, size_t len, l
 			return done ? done : -ETIMEDOUT;
 		if (ret < 0)
 			return done ? done : ret;
-		if (copy_from_user(r->buf + r->head * BUF_SIZE, ubuf + done, n))
+		if (copy_from_user(ring_buf(r, r->head), ubuf + done, n))
 			return done ? done : -EFAULT;
 		wmb();
 		WRITE_ONCE(d->ctrl, n | (BUF_SIZE << 12) | DESC_EOM | DESC_OWN);
@@ -294,7 +328,7 @@ static ssize_t hi2s_read(struct file *f, char __user *ubuf, size_t len, loff_t *
 	if (ret)
 		return ret;
 	rmb();
-	if (copy_to_user(ubuf, r->buf + r->head * BUF_SIZE, BUF_SIZE))
+	if (copy_to_user(ubuf, ring_buf(r, r->head), BUF_SIZE))
 		return -EFAULT;
 	WRITE_ONCE(d->ctrl, BUF_SIZE | (BUF_SIZE << 12) | DESC_OWN);
 	r->head = (r->head + 1) % r->n;

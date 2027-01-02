@@ -85,6 +85,7 @@ STUB_HEADERS = {
         "int misc_register(struct miscdevice *m);\n"
         "void misc_deregister(struct miscdevice *m);\n"
     ),
+    "linux/mm.h": "#pragma once\n#define PAGE_SIZE 4096\n",
     "linux/module.h": (
         "#pragma once\n"
         "#define THIS_MODULE NULL\n"
@@ -199,6 +200,10 @@ static int drain_saw_lock_held = 0;
 static int mutex_balance = 0;
 static int wait_ret = 1;
 static uint32_t last_tx_ctrl = 0;
+static int dma_alloc_count = 0;
+static int dma_free_count = 0;
+static size_t dma_max_alloc = 0;
+static int dma_fail_after = -1;
 
 void udelay(unsigned long us) { (void)us; }
 void mdelay(unsigned long ms) { (void)ms; }
@@ -207,13 +212,18 @@ int dma_set_mask_and_coherent(struct device *dev, uint64_t mask) { (void)dev; (v
 
 void *dma_alloc_coherent(struct device *dev, size_t size, dma_addr_t *dma, int gfp) {
     (void)dev; (void)gfp;
+    if (dma_fail_after >= 0 && dma_alloc_count >= dma_fail_after) return NULL;
     void *p = calloc(1, size);
+    if (!p) return NULL;
+    dma_alloc_count++;
+    if (size > dma_max_alloc) dma_max_alloc = size;
     *dma = (dma_addr_t)(uintptr_t)p;
     return p;
 }
 
 void dma_free_coherent(struct device *dev, size_t size, void *cpu, dma_addr_t dma) {
     (void)dev; (void)size; (void)dma;
+    dma_free_count++;
     free(cpu);
 }
 
@@ -417,10 +427,35 @@ int main(void) {
     assert(tx_resume_while_closed == 0);
     assert(drain_saw_lock_held == 0);
     assert(mutex_balance == 0);
+    /* #1497: data buffers use PAGE_SIZE (order-0) coherent pages; max alloc is TX_DESCS * 12 (6144 B) */
+    assert(dma_max_alloc <= 8192);
+    assert(dma_alloc_count == dma_free_count);
+
+    /* Multi-page write across page boundary (7 descriptors > 5 per 4 KiB page) */
+    struct file tx4 = { .f_mode = FMODE_WRITE, .private_data = reg_misc };
+    uint8_t cross_buf[BUF_SIZE * 7];
+    for (size_t i = 0; i < sizeof(cross_buf); i++) cross_buf[i] = (uint8_t)(i & 0xFF);
+    assert(hi2s_open(&ino, &tx4) == 0);
+    assert(hi2s_write(&tx4, (const char *)cross_buf, sizeof(cross_buf), NULL) == sizeof(cross_buf));
+    for (int i = 0; i < 7; i++) {
+        assert(memcmp(ring_buf(&g_s->tx, i), cross_buf + i * BUF_SIZE, BUF_SIZE) == 0);
+        assert(g_s->tx.desc[i].buf == g_s->tx.pages_dma[i / g_s->tx.bpp] + (i % g_s->tx.bpp) * BUF_SIZE);
+    }
+    assert(hi2s_release(&ino, &tx4) == 0);
+    assert(dma_alloc_count == dma_free_count);
+
+    /* Partial page allocation failure frees everything cleanly with no leak */
+    dma_alloc_count = 0;
+    dma_free_count = 0;
+    dma_fail_after = 4;
+    assert(hi2s_open(&ino, &tx4) == -ENOMEM);
+    dma_fail_after = -1;
+    assert(dma_alloc_count == 4 && dma_free_count == 4);
+    assert(g_s->tx.desc == NULL && g_s->tx.npages == 0);
 
     hi2s_remove(&pdev);
     free(g_s);
-    printf("OK: harmony_i2s DMA lifecycle & locking verified\n");
+    printf("OK: harmony_i2s DMA lifecycle, locking & paged alloc verified\n");
     return 0;
 }
 '''

@@ -208,10 +208,22 @@ static int mh_select(uint8_t mask) {
 static void ir_rx_tx_begin(void);
 static void ir_rx_tx_end(void);
 
+static int s_last_tx_open_err;
+
+static void log_tx_open_err(const char *where, int err) {
+    if (err == s_last_tx_open_err) return;
+    s_last_tx_open_err = err;
+    fprintf(stderr, "[-] ir_i2s (%s): failed to open %s: %s (errno=%d)\n", where, I2S_DEVICE, strerror(err), err);
+}
+
 int ir_i2s_init(void) {
     if (s_i2s_tx_fd >= 0) return 0;
     s_i2s_tx_fd = open(I2S_DEVICE, O_WRONLY);
-    if (s_i2s_tx_fd < 0) return -1;
+    if (s_i2s_tx_fd < 0) {
+        log_tx_open_err("init", errno);
+        return -1;
+    }
+    s_last_tx_open_err = 0;
     fcntl(s_i2s_tx_fd, F_SETFD, FD_CLOEXEC); /* close-on-exec: helpers started with system() must not hold it */
     if (ioctl(s_i2s_tx_fd, I2S_FREQ, I2S_FREQ_CAP) < 0) {
         close(s_i2s_tx_fd);
@@ -476,7 +488,12 @@ int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
 
     if (s_i2s_tx_fd < 0) {
         s_i2s_tx_fd = open(I2S_DEVICE, O_WRONLY);
-        if (s_i2s_tx_fd >= 0) fcntl(s_i2s_tx_fd, F_SETFD, FD_CLOEXEC);
+        if (s_i2s_tx_fd >= 0) {
+            s_last_tx_open_err = 0;
+            fcntl(s_i2s_tx_fd, F_SETFD, FD_CLOEXEC);
+        } else {
+            log_tx_open_err("tx_queue", errno);
+        }
     }
     int fd = s_i2s_tx_fd;
     if (fd < 0) return -3;

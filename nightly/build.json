@@ -1,0 +1,11 @@
+{
+  "channel": "nightly",
+  "kind": "nightly",
+  "pr": null,
+  "branch": null,
+  "sha": "6d2fb0d3e9f82eff951e195f968918094410d768",
+  "run": 61,
+  "built_at": "2027-01-02T09:38:02Z",
+  "version": "4.9.0.61",
+  "platform": "v4-time64"
+}

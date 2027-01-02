@@ -1,0 +1,123 @@
+{
+  "version": "4.9.0.61",
+  "ota_installable": true,
+  "platform": "v4-time64",
+  "dev": {
+    "channel": "nightly",
+    "kind": "nightly",
+    "pr": null,
+    "branch": null,
+    "sha": "6d2fb0d3e9f82eff951e195f968918094410d768",
+    "run": 61,
+    "built_at": "2027-01-02T09:38:02Z"
+  },
+  "files": {
+    "hub_ota.tar.gz": {
+      "size": 2860968,
+      "md5": "07fec7252fde6e8b18572f0b4d64d2cb",
+      "sha256": "149fd1ea3233386fe168a058e26da76a3917b5d08bc38ac2d8b8bf44cb95c9fe"
+    },
+    "bin/arm/remote_ui.ota.gz": {
+      "size": 420549,
+      "md5": "b0b1a4b527309ca6ad47fbf3336432c2",
+      "sha256": "7ddeabfa12d4a1fefcc10b5678f001186b191d75877732c53adb0d4b2b2e84fb"
+    },
+    "bin/arm/remote_ui-shared.ota.gz": {
+      "size": 349284,
+      "md5": "604adc8105eeda903f64c1252b56e73f",
+      "sha256": "d8c74dacfe23d70fd80bafe2dba75ff6e4fa8dc57a7f28822f21d5114139ff03"
+    },
+    "kernel6/harmony-hub-flash.uImage": {
+      "size": 1475684,
+      "md5": "33dc6480b7309e1f0f83bf075040eacd",
+      "sha256": "fd00054a076d26759e099076fcf0f6969a66368a1603c9fe02e4922a59681bd2"
+    },
+    "kernel6/harmony-hub-usb.uImage": {
+      "size": 2401968,
+      "md5": "44f1a8b87d45adbe624b96e3e1403ac3",
+      "sha256": "5e4f3a9dde8f6e779d6ced6b22413cd7367b03debc32b53efa291b3cc61fd767"
+    },
+    "kernel6/harmony-hub-rootfs.sqfs": {
+      "size": 2871296,
+      "md5": "5a73944cf756753e8813f5a43bc4232b",
+      "sha256": "7442b79058020e9b04401c63217a78d9dbea2eda1419ac73f822ac64af97dae8"
+    },
+    "kernel6/harmony-hub-pro-rootfs.sqfs": {
+      "size": 3387392,
+      "md5": "92f97c2244c06077fca85c33140e0412",
+      "sha256": "4e0a8e5e5dd527c082e10f790b4abae16de82bcce2401d752df7956f12ee4d93"
+    },
+    "kernel6/pkg/usb-storage.tar.gz": {
+      "size": 753237,
+      "md5": "97afbbef3267afd573a84547f7a2adac",
+      "sha256": "fd5e04d1c41ef79210f33924a7be211f410bef997e8ac8b89fa8061c88101571"
+    },
+    "kernel6/pkg/nbd.tar.gz": {
+      "size": 978336,
+      "md5": "aaa2188360fa807dc1a7d9705e208faf",
+      "sha256": "784f4ea1f34c69791b7d1e8388c026f9af80b94a5f102bd4788dd93228665fc3"
+    },
+    "kernel6/pkg/usb-wifi.tar.gz": {
+      "size": 718149,
+      "md5": "249a4912c04e2dd23efa570418be60b7",
+      "sha256": "281e6fd411aebddd4af2412bfafb4ab9127586c7cb579951d35be2ef959f1d74"
+    },
+    "kernel6/pkg/usb-wifi6.tar.gz": {
+      "size": 3554891,
+      "md5": "11dbf02ef50ee85f42ff8a0cbbd7fa77",
+      "sha256": "4a6a724a3ee63673b97461114cac8f2fbddad09a9afbcc7967993e5cb3b67a09"
+    },
+    "kernel6/pkg/usb-bluetooth.tar.gz": {
+      "size": 1098609,
+      "md5": "d729cdad66dd0d4b7d45d8fa4b65e48f",
+      "sha256": "880a42a666aad50d73aaf00c311a0828b48bad6cba4704c24b56b7e81e970087"
+    },
+    "kernel6/kbuild-id": {
+      "size": 17,
+      "md5": "8afac07c381e4e047d50a88330cf8878",
+      "sha256": "05d46e4bd107a0e9796f216ad9e7e11cfa73258ab70c71f49e994906e5c58ab3"
+    },
+    "locales/de.json.gz": {
+      "size": 45840,
+      "md5": "dcd6323dc9a2c366248523a0d30f67d2",
+      "sha256": "a8a863fcaea7d66e439678d68725c0769a9361130a66065a0ea82e29929dfabe",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/es.json.gz": {
+      "size": 44357,
+      "md5": "d23bac1a640aae7680c2c5b84052b4a5",
+      "sha256": "f5baa11e9d4e85164b785b1a6e9adfe78c5ebd19228ba2fe152b98efb5d49dd0",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/fr.json.gz": {
+      "size": 46121,
+      "md5": "195d29e11ca45a081ab94cef42382907",
+      "sha256": "aee10507a4955b0c43fc0277c236bc17406e987373f6d6f31086db16309dc5f6",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/it.json.gz": {
+      "size": 43784,
+      "md5": "bcd0ba4a1513a743a059beee189dcf96",
+      "sha256": "3c285b1317a83ddff27020833eef5b3b3486d4cfe1af6dfd6705821df7ff0ee0",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/nb.json.gz": {
+      "size": 42668,
+      "md5": "cdc60f77d45429812b5f125ccc9a1af4",
+      "sha256": "9339f02ad60ed3a70cac7c7d85f84056efb5af32c84cb57a9ada8b4379445503",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/nl.json.gz": {
+      "size": 44262,
+      "md5": "9e1b0f9cb637568f57a9e40e6c7cfebc",
+      "sha256": "f24a82d6f9fbeefea77f0f14777add4181bfa63de10ec294075869d400de0a22",
+      "keysHash": "6fe3bb360c4d"
+    },
+    "locales/nn.json.gz": {
+      "size": 43346,
+      "md5": "9d43d6bc5ccdcb8084e08f5a02827ecd",
+      "sha256": "0f47b680c936df313c3e854749050a19193dd9b1a1366818ba8a66f8ba9fdec8",
+      "keysHash": "6fe3bb360c4d"
+    }
+  }
+}

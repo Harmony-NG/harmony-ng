@@ -66,7 +66,7 @@ void log_msg(const char *msg) { UNUSED(msg); }
 int is_null_bd_addr(const bd_addr_t addr) { UNUSED(addr); return 1; }
 int get_pinned_host_target(bd_addr_t addr) { UNUSED(addr); return 0; }
 uint16_t get_target_host_hid_cid(void) { return 0x41; }
-#include "classic_hid_defs.h"
+#include "../payload/source/classic_hid_defs.h"
 uint8_t target_host_profile(void) { return 0; } /* every host a keyboard */
 bool target_host_profile_plugin(char *out, size_t outsz) { if (out && outsz) out[0] = '\0'; return false; }
 const classic_hid_device_t *bt_classic_dev_get(const char *id) { UNUSED(id); return NULL; }

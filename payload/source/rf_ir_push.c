@@ -649,13 +649,14 @@ static int slot_ready(int s, uint32_t sum) {
     return slot_can_ir((uint8_t)s) && s_slot_cfg_ver[s - 1] >= 0 && s_slot_codes_sum[s - 1] == sum;
 }
 
-static int pick_slot(int slot, uint32_t sum) {
+static int pick_slot_excluding(int slot, uint32_t sum, uint32_t tried) {
     if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) return slot_ready(slot, sum) ? slot : 0;
-    if (s_activity_slot && slot_ready(s_activity_slot, sum)) return s_activity_slot;
+    if (s_activity_slot && !(tried & (1u << s_activity_slot)) && slot_ready(s_activity_slot, sum))
+        return s_activity_slot;
     int best = 0;
     uint32_t best_seen = 0;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
-        if (!slot_ready(s, sum)) continue;
+        if ((tried & (1u << s)) || !slot_ready(s, sum)) continue;
         uint32_t seen = g_paired_remotes[s - 1].last_seen_mono_s;
         if (!best || seen > best_seen) {
             best = s;
@@ -671,6 +672,7 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
     if (used_slot) *used_slot = 0;
     if (is_ota_busy()) return RF_IR_PLAY_BUSY;
     int s = 0, idx = -1;
+    uint32_t sum = 0;
     uint32_t cmd_sum = command_sum(dev_id, cmd, cmd_id);
     /* a release goes where its press went, with the same index (the remote knows the key by it),
      * whatever config was pushed in between */
@@ -681,43 +683,59 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
         s_press_cmd[i - 1] = 0;
         break;
     }
+    int from_press = s != 0;
     if (!s) {
         pthread_mutex_lock(&s_codes_lock);
         if (!s_codes) codes_rebuild_locked();
         idx = code_find_locked(dev_id, cmd, cmd_id);
-        uint32_t sum = s_codes_sum;
+        sum = s_codes_sum;
         pthread_mutex_unlock(&s_codes_lock);
         if (idx < 0) return RF_IR_PLAY_NO_CODE;
-        s = pick_slot(slot, sum);
+        s = pick_slot_excluding(slot, sum, 0);
         if (!s) return RF_IR_PLAY_NO_REMOTE;
     }
-    if (action == RF_IR_ACT_PRESS) {
-        s_press_cmd[s - 1] = cmd_sum;
-        s_press_idx[s - 1] = idx;
-    }
-    if (used_slot) *used_slot = s;
-    uint8_t p[5] = { (uint8_t)s_slot_cfg_ver[s - 1], (uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)action,
-                     (uint8_t)(toggle < 0 ? 0xFF : (toggle ? 1 : 0)) };
-    rf_frame_t f;
-    rf_build_frame(&f, (uint8_t)s, RF_MSG_IR_PLAY, ++g_tx_seq, RF_FLAG_ACK_REQ, p, sizeof(p));
-    /* An awake remote fetches the frame with its next own; one asleep is woken once */
-    int acked = send_acked_tries(&f, 250, 2) == 0;
-    if (!acked && action != RF_IR_ACT_RELEASE && rf_wake_remote((uint8_t)s, 2) > 0) acked = send_acked_tries(&f, 250, 2) == 0;
-    if (!acked) {
-        printf("[-] IR play on slot %d: %s/%s, the remote did not answer\n", s, dev_id, cmd ? cmd : cmd_id);
-        return RF_IR_PLAY_UNREACHABLE;
-    }
-    switch (g_ack_status) {
-        case RF_IR_ST_PLAYING: return RF_IR_PLAY_OK;
-        case RF_IR_ST_UNKNOWN:
-            /* it holds another IR config (or none): not asked again until the next config push
-             * sends it one. No version bump here: a remote that keeps refusing the IR config
-             * would otherwise start a full push at every send. */
-            s_slot_cfg_ver[s - 1] = -1;
-            printf("[-] IR play on slot %d: the remote does not hold IR config v%u\n", s, (unsigned)p[0]);
-            return RF_IR_PLAY_NO_REMOTE;
-        case RF_IR_ST_BUSY: return RF_IR_PLAY_BUSY;
-        default: return RF_IR_PLAY_FAILED;
+    /* When the Hub chose the remote (slot == 0, e.g. sleep timer or activity step), fall back
+     * to another ready remote if the first one is asleep/unreachable (#1209). */
+    uint32_t tried = 0;
+    for (;;) {
+        tried |= 1u << s;
+        if (used_slot) *used_slot = s;
+        uint8_t p[5] = { (uint8_t)s_slot_cfg_ver[s - 1], (uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)action,
+                         (uint8_t)(toggle < 0 ? 0xFF : (toggle ? 1 : 0)) };
+        rf_frame_t f;
+        rf_build_frame(&f, (uint8_t)s, RF_MSG_IR_PLAY, ++g_tx_seq, RF_FLAG_ACK_REQ, p, sizeof(p));
+        /* An awake remote fetches the frame with its next own; one asleep is woken once */
+        int acked = send_acked_tries(&f, 250, 2) == 0;
+        if (!acked && action != RF_IR_ACT_RELEASE && rf_wake_remote((uint8_t)s, 2) > 0)
+            acked = send_acked_tries(&f, 250, 2) == 0;
+        if (!acked) {
+            printf("[-] IR play on slot %d: %s/%s, the remote did not answer\n", s, dev_id, cmd ? cmd : cmd_id);
+            if (!from_press && slot == 0 && action != RF_IR_ACT_RELEASE) {
+                int next = pick_slot_excluding(0, sum, tried);
+                if (next) {
+                    s = next;
+                    continue;
+                }
+            }
+            return RF_IR_PLAY_UNREACHABLE;
+        }
+        switch (g_ack_status) {
+            case RF_IR_ST_PLAYING:
+                if (action == RF_IR_ACT_PRESS) {
+                    s_press_cmd[s - 1] = cmd_sum;
+                    s_press_idx[s - 1] = idx;
+                }
+                return RF_IR_PLAY_OK;
+            case RF_IR_ST_UNKNOWN:
+                /* it holds another IR config (or none): not asked again until the next config push
+                 * sends it one. No version bump here: a remote that keeps refusing the IR config
+                 * would otherwise start a full push at every send. */
+                s_slot_cfg_ver[s - 1] = -1;
+                printf("[-] IR play on slot %d: the remote does not hold IR config v%u\n", s, (unsigned)p[0]);
+                return RF_IR_PLAY_NO_REMOTE;
+            case RF_IR_ST_BUSY: return RF_IR_PLAY_BUSY;
+            default: return RF_IR_PLAY_FAILED;
+        }
     }
 }
 

@@ -115,7 +115,27 @@ bool settings_go_back(void) {
     return true;
 }
 
+/* Pages whose rows are remembered: not the pages of choices, which light the one in use, Learn
+ * infrared or the two-button confirmation pages */
+static bool crumb_page(settings_subview_t page) {
+    return (int)page < SETTINGS_VIEW_COUNT && page != SETTINGS_VIEW_THEME_PICKER &&
+           page != SETTINGS_VIEW_IR_LEARN && page != SETTINGS_VIEW_UPDATE &&
+           page != SETTINGS_VIEW_FACTORY_RESET && page != SETTINGS_VIEW_REBOOT && page != SETTINGS_VIEW_SUSPEND &&
+           page != SETTINGS_VIEW_RADIO;
+}
+
+/* The row last chosen on a page, or -1 */
+int settings_crumb(settings_subview_t page) {
+    return crumb_page(page) ? g_settings_crumbs[page] - 1 : -1;
+}
+
+/* Remembers the chosen row, in memory only: a tap through Settings writes no file */
+static void settings_crumb_chosen(settings_subview_t page, int idx) {
+    if (crumb_page(page) && idx >= 0 && idx <= 100) g_settings_crumbs[page] = (signed char)(idx + 1);
+}
+
 void execute_settings_action(int idx) {
+    settings_crumb_chosen(g_settings_subview, idx);
     if (g_settings_subview == SETTINGS_VIEW_CATEGORIES) {
         if (idx == SETTINGS_CATEGORY_APPS && idx < settings_category_count()) {
             g_selected_category = idx;
@@ -306,6 +326,10 @@ void execute_settings_action(int idx) {
             case 4:
                 if (g_theme.footer_navigation) g_original_home_activities = !g_original_home_activities;
                 else g_home_key_activities = !g_home_key_activities;
+                save_settings_conf();
+                break;
+            case 5:
+                g_breadcrumbs = !g_breadcrumbs;
                 save_settings_conf();
                 break;
             default: break;

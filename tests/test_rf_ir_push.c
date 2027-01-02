@@ -42,13 +42,20 @@ static uint8_t s_play[5];
 static int s_play_slot;
 static void (*s_during_send)(void);
 static rf_blob_result_t s_proto_result = RF_BLOB_SENT;
+static int s_proto_attempts;
 static int s_cfg_sends;
+static int s_cfg_delay_ms;
+static uint8_t s_ack_reply = RF_IR_ST_PLAYING;
 
 rf_blob_result_t __wrap_rf_blob_send_buf(const uint8_t *data, size_t len, uint8_t slot, uint8_t kind, uint8_t format,
                                          const char *label, uint8_t *status, char *err, size_t err_sz) {
     (void)format; (void)label; (void)status; (void)err; (void)err_sz;
-    if (kind == RF_BLOB_KIND_IR_PROTOCOLS) return s_proto_result;
+    if (kind == RF_BLOB_KIND_IR_PROTOCOLS) {
+        s_proto_attempts++;
+        return s_proto_result;
+    }
     if (kind != RF_BLOB_KIND_IR_CONFIG) return RF_BLOB_SENT;
+    if (s_cfg_delay_ms > 0) usleep((useconds_t)s_cfg_delay_ms * 1000);
     s_cfg_sends++;
     if (s_during_send) s_during_send();
     free(s_held[slot]);
@@ -62,7 +69,7 @@ int __wrap_rf_send_frame_acked(rf_frame_t *f, int timeout_ms) {
     (void)timeout_ms;
     memcpy(s_play, f->payload, sizeof(s_play));
     s_play_slot = f->dev_slot;
-    g_ack_status = RF_IR_ST_PLAYING;
+    g_ack_status = s_ack_reply;
     return 0;
 }
 
@@ -316,6 +323,109 @@ static void protocols_refused(void) {
           "slot 1 is not left marked ready after IR_PROTOCOLS refusal");
 }
 
+static void hub_reboot_persists_ir_config(void) {
+    printf("[-] Hub reboot keeps IR config in remote_slot1_version.json (#1478)\n");
+    pair(1, true);
+    set_devices(OLD_LIST);
+    g_config_version = 19;
+    g_remote_versions[0].config_version = 19;
+    CHECK(rf_ir_push_after_config(1, 19) == 0, "baseline push v19 succeeds");
+    s_cfg_sends = 0;
+
+    /* Simulate hub_rf restart: clear in-memory slot state and reload version file */
+    memset(&g_remote_versions[0], 0, sizeof(g_remote_versions[0]));
+    memset(&g_paired_remotes[0], 0, sizeof(g_paired_remotes[0]));
+    rf_state_load_version_file(1);
+    pair(1, true);
+    CHECK(play(1, "PowerOff", RF_IR_ACT_TAP) == RF_IR_PLAY_OK && s_play[0] == 19 &&
+              !strcmp(sent_code(), "G:TOSHIBA:1") && s_cfg_sends == 0,
+          "after hub_rf restart IR play works at once with no re-push (cfg_sends=%d ver=%u)",
+          s_cfg_sends, (unsigned)s_play[0]);
+
+    /* A changed devices.json invalidates the saved codes_sum so no wrong index is sent
+     * (rebuild s_codes as a fresh hub_rf start does when s_codes is NULL) */
+    set_devices(NEW_LIST);
+    uint8_t *tmp_cfg = NULL;
+    size_t tmp_len = 0;
+    CHECK(rf_ir_build_config(1, 19, &tmp_cfg, &tmp_len) == 0, "rebuilt config from changed devices.json");
+    free(tmp_cfg);
+    CHECK(play(1, "PowerOff", RF_IR_ACT_TAP) == RF_IR_PLAY_NO_REMOTE,
+          "changed devices.json invalidates saved codes_sum");
+    set_devices(OLD_LIST);
+
+    /* Forgetting the slot clears ir_config */
+    rf_slot_forget(1);
+    CHECK(play(1, "PowerOff", RF_IR_ACT_TAP) == RF_IR_PLAY_NO_REMOTE,
+          "rf_slot_forget clears ir_config");
+}
+
+static void heard_rechecks_and_backs_off(void) {
+    printf("[-] Frame from remote rechecks missing IR config, waits once, and backs off (#1478)\n");
+    pair(1, true);
+    set_devices(OLD_LIST);
+    g_config_version = 20;
+    g_remote_versions[0].config_version = 19;
+    rf_state_note_ir_config(1, false, 0, 0);
+    s_cfg_sends = 0;
+    s_proto_attempts = 0;
+    s_proto_result = RF_BLOB_SENT;
+    s_ack_reply = RF_IR_ST_PLAYING;
+
+    /* Remote on an older config_version is left for the full config push */
+    rf_ir_note_remote_heard(1);
+    usleep(50000);
+    CHECK(s_cfg_sends == 0 && s_proto_attempts == 0,
+          "older config_version does not trigger IR recheck (cfg=%d proto=%d)", s_cfg_sends, s_proto_attempts);
+
+    /* Legacy version file on current config_version (no ir_config yet): heard triggers recheck,
+     * and an immediate rf_ir_play waits for it to finish */
+    g_remote_versions[0].config_version = 20;
+    s_cfg_delay_ms = 120;
+    rf_ir_note_remote_heard(1);
+    int rc = play(1, "PowerOff", RF_IR_ACT_TAP);
+    s_cfg_delay_ms = 0;
+    CHECK(rc == RF_IR_PLAY_OK && s_cfg_sends == 1 && s_play[0] == 20,
+          "rf_ir_play waits for heard-triggered recheck and succeeds (rc=%d cfg=%d ver=%u)",
+          rc, s_cfg_sends, (unsigned)s_play[0]);
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(1, &ir);
+    CHECK(ir.valid && ir.config_version == 20, "heard-triggered recheck saves ir_config");
+
+    /* RF_IR_ST_UNKNOWN clears persisted ir_config and sets backoff */
+    s_ack_reply = RF_IR_ST_UNKNOWN;
+    rc = play(1, "PowerOff", RF_IR_ACT_TAP);
+    s_ack_reply = RF_IR_ST_PLAYING;
+    CHECK(rc == RF_IR_PLAY_NO_REMOTE, "RF_IR_ST_UNKNOWN returns no_remote (rc=%d)", rc);
+    memset(&g_remote_versions[0].ir_config, 0, sizeof(g_remote_versions[0].ir_config));
+    rf_state_load_version_file(1);
+    rf_state_get_ir_config(1, &ir);
+    CHECK(!ir.valid, "RF_IR_ST_UNKNOWN clears ir_config on disk");
+    s_proto_attempts = 0;
+    rf_ir_note_remote_heard(1);
+    usleep(50000);
+    CHECK(s_proto_attempts == 0, "heard backs off after RF_IR_ST_UNKNOWN (proto=%d)", s_proto_attempts);
+
+    /* VERSION_REPORT bypasses the backoff and restores ir_config */
+    s_cfg_sends = 0;
+    rf_ir_note_version_report(1, 20);
+    for (int i = 0; i < 40 && s_cfg_sends == 0; i++) usleep(10000);
+    rf_state_get_ir_config(1, &ir);
+    CHECK(s_cfg_sends == 1 && ir.valid && ir.config_version == 20,
+          "VERSION_REPORT bypasses backoff and restores ir_config");
+
+    /* Refusal sets backoff so repeated heard frames do not spam RF */
+    rf_state_note_ir_config(1, false, 0, 0);
+    s_proto_result = RF_BLOB_REFUSED;
+    s_proto_attempts = 0;
+    rf_ir_note_remote_heard(1);
+    for (int i = 0; i < 40 && s_proto_attempts == 0; i++) usleep(10000);
+    usleep(50000);
+    rf_ir_note_remote_heard(1);
+    usleep(50000);
+    s_proto_result = RF_BLOB_SENT;
+    CHECK(s_proto_attempts == 1, "heard backs off after refusal (proto=%d)", s_proto_attempts);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     two_remotes();
@@ -324,6 +434,8 @@ int main(void) {
     combined_device_with_plugin();
     device_page_with_other_device();
     protocols_refused();
+    hub_reboot_persists_ir_config();
+    heard_rechecks_and_backs_off();
     if (s_failures) {
         printf("[!] test_rf_ir_push: %d failure(s)\n", s_failures);
         return 1;

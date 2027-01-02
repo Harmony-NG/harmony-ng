@@ -232,7 +232,7 @@
 #define CMDSTATE_FILE_MAX                (256 * 1024)
 #endif
 #ifndef RF_VERSION_FILE_MAX
-#define RF_VERSION_FILE_MAX              1200  /* with ha_pages */
+#define RF_VERSION_FILE_MAX              1280  /* with ha_pages and ir_config */
 #endif
 
 /* Remote plugin package limits */

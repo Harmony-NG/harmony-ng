@@ -92,6 +92,15 @@ typedef struct {
     uint8_t restored;          /* read back from the RAM cache, no report since this start */
 } remote_battery_t;
 
+/* The IR config the slot's last completed push or check confirmed the remote holds (rf_ir_push.h);
+ * kept as "ir_config" in remote_slot<N>_version.json so a hub_rf restart still knows it without
+ * waiting for the remote's next VERSION_REPORT (every 24 h). */
+typedef struct {
+    bool valid;
+    uint8_t config_version;
+    uint32_t codes_sum;
+} rf_ir_state_t;
+
 typedef struct {
     char sw_version[32];
     uint8_t config_version;
@@ -113,6 +122,7 @@ typedef struct {
                                * only: while its report equals this version's first three, this
                                * is the version it runs (a development build has a fourth field);
                                * another report drops it (the remote was changed over USB). */
+    rf_ir_state_t ir_config;  /* last confirmed IR config (rf_state_get/note_ir_config) */
 } remote_version_t;
 
 /* The pages of the HomeAssistant devices the slot's last completed push sent, each as a checksum
@@ -392,6 +402,9 @@ bool rf_remote_needs_usb_update(uint8_t slot);
 void rf_state_load_version_file(int slot);
 /* Records a delivered config push in the version file (keeps remote_id and skin) */
 void rf_state_note_config_pushed(int slot, int config_ver);
+/* Reads or updates the slot's last confirmed IR config (saved when changed) */
+void rf_state_get_ir_config(int slot, rf_ir_state_t *out);
+void rf_state_note_ir_config(int slot, bool valid, uint8_t config_ver, uint32_t codes_sum);
 /* One request to a local HTTP server; returns the status code and copies the body into resp,
    or returns -1 if there was no response */
 int http_request_local(int port, const char *method, const char *endpoint, const char *json_body,

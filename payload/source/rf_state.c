@@ -43,6 +43,7 @@ int g_log_level = LOG_LEVEL_INFO; /* hub_log.h LOG_LVL_DEFAULT */
 int g_debug_logging = 0;
 
 remote_battery_t g_remote_batteries[MAX_PAIRED_REMOTES];
+static pthread_mutex_t s_ir_state_lock = PTHREAD_MUTEX_INITIALIZER;
 int g_slot_key_ack[MAX_PAIRED_REMOTES];
 
 const char *g_rf_battery_cache_dir = "/tmp";
@@ -497,6 +498,9 @@ void rf_slot_forget(uint8_t slot) {
     pthread_mutex_lock(&g_rf_ha_pages_lock);
     memset(&g_rf_ha_pages[i], 0, sizeof(g_rf_ha_pages[i]));
     pthread_mutex_unlock(&g_rf_ha_pages_lock);
+    pthread_mutex_lock(&s_ir_state_lock);
+    memset(&v->ir_config, 0, sizeof(v->ir_config));
+    pthread_mutex_unlock(&s_ir_state_lock);
     memset(&g_remote_batteries[i], 0, sizeof(g_remote_batteries[i]));
     memset(&g_remote_link[i], 0, sizeof(g_remote_link[i])); /* the gone remote's frame and key counts */
     char path[160];
@@ -1460,8 +1464,14 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         snprintf(pages + pl, sizeof(pages) - pl, "}}");
     }
     pthread_mutex_unlock(&g_rf_ha_pages_lock);
-    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld%s}\n",
-                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL), pages);
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(slot, &ir);
+    char ircfg[72] = "";
+    if (ir.valid)
+        snprintf(ircfg, sizeof(ircfg), ",\"ir_config\":{\"config_version\":%u,\"codes_sum\":\"%08lx\"}",
+                 (unsigned)ir.config_version, (unsigned long)ir.codes_sum);
+    n = snprintf(buf, len, "{\"slot\":%d,\"version\":\"%s\",\"config_version\":%d,\"caps\":%u%s%s,\"timestamp\":%ld%s%s}\n",
+                 slot, v->sw_version, v->config_version, (unsigned)v->caps, extra, sent, (long)time(NULL), pages, ircfg);
     return (n > 0 && (size_t)n < len) ? n : -1;
 }
 
@@ -1485,6 +1495,31 @@ void rf_state_note_config_pushed(int slot, int config_ver) {
     if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     g_remote_versions[slot - 1].config_version = config_ver;
     rf_state_save_version_file(slot);
+}
+
+void rf_state_get_ir_config(int slot, rf_ir_state_t *out) {
+    if (!out) return;
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
+    pthread_mutex_lock(&s_ir_state_lock);
+    *out = g_remote_versions[slot - 1].ir_config;
+    pthread_mutex_unlock(&s_ir_state_lock);
+}
+
+void rf_state_note_ir_config(int slot, bool valid, uint8_t config_ver, uint32_t codes_sum) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    pthread_mutex_lock(&s_ir_state_lock);
+    rf_ir_state_t *ir = &g_remote_versions[slot - 1].ir_config;
+    bool changed = ir->valid != valid || (valid && (ir->config_version != config_ver || ir->codes_sum != codes_sum));
+    if (changed) {
+        ir->valid = valid;
+        ir->config_version = valid ? config_ver : 0;
+        ir->codes_sum = valid ? codes_sum : 0;
+    }
+    pthread_mutex_unlock(&s_ir_state_lock);
+    if (changed) rf_state_save_version_file(slot);
 }
 
 void rf_state_note_ota_sent(int slot, const char *version) {
@@ -1586,6 +1621,19 @@ void rf_state_load_version_file(int slot) {
             h->valid = cJSON_IsNumber(jpv);
             h->config_version = h->valid ? (uint8_t)jpv->valueint : 0;
             pthread_mutex_unlock(&g_rf_ha_pages_lock);
+            const cJSON *jirc = cJSON_GetObjectItemCaseSensitive(vroot, "ir_config");
+            const cJSON *jicv = cJSON_GetObjectItemCaseSensitive(jirc, "config_version");
+            const cJSON *jics = cJSON_GetObjectItemCaseSensitive(jirc, "codes_sum");
+            pthread_mutex_lock(&s_ir_state_lock);
+            memset(&v->ir_config, 0, sizeof(v->ir_config));
+            if (cJSON_IsNumber(jicv) && jicv->valueint >= 0 && jicv->valueint <= 255 &&
+                cJSON_IsString(jics) && jics->valuestring && strlen(jics->valuestring) == 8 &&
+                strspn(jics->valuestring, "0123456789abcdefABCDEF") == 8) {
+                v->ir_config.valid = true;
+                v->ir_config.config_version = (uint8_t)jicv->valueint;
+                v->ir_config.codes_sum = (uint32_t)strtoul(jics->valuestring, NULL, 16);
+            }
+            pthread_mutex_unlock(&s_ir_state_lock);
             cJSON_Delete(vroot);
         }
     }

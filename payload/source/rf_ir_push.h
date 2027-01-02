@@ -30,6 +30,12 @@ int rf_ir_push_after_config(uint8_t slot, uint8_t cfg_ver);
  * answers "have" to blobs it holds: a few frames). Called on the RF thread, never blocks. */
 void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver);
 
+/* Any other frame from a remote (SYNC_REQUEST, BUTTON_PRESS, ACTIVITY_REQUEST, UNIT_ID): a Hub
+ * reboot leaves remote_ui running, so it does not send VERSION_REPORT again for up to 24 h. When
+ * the remote is already on g_config_version and hub_rf has no confirmed IR config for it yet,
+ * checks from a thread of its own (rate-limited after a failure). Called on the RF thread. */
+void rf_ir_note_remote_heard(uint8_t slot);
+
 /* Results of rf_ir_play() */
 #define RF_IR_PLAY_OK          0
 #define RF_IR_PLAY_NO_CODE     (-1) /* the command is not an IR command bound to "RF remote" */

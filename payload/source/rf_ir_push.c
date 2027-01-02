@@ -36,16 +36,24 @@ static ir_code_ref_t *s_codes;
 static int s_code_count;
 static uint32_t s_codes_sum; /* of the commands of s_codes in their order: the same sum, the same indexes */
 
-/* What a slot holds: the IR config version it took (-1: none yet, or another one) */
-static int s_slot_cfg_ver[MAX_PAIRED_REMOTES];
-static uint32_t s_slot_codes_sum[MAX_PAIRED_REMOTES]; /* s_codes_sum when that config was built */
-static int s_slot_cfg_init;
+/* What each slot holds lives in g_remote_versions[slot - 1].ir_config (saved in
+ * remote_slot<N>_version.json by rf_state.c so it survives a hub_rf restart / Hub reboot). */
 static volatile uint8_t s_activity_slot; /* the remote that asked for the running activity */
 
-static void slot_state_init(void) {
-    if (s_slot_cfg_init) return;
-    for (int i = 0; i < MAX_PAIRED_REMOTES; i++) s_slot_cfg_ver[i] = -1;
-    s_slot_cfg_init = 1;
+/* Recheck coordination (s_recheck_lock avoids 64-bit atomics on MIPS32) */
+#define IR_RECHECK_RETRY_MS    30000ULL
+#define IR_RECHECK_REFUSED_MS  300000ULL
+#define IR_RECHECK_WAIT_POLLS  40
+#define IR_RECHECK_WAIT_US     25000
+static pthread_mutex_t s_recheck_lock = PTHREAD_MUTEX_INITIALIZER;
+static int s_rechecking[MAX_PAIRED_REMOTES];
+static uint64_t s_heard_retry_ms[MAX_PAIRED_REMOTES];
+
+static void set_heard_retry(uint8_t slot, uint64_t delay_ms) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    pthread_mutex_lock(&s_recheck_lock);
+    s_heard_retry_ms[slot - 1] = delay_ms ? get_monotonic_ms() + delay_ms : 0;
+    pthread_mutex_unlock(&s_recheck_lock);
 }
 
 static const char *jstr(const cJSON *o, const char *name) {
@@ -559,7 +567,6 @@ static pthread_mutex_t s_push_lock = PTHREAD_MUTEX_INITIALIZER; /* one IR push a
 static int push_locked(uint8_t slot, uint8_t cfg_ver);
 
 int rf_ir_push_after_config(uint8_t slot, uint8_t cfg_ver) {
-    slot_state_init();
     if (!slot_can_ir(slot)) return 0;
     pthread_mutex_lock(&s_push_lock);
     int rc = push_locked(slot, cfg_ver);
@@ -571,33 +578,56 @@ typedef struct {
     uint8_t slot, cfg_ver;
 } recheck_t;
 
-static volatile int s_rechecking[MAX_PAIRED_REMOTES];
-
 static void *recheck_thread(void *arg) {
     recheck_t r = *(recheck_t *)arg;
     free(arg);
     rf_ir_push_after_config(r.slot, r.cfg_ver);
+    pthread_mutex_lock(&s_recheck_lock);
     s_rechecking[r.slot - 1] = 0;
+    pthread_mutex_unlock(&s_recheck_lock);
     return NULL;
 }
 
-void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver) {
-    slot_state_init();
-    if (!slot_can_ir(slot) || s_slot_cfg_ver[slot - 1] == cfg_ver || s_rechecking[slot - 1] || is_ota_busy() ||
-        g_config_push_running || rf_blob_busy())
+static void schedule_recheck(uint8_t slot, uint8_t cfg_ver, bool force) {
+    if (!slot_can_ir(slot) || is_ota_busy() || g_config_push_running || rf_blob_busy()) return;
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(slot, &ir);
+    if (ir.valid && ir.config_version == cfg_ver) return;
+    pthread_mutex_lock(&s_recheck_lock);
+    if (s_rechecking[slot - 1] || (!force && get_monotonic_ms() < s_heard_retry_ms[slot - 1])) {
+        pthread_mutex_unlock(&s_recheck_lock);
         return;
+    }
+    s_rechecking[slot - 1] = 1;
+    pthread_mutex_unlock(&s_recheck_lock);
     recheck_t *r = malloc(sizeof(*r));
-    if (!r) return;
+    if (!r) {
+        pthread_mutex_lock(&s_recheck_lock);
+        s_rechecking[slot - 1] = 0;
+        pthread_mutex_unlock(&s_recheck_lock);
+        return;
+    }
     r->slot = slot;
     r->cfg_ver = cfg_ver;
-    s_rechecking[slot - 1] = 1;
     pthread_t t;
     if (rf_create_thread(&t, 64 * 1024, recheck_thread, r) == 0) {
         pthread_detach(t);
     } else {
         free(r);
+        pthread_mutex_lock(&s_recheck_lock);
         s_rechecking[slot - 1] = 0;
+        pthread_mutex_unlock(&s_recheck_lock);
     }
+}
+
+void rf_ir_note_version_report(uint8_t slot, uint8_t cfg_ver) {
+    schedule_recheck(slot, cfg_ver, true);
+}
+
+void rf_ir_note_remote_heard(uint8_t slot) {
+    if (slot < 1 || slot > MAX_PAIRED_REMOTES) return;
+    if (g_remote_versions[slot - 1].config_version != g_config_version) return;
+    schedule_recheck(slot, g_config_version, false);
 }
 
 static int push_locked(uint8_t slot, uint8_t cfg_ver) {
@@ -615,7 +645,8 @@ static int push_locked(uint8_t slot, uint8_t cfg_ver) {
         const uint8_t *proto = rf_ir_protocols_blob(&plen);
         if (proto) rc = blob_send(slot, RF_BLOB_KIND_IR_PROTOCOLS, "IR protocol table", proto, plen);
         if (rc != 0) {
-            s_slot_cfg_ver[slot - 1] = -1;
+            rf_state_note_ir_config(slot, false, 0, 0);
+            set_heard_retry(slot, rc > 0 ? IR_RECHECK_REFUSED_MS : IR_RECHECK_RETRY_MS);
             printf("[-] IR protocol table to slot %u %s; skipping IR config\n", (unsigned)slot,
                    rc > 0 ? "refused" : "not delivered");
             free(cfg);
@@ -624,10 +655,11 @@ static int push_locked(uint8_t slot, uint8_t cfg_ver) {
     }
     rc = blob_send(slot, RF_BLOB_KIND_IR_CONFIG, "IR config", cfg, cfg_len);
     if (rc == 0) {
-        s_slot_cfg_ver[slot - 1] = cfg_ver;
-        s_slot_codes_sum[slot - 1] = sum;
+        rf_state_note_ir_config(slot, true, cfg_ver, sum);
+        set_heard_retry(slot, 0);
     } else {
-        s_slot_cfg_ver[slot - 1] = -1;
+        rf_state_note_ir_config(slot, false, 0, 0);
+        set_heard_retry(slot, rc > 0 ? IR_RECHECK_REFUSED_MS : IR_RECHECK_RETRY_MS);
     }
     free(cfg);
     return rc < 0 ? -1 : 0;
@@ -646,7 +678,27 @@ static int s_press_idx[MAX_PAIRED_REMOTES];
 /* The remote must hold the list the index was looked up in (sum): in an older config, of a remote
  * that slept through a push or is being sent the new one, it can be another command. */
 static int slot_ready(int s, uint32_t sum) {
-    return slot_can_ir((uint8_t)s) && s_slot_cfg_ver[s - 1] >= 0 && s_slot_codes_sum[s - 1] == sum;
+    if (!slot_can_ir((uint8_t)s)) return 0;
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(s, &ir);
+    return ir.valid && ir.codes_sum == sum;
+}
+
+static int any_rechecking(int slot) {
+    int busy = 0;
+    pthread_mutex_lock(&s_recheck_lock);
+    if (slot >= 1 && slot <= MAX_PAIRED_REMOTES) {
+        busy = s_rechecking[slot - 1];
+    } else {
+        for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+            if (s_rechecking[i] && slot_can_ir((uint8_t)(i + 1))) {
+                busy = 1;
+                break;
+            }
+        }
+    }
+    pthread_mutex_unlock(&s_recheck_lock);
+    return busy;
 }
 
 static int pick_slot(int slot, uint32_t sum) {
@@ -667,7 +719,6 @@ static int pick_slot(int slot, uint32_t sum) {
 
 int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id, int action, int toggle,
                int *used_slot) {
-    slot_state_init();
     if (used_slot) *used_slot = 0;
     if (is_ota_busy()) return RF_IR_PLAY_BUSY;
     int s = 0, idx = -1;
@@ -689,6 +740,18 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
         pthread_mutex_unlock(&s_codes_lock);
         if (idx < 0) return RF_IR_PLAY_NO_CODE;
         s = pick_slot(slot, sum);
+        /* A recheck started by a frame just before this call (e.g. ACTIVITY_REQUEST after a
+         * Hub reboot on an older version file): wait briefly so the first command succeeds */
+        for (int w = 0; w < IR_RECHECK_WAIT_POLLS && !s && any_rechecking(slot); w++) {
+            usleep(IR_RECHECK_WAIT_US);
+            pthread_mutex_lock(&s_codes_lock);
+            if (!s_codes) codes_rebuild_locked();
+            idx = code_find_locked(dev_id, cmd, cmd_id);
+            sum = s_codes_sum;
+            pthread_mutex_unlock(&s_codes_lock);
+            if (idx < 0) return RF_IR_PLAY_NO_CODE;
+            s = pick_slot(slot, sum);
+        }
         if (!s) return RF_IR_PLAY_NO_REMOTE;
     }
     if (action == RF_IR_ACT_PRESS) {
@@ -696,7 +759,9 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
         s_press_idx[s - 1] = idx;
     }
     if (used_slot) *used_slot = s;
-    uint8_t p[5] = { (uint8_t)s_slot_cfg_ver[s - 1], (uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)action,
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(s, &ir);
+    uint8_t p[5] = { ir.valid ? ir.config_version : 0, (uint8_t)idx, (uint8_t)(idx >> 8), (uint8_t)action,
                      (uint8_t)(toggle < 0 ? 0xFF : (toggle ? 1 : 0)) };
     rf_frame_t f;
     rf_build_frame(&f, (uint8_t)s, RF_MSG_IR_PLAY, ++g_tx_seq, RF_FLAG_ACK_REQ, p, sizeof(p));
@@ -710,10 +775,11 @@ int rf_ir_play(int slot, const char *dev_id, const char *cmd, const char *cmd_id
     switch (g_ack_status) {
         case RF_IR_ST_PLAYING: return RF_IR_PLAY_OK;
         case RF_IR_ST_UNKNOWN:
-            /* it holds another IR config (or none): not asked again until the next config push
-             * sends it one. No version bump here: a remote that keeps refusing the IR config
-             * would otherwise start a full push at every send. */
-            s_slot_cfg_ver[s - 1] = -1;
+            /* it holds another IR config (or none): clear it and back off before rechecking.
+             * No version bump here: a remote that keeps refusing the IR config would otherwise
+             * start a full push at every send. */
+            rf_state_note_ir_config(s, false, 0, 0);
+            set_heard_retry((uint8_t)s, IR_RECHECK_RETRY_MS);
             printf("[-] IR play on slot %d: the remote does not hold IR config v%u\n", s, (unsigned)p[0]);
             return RF_IR_PLAY_NO_REMOTE;
         case RF_IR_ST_BUSY: return RF_IR_PLAY_BUSY;
@@ -829,11 +895,12 @@ void rf_ir_learned_received(uint8_t slot, const uint8_t *code, size_t len) {
 }
 
 void rf_ir_status_json(uint8_t slot, cJSON *obj) {
-    slot_state_init();
     if (!obj || slot < 1 || slot > MAX_PAIRED_REMOTES) return;
     uint32_t caps = g_remote_versions[slot - 1].caps;
     cJSON_AddBoolToObject(obj, "ir_tx", (caps & RF_CAP_IR_TX) ? 1 : 0);
     cJSON_AddBoolToObject(obj, "ir_rx", (caps & RF_CAP_IR_RX) ? 1 : 0);
-    if (s_slot_cfg_ver[slot - 1] >= 0) cJSON_AddNumberToObject(obj, "ir_config_version", s_slot_cfg_ver[slot - 1]);
+    rf_ir_state_t ir;
+    rf_state_get_ir_config(slot, &ir);
+    if (ir.valid) cJSON_AddNumberToObject(obj, "ir_config_version", ir.config_version);
     else cJSON_AddNullToObject(obj, "ir_config_version");
 }

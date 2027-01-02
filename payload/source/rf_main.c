@@ -211,6 +211,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             rf_receiver_remote_heard(slot, 0);
             rf_now_playing_on_key(slot);
             rf_ha_heard(slot); /* awake: the Home Assistant states it missed */
+            rf_ir_note_remote_heard(slot);
 
             static uint32_t s_last_sync_ms = 0;
             uint32_t now_ms = (uint32_t)get_monotonic_ms();
@@ -232,6 +233,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             int resend_off = (req_flags & RF_ACT_REQ_RESEND_OFF) != 0 && is_off;
             printf("[*] ACTIVITY_REQUEST: %s%s\n", act_id, restart ? " (restart)" : resend_off ? " (resend off)" : "");
             rf_ir_note_activity_slot(f->dev_slot & 0x0F); /* it plays the activity's IR steps */
+            rf_ir_note_remote_heard(f->dev_slot & 0x0F);
             if (restart) enqueue_remote_activity_restart(act_id);
             else if (resend_off) enqueue_remote_power_off_resend();
             else enqueue_remote_activity(act_id);
@@ -384,6 +386,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                 if (rf_create_thread(&push_th, 128 * 1024, config_push_worker, NULL) == 0) pthread_detach(push_th);
                 else printf("[-] Config push not started (the remote asks again)\n");
             } else {
+                rf_ir_note_remote_heard(slot & 0x0F);
                 usleep(10000);
                 rf_send_hub_time_sync_slot_if_due(slot);
             }
@@ -545,6 +548,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                 rf_receiver_remote_heard(slot, 1);
                 rf_now_playing_on_version_report(slot);
                 rf_cmdstate_remote_heard(slot, 1);
+                rf_ir_note_remote_heard(slot);
             }
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);

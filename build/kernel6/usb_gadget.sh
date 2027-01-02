@@ -18,6 +18,62 @@ G=/sys/kernel/config/usb_gadget/hub
 UDC=ci_hdrc.0
 ROLE=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
 
+# Pure-octet IPv4 subnet overlap check (safe in 32-bit BusyBox ash; avoids signed overflow)
+subnets_overlap() {
+    local ip1="$1" m1="$2" ip2="$3" m2="$4"
+    local old_ifs="$IFS" a1 a2 a3 a4 b1 b2 b3 b4 c1 c2 c3 c4 d1 d2 d3 d4
+    IFS=.
+    set -- $ip1; a1=$1 a2=$2 a3=$3 a4=$4
+    set -- $m1;  b1=$1 b2=$2 b3=$3 b4=$4
+    set -- $ip2; c1=$1 c2=$2 c3=$3 c4=$4
+    set -- $m2;  d1=$1 d2=$2 d3=$3 d4=$4
+    IFS="$old_ifs"
+    [ -n "$a4" ] && [ -n "$b4" ] && [ -n "$c4" ] && [ -n "$d4" ] || return 1
+    [ $((a1 & b1 & d1)) -eq $((c1 & b1 & d1)) ] &&
+    [ $((a2 & b2 & d2)) -eq $((c2 & b2 & d2)) ] &&
+    [ $((a3 & b3 & d3)) -eq $((c3 & b3 & d3)) ] &&
+    [ $((a4 & b4 & d4)) -eq $((c4 & b4 & d4)) ]
+}
+
+# Pick the first /24 prefix that does not overlap the given LAN (optional) or any active non-gadget0 IPv4 interface
+pick_gadget_prefix() {
+    local lan_ip="${1:-}" lan_mask="${2:-255.255.255.0}" pfx hit iface info ip mask
+    for pfx in 192.168.7 192.168.250 172.31.254 10.254.7; do
+        hit=0
+        if [ -n "$lan_ip" ] && subnets_overlap "${pfx}.1" "255.255.255.0" "$lan_ip" "$lan_mask"; then
+            hit=1
+        fi
+        if [ $hit -eq 0 ] && [ -d /sys/class/net ]; then
+            for iface in /sys/class/net/*; do
+                iface="${iface##*/}"
+                [ "$iface" = "lo" ] || [ "$iface" = "gadget0" ] || [ "$iface" = "usb0" ] && continue
+                info=$(ifconfig "$iface" 2>/dev/null) || continue
+                ip=$(printf '%s\n' "$info" | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | sed -n 1p)
+                mask=$(printf '%s\n' "$info" | sed -n 's/.*Mask:\([0-9.]*\).*/\1/p' | sed -n 1p)
+                [ -n "$ip" ] || continue
+                if subnets_overlap "${pfx}.1" "255.255.255.0" "$ip" "${mask:-255.255.255.0}"; then
+                    hit=1
+                    break
+                fi
+            done
+        fi
+        if [ $hit -eq 0 ]; then
+            echo "$pfx"
+            return 0
+        fi
+    done
+    echo "192.168.250"
+}
+
+configure_gadget_net() {
+    local pfx="$1"
+    ifconfig gadget0 "${pfx}.1" netmask 255.255.255.0 up || return 1
+    printf 'start %s.2\nend %s.2\ninterface gadget0\nlease_file /tmp/udhcpd.leases\npidfile /var/run/udhcpd.gadget0.pid\noption subnet 255.255.255.0\n' "$pfx" "$pfx" > /tmp/udhcpd.conf
+    touch /tmp/udhcpd.leases
+    kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" 2>/dev/null || true
+    udhcpd /tmp/udhcpd.conf
+}
+
 case "$1" in
 start)
     echo gadget > $ROLE 2>/dev/null || echo "usb_gadget: cannot set the USB role to gadget" >&2
@@ -25,11 +81,9 @@ start)
     i=0
     while [ ! -e /sys/class/net/usb0 ] && [ ! -e /sys/class/net/gadget0 ] && [ $i -lt 15 ]; do sleep 0.2; i=$((i + 1)); done
     [ -e /sys/class/net/usb0 ] && ip link set usb0 name gadget0
-    ifconfig gadget0 192.168.7.1 netmask 255.255.255.0 up || exit 1
-    printf 'start 192.168.7.2\nend 192.168.7.2\ninterface gadget0\nlease_file /tmp/udhcpd.leases\npidfile /var/run/udhcpd.gadget0.pid\noption subnet 255.255.255.0\n' > /tmp/udhcpd.conf
-    touch /tmp/udhcpd.leases
-    kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" 2>/dev/null
-    udhcpd /tmp/udhcpd.conf
+    pfx=$(pick_gadget_prefix)
+    [ "$pfx" != "192.168.7" ] && echo "usb_gadget: 192.168.7.0/24 conflicts with LAN, using ${pfx}.1/24" >&2
+    configure_gadget_net "$pfx" || exit 1
     for u in ${HUB_UTIL:-} /usr/lib/kernel6/bin/hub_util /data/harmony/bin/hub_util; do
         [ -x $u ] || continue
         kill "$(cat /var/run/usbhid.pid 2>/dev/null)" 2>/dev/null
@@ -38,6 +92,20 @@ start)
         break
     done
     echo device > /tmp/harmony_usb_port_mode
+    ;;
+avoid-conflict)
+    lan_ip="$2"
+    lan_mask="${3:-255.255.255.0}"
+    [ -n "$lan_ip" ] && [ -e /sys/class/net/gadget0 ] || exit 0
+    ginfo=$(ifconfig gadget0 2>/dev/null) || exit 0
+    gip=$(printf '%s\n' "$ginfo" | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | sed -n 1p)
+    gmask=$(printf '%s\n' "$ginfo" | sed -n 's/.*Mask:\([0-9.]*\).*/\1/p' | sed -n 1p)
+    [ -n "$gip" ] || exit 0
+    subnets_overlap "$gip" "${gmask:-255.255.255.0}" "$lan_ip" "$lan_mask" || exit 0
+    pfx=$(pick_gadget_prefix "$lan_ip" "$lan_mask")
+    [ "${pfx}.1" = "$gip" ] && exit 0
+    echo "usb_gadget: gadget0 $gip overlaps ${lan_ip}/${lan_mask}, moving to ${pfx}.1/24" >&2
+    configure_gadget_net "$pfx"
     ;;
 stop)
     kill "$(cat /var/run/udhcpd.gadget0.pid 2>/dev/null)" "$(cat /var/run/usbhid.pid 2>/dev/null)" 2>/dev/null

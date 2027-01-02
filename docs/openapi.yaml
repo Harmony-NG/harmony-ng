@@ -5846,6 +5846,9 @@ paths:
       tags:
         - RF & Remote
       summary: Get physical remote button mapping (Elite / Ultimate, Companion, Smart Control)
+      description: >-
+        A device page can include a number pad shortcut in devices.<id>.screen_buttons.
+        See POST /api/rf-mapping-save and docs/API.md 7.6.
       parameters:
         - name: slot
           in: query
@@ -5888,7 +5891,24 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object}
+            schema:
+              type: object
+              properties:
+                devices:
+                  type: object
+                  additionalProperties:
+                    type: object
+                    properties:
+                      screen_buttons:
+                        type: array
+                        description: >-
+                          Ordered rows on this device's touchscreen page. A row with action
+                          open_page and page numpad opens this device's number pad even with
+                          no activity running. It needs no command or deviceId. The Hub and
+                          remote must both support the shortcut. Save the complete slot map.
+                        items: {type: object}
+                        example:
+                          - {label: "123", action: open_page, page: numpad}
       responses:
         '200':
           description: Saved

@@ -10,6 +10,7 @@
 #define ACTIVITIES_FILE TEST_DIR "/activities.json"
 #define BT_FAKE_CUSTOM_HID_SEND
 
+#include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>

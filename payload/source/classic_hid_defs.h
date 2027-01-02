@@ -643,8 +643,8 @@ static inline int classic_hid_device_parse(const cJSON *m, classic_hid_device_t 
                 }
                 int idx = classic_hid_find_key_idx(out, target);
                 out->kbd_map[out->kbd_map_count].usage = ub;
-                snprintf(out->kbd_map[out->kbd_map_count].key, CLASSIC_HID_MAX_KEY_NAME + 1,
-                         "%s", out->keys[idx].name);
+                memcpy(out->kbd_map[out->kbd_map_count].key, out->keys[idx].name,
+                       CLASSIC_HID_MAX_KEY_NAME + 1);
                 out->kbd_map_count++;
             }
         }
@@ -673,8 +673,8 @@ static inline int classic_hid_device_parse(const cJSON *m, classic_hid_device_t 
                 }
                 int idx = classic_hid_find_key_idx(out, target);
                 out->cons_map[out->cons_map_count].usage = usage;
-                snprintf(out->cons_map[out->cons_map_count].key, CLASSIC_HID_MAX_KEY_NAME + 1,
-                         "%s", out->keys[idx].name);
+                memcpy(out->cons_map[out->cons_map_count].key, out->keys[idx].name,
+                       CLASSIC_HID_MAX_KEY_NAME + 1);
                 out->cons_map_count++;
             }
         }

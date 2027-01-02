@@ -13,7 +13,7 @@ afterEach(async () => {
 });
 
 describe('LanguageField', () => {
-  it('lists System, then the eight languages by their own names, and switches the app at once', async () => {
+  it('lists System, then the ten languages by their own names, and switches the app at once', async () => {
     render(LanguageField, { snackbar: { show: vi.fn() } });
     const field = screen.getByRole('combobox', { name: 'Language' });
 
@@ -27,6 +27,8 @@ describe('LanguageField', () => {
       'Nederlands',
       'Norsk bokmål',
       'Norsk nynorsk',
+      '简体中文',
+      '繁體中文',
     ]);
     await userEvent.selectOptions(field, 'fr');
 

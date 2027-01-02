@@ -17,7 +17,7 @@ import type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
 export type { Catalog, Message, MessageKey, PluralMessage } from './locales/en';
 
-export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn';
+export type Locale = 'en' | 'de' | 'es' | 'fr' | 'it' | 'nl' | 'nb' | 'nn' | 'zh' | 'zh-Hant';
 
 export interface LocaleInfo {
   /** Language code used in the catalogue filename and in `<html lang>`. */
@@ -38,6 +38,8 @@ export const LOCALES: readonly LocaleInfo[] = [
   { code: 'nl', name: 'Nederlands' },
   { code: 'nb', name: 'Norsk bokmål' },
   { code: 'nn', name: 'Norsk nynorsk' },
+  { code: 'zh', name: '简体中文' },
+  { code: 'zh-Hant', name: '繁體中文' },
 ];
 
 /** Key within the app storage prefix. */
@@ -276,8 +278,14 @@ export function getWantedLocale(): Locale {
 
 /** A browser language's code as the app names it: `no`, Norwegian without a written form, is Bokmål. */
 function baseLanguage(tag: string): string {
-  const base = tag.toLowerCase().split('-')[0];
-  return base === 'no' ? 'nb' : base;
+  const parts = tag.toLowerCase().replace(/_/g, '-').split('-');
+  const base = parts[0] === 'no' ? 'nb' : parts[0];
+  if (base === 'zh') {
+    // An explicit script takes precedence over the region.
+    if (parts[1] === 'hans') return 'zh';
+    if (['hant', 'tw', 'hk', 'mo'].includes(parts[1])) return 'zh-Hant';
+  }
+  return base;
 }
 
 /**

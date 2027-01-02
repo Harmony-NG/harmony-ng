@@ -1,20 +1,20 @@
 # i18n/
 
-The eight-language catalogue, the translation helper, the missing-key checker and the
+The ten-language catalogue, the translation helper, the missing-key checker and the
 pseudo-localisation used by tests. English is the reference language.
 
 ## Files
 
-| File                           | Role                                                                                                                                          |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Loaded on demand.                                                                       |
-| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
-| `catalog-pack.ts`              | Ships the catalogues without their keys: the build packs each one's messages along English's keys, its chunk rebuilds the catalogue.          |
-| `catalog-keys.ts`              | Those keys, once for all languages; the build leaves English's texts out.                                                                     |
-| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                               |
-| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                |
-| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                   |
-| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                                                       |
+| File                           | Role                                                                                                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `locales/en.ts`                | Reference catalogue; its shape is the `Catalog` type. Loaded on demand.                                                                                                                                      |
+| `locales/<code>.ts`            | `de`, `es`, `fr`, `it`, `nl`, `nb` (Bokmål), `nn` (Nynorsk), `zh` (Simplified Chinese) and `zh-Hant` (Traditional Chinese); typed as `Catalog`, so a missing or extra key is a type error. Loaded on demand. |
+| `catalog-pack.ts`              | Ships the catalogues without their keys: the build packs each one's messages along English's keys, its chunk rebuilds the catalogue.                                                                         |
+| `catalog-keys.ts`              | Those keys, once for all languages; the build leaves English's texts out.                                                                                                                                    |
+| `index.svelte.ts`              | Public entry point and reactive `$state`: lookup, interpolation, plurals, fallback, formatters.                                                                                                              |
+| `pseudo.ts`                    | Test-only pseudo-localisation generated from English. Not imported by the app.                                                                                                                               |
+| `machine-translated.json`      | Keys translated by machine and not yet checked by a person.                                                                                                                                                  |
+| `../../scripts/i18n-check.mjs` | Checks every catalogue against English.                                                                                                                                                                      |
 
 ## Using it
 
@@ -96,9 +96,9 @@ and the wording stays the same across the app.
 
 ## Lazy loading
 
-The eight catalogues are `import()`ed by `index.svelte.ts`; Vite emits one chunk per language and
+The ten catalogues are `import()`ed by `index.svelte.ts`; Vite emits one chunk per language and
 only the selected one is fetched: `en-*.js`, `de-*.js`, `es-*.js`, `fr-*.js`, `it-*.js`, `nl-*.js`,
-`nb-*.js` and `nn-*.js`. `main.ts` waits for it before it mounts the app, and English is fetched
+`nb-*.js`, `nn-*.js`, `zh-*.js` and `zh-Hant-*.js`. `main.ts` waits for it before it mounts the app, and English is fetched
 instead when it cannot be loaded. In Vitest, `src/test/setup.ts` loads English.
 
 These chunks carry no keys. The build (`scripts/pack-catalogs.ts`, with `catalog-pack.ts`) packs
@@ -145,7 +145,7 @@ exist. It prints how many machine translations each language still has.
 
 1. Add the text to `locales/en.ts` first. Other catalogues then fail to type-check until they
    have it too. Until then, `npm run build` and `npm run dev` warn about it and show it in English.
-2. Translate it in the seven other catalogues; keep the placeholders and plural categories.
+2. Translate it in the nine other catalogues; keep the placeholders and plural categories.
 3. If you translated it without a fluent speaker checking it, add the key to the language's list
    in `machine-translated.json`, then run the checker.
 4. For a new language: add the code to `Locale` and `LOCALES` in `index.svelte.ts`, add its dynamic

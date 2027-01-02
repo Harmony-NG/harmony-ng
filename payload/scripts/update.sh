@@ -3166,8 +3166,8 @@ do_apply() {
 
   # 6. The Linux 6.18 system image, on a Hub that runs it (needs a reboot). Before the version
   # is recorded: a failed kernel write fails the update, and running it again retries.
-  K6_REBOOT=0
   write_last_state running writing_kernel
+  K6_REBOOT=0
   apply_kernel6
   case $? in
     0) K6_REBOOT=1 ;;

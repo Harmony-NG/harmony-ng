@@ -129,10 +129,24 @@ if grep -q 'auto.*ath0' /etc/network/interfaces 2>/dev/null; then
 	sed -i 's/auto.*ath0/auto lo/' /etc/network/interfaces 2>/dev/null || true
 fi
 
-# Initialize WLAN and wpa_supplicant (Networking managed by network_manager)
+# Initialize WLAN and wpa_supplicant (Networking managed by network_manager).
+# On Pro 2400 with opt-in WIFI_DISABLED=1, skip starting wpa_supplicant on normal boot
+# (emergency recovery above always keeps Wi-Fi on). Keep ath0 created so bt_pskeys.sh can read
+# its MAC address; network_manager.sh unloads ath9k once eth1 is up.
 load_modules /etc/modules.wlan 2>/dev/null || true
 /sbin/wlanconfig ath0 create wlandev wifi0 wlanmode sta 2>/dev/null || true
-/usr/sbin/wpa_supplicant -s -iath0 -c /etc/wpa_supplicant.conf &
+_wifi_off=0
+if tr -d ' \t"\r' < /data/harmony/ethernet.conf 2>/dev/null | grep -qx 'WIFI_DISABLED=1'; then
+	_skin=$(tr -d ' \t\r\n' < /data/harmony/skin 2>/dev/null || true)
+	if [ -e /usr/bin/network_switch.sh ] || [ -d /sys/class/net/ethsw ] || [ "$_skin" = "115" ]; then
+		_wifi_off=1
+	fi
+fi
+if [ "$_wifi_off" = 1 ]; then
+	echo "$(date) Wi-Fi disabled in ethernet.conf (Pro 2400), skipping wpa_supplicant" >> /tmp/harmony-boot.log
+else
+	/usr/sbin/wpa_supplicant -s -iath0 -c /etc/wpa_supplicant.conf &
+fi
 
 # Kernel overcommit
 echo 1 > /proc/sys/vm/overcommit_memory

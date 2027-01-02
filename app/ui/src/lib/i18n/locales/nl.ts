@@ -3451,6 +3451,27 @@ const nl: Catalog = {
     usb_adapter_in_use: 'De adapter is nu de wifi van de Hub.',
     usb_adapter_not_found:
       'Aan, maar bij de laatste start is geen adapter gebruikt. Wifi 6- en 7-adapters werken alleen als het systeem op een USB-stick staat.',
+    wifi_disable: 'Wifi uitschakelen (RAM besparen)',
+    wifi_disable_hint:
+      'Stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver zolang ethernet actief is om circa 2 MB RAM vrij te maken. Schakelt wifi automatisch weer in als een standaard Hub geen ethernetadapter heeft.',
+    wifi_disable_hint_pro:
+      'Stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver om circa 2 MB RAM vrij te maken. Altijd beschikbaar op Harmony Pro 2400 (ingebouwd ethernet).',
+    wifi_disable_eth_only:
+      'Maak eerst verbinding via ethernet om wifi uit te schakelen (altijd beschikbaar op Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Waarschuwing: wifi-terugval is uitgeschakeld zolang ethernet aanwezig is. Als de kabel wordt losgetrokken of de switch uitvalt, blijft de Hub offline tot ethernet terug is (of de USB-adapter op een standaard Hub wordt losgehaald).',
+    wifi_disable_no_eth_banner:
+      'Waarschuwing: ethernet is momenteel niet actief. Wifi nu uitschakelen verbreekt de verbinding met deze Hub tot ethernet is verbonden.',
+    wifi_auto_fallback_banner:
+      'Wifi is automatisch weer ingeschakeld omdat er geen ethernetadapter aanwezig is op deze standaard Hub.',
+    wifi_disable_confirm_title: 'Wifi uitschakelen om RAM te besparen?',
+    wifi_disable_confirm_message:
+      'Dit stopt wpa_supplicant en verwijdert op Linux 6.18 ook de wifi-driver op ethernet. Er is geen automatische wifi-terugval als de kabel of switch uitvalt. Koppel op een standaard Hub de USB-ethernetadapter los om wifi automatisch te herstellen; gebruik anders ethernet, SSH of serieel.',
+    wifi_disable_confirm_arp:
+      'Op sommige routers of switches kunnen gerouteerde verbindingen (zoals MQTT in een ander subnet) met een vast IP dat vanaf wifi is overgezet pauzeren tot ARP is bijgewerkt.',
+    wifi_disable_confirm_button: 'Ik begrijp het, wifi uitschakelen',
+    wifi_disable_apply_warning:
+      'Wifi wordt uitgeschakeld zodra deze instellingen actief worden. Zorg dat de Hub via ethernet bereikbaar is.',
     save_apply: 'Opslaan en toepassen',
     save_reboot: 'Opslaan en herstarten',
     ethernet_saved: 'Opgeslagen: gebruikt vanaf de volgende start van de Hub.',

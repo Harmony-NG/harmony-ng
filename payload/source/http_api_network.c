@@ -569,6 +569,19 @@ static int kpkg_auto_install(const char *name) {
     return 1;
 }
 
+static int is_pro_2400_hub(void) {
+    if (access("/usr/bin/network_switch.sh", F_OK) == 0 || access("/sys/class/net/ethsw", F_OK) == 0)
+        return 1;
+    FILE *sf = fopen(config_store_path("skin"), "r");
+    if (sf) {
+        char sbuf[16] = {0};
+        int pro = (fgets(sbuf, sizeof(sbuf), sf) && strstr(sbuf, "115"));
+        fclose(sf);
+        if (pro) return 1;
+    }
+    return 0;
+}
+
 int http_api_network_handle(int client_fd, const char *method, const char *clean_path,
                             const char *query, const char *body, const char *req) {
     (void)query;
@@ -640,6 +653,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
 
         cJSON_AddBoolToObject(st, "eth_present", eth_present);
         cJSON_AddBoolToObject(st, "eth_onboard", eth_onboard);
+        cJSON_AddBoolToObject(st, "is_pro_2400", is_pro_2400_hub());
         cJSON_AddBoolToObject(st, "eth_carrier", eth_carrier);
         cJSON_AddStringToObject(st, "eth_interface", eth_if[0] ? eth_if : "none");
         cJSON_AddStringToObject(st, "eth_ip", eth_ip);
@@ -688,6 +702,8 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         /* USB Wi-Fi adapter (build/kernel6/rc.sh): the switch, and whether one is in use */
         if (!hub_info_is_pro_2400()) /* its USB port carries power only: no switch */
             cJSON_AddBoolToObject(cfg, "usb_wifi_adapter", wifi_usb_adapter_setting(config_store_path("ethernet.conf")));
+        /* Opt-in Wi-Fi disable (network_manager.sh): off by default */
+        cJSON_AddBoolToObject(cfg, "wifi_disabled", wifi_disabled_setting(config_store_path("ethernet.conf")));
         cJSON_AddBoolToObject(st, "wifi_usb_adapter", access("/tmp/harmony_wifi_adapter", F_OK) == 0);
         /* the networks kept after the Hub's own one (wifi_config.c), joined when that one is gone */
         char fallbacks[7][WIFI_SSID_TXT_MAX];
@@ -1211,15 +1227,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
             cJSON *p_dns = cJSON_GetObjectItemCaseSensitive(params, "eth_dns");
             cJSON *p_usb = cJSON_GetObjectItemCaseSensitive(params, "usb_wifi_setup");
 
-            int is_pro = (access("/usr/bin/network_switch.sh", F_OK) == 0 || access("/sys/class/net/ethsw", F_OK) == 0);
-            if (!is_pro) {
-                FILE *sf = fopen(config_store_path("skin"), "r");
-                if (sf) {
-                    char sbuf[16] = {0};
-                    if (fgets(sbuf, sizeof(sbuf), sf) && strstr(sbuf, "115")) is_pro = 1;
-                    fclose(sf);
-                }
-            }
+            int is_pro = is_pro_2400_hub();
             int eth_en = 1;
             if (p_en && !is_pro) {
                 if (cJSON_IsBool(p_en)) eth_en = cJSON_IsTrue(p_en);
@@ -1254,6 +1262,39 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 usb_adapter = want;
             }
             if (hub_info_is_pro_2400()) usb_adapter = 0;
+
+            /* Opt-in Wi-Fi disable: kept when left out so older clients never flip it.
+             * Allowed always on Pro 2400; on a regular Hub only when Ethernet is enabled and active. */
+            cJSON *p_wifi_dis = cJSON_GetObjectItemCaseSensitive(params, "wifi_disabled");
+            int prev_wifi_dis = wifi_disabled_setting(config_store_path("ethernet.conf"));
+            int wifi_dis = prev_wifi_dis;
+            if (p_wifi_dis) {
+                if (cJSON_IsBool(p_wifi_dis)) wifi_dis = cJSON_IsTrue(p_wifi_dis);
+                else if (cJSON_IsNumber(p_wifi_dis)) wifi_dis = (p_wifi_dis->valueint != 0);
+                else if (cJSON_IsString(p_wifi_dis)) wifi_dis = (strcmp(p_wifi_dis->valuestring, "0") != 0 && strcasecmp(p_wifi_dis->valuestring, "false") != 0);
+            }
+            /* only when it is turned on now: a standard Hub without its adapter is back on Wi-Fi with
+             * the option still stored, and must be able to save its other Ethernet settings */
+            if (wifi_dis && !prev_wifi_dis && !is_pro) {
+                if (!eth_en) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "Cannot disable Wi-Fi while Ethernet is disabled");
+                    close(client_fd);
+                    return 1;
+                }
+                char cur_eth_if[32] = {0}, cur_def_if[32] = {0}, cur_gw[64] = {0}, cur_m[64] = {0}, cur_mac[64] = {0};
+                int cur_onboard = 0;
+                int cur_eth_present = net_find_usb_eth_interface_ex(cur_eth_if, sizeof(cur_eth_if), &cur_onboard);
+                int cur_eth_carrier = cur_eth_present ? net_get_iface_carrier(cur_eth_if) : 0;
+                net_get_network_details(cur_def_if, sizeof(cur_def_if), cur_gw, sizeof(cur_gw), cur_m, sizeof(cur_m), cur_mac, sizeof(cur_mac));
+                int on_eth = (cur_eth_present && cur_eth_carrier && cur_def_if[0] && strcmp(cur_def_if, cur_eth_if) == 0);
+                if (!on_eth) {
+                    cJSON_Delete(params);
+                    send_json_error(client_fd, 400, "Wi-Fi can only be disabled while connected via Ethernet (except on Pro 2400)");
+                    close(client_fd);
+                    return 1;
+                }
+            }
 
             const char *mode_val = (p_mode && cJSON_IsString(p_mode) && strcasecmp(p_mode->valuestring, "static") == 0) ? "static" : "dhcp";
             const char *raw_ip = (p_ip && cJSON_IsString(p_ip)) ? p_ip->valuestring : "";
@@ -1290,8 +1331,9 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
                 "%s"
                 "ETH_DNS=\"%s\"\n"
                 "USB_WIFI_SETUP=%d\n"
-                "USB_WIFI_ADAPTER=%d\n",
-                eth_en, eth_fb, address, valid_dns, usb_wifi, usb_adapter);
+                "USB_WIFI_ADAPTER=%d\n"
+                "WIFI_DISABLED=%d\n",
+                eth_en, eth_fb, address, valid_dns, usb_wifi, usb_adapter, wifi_dis);
 
             int is_static = strcmp(mode_val, "static") == 0;
             int on_trial = is_static ? eth_trial_keep_previous(address) : 0;

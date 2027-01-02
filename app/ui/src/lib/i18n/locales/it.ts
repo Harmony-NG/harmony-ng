@@ -3424,6 +3424,27 @@ const it: Catalog = {
     usb_adapter_in_use: 'L’adattatore ora è il Wi-Fi dell’Hub.',
     usb_adapter_not_found:
       'Attivo, ma all’ultimo avvio non è stato usato nessun adattatore. Gli adattatori Wi-Fi 6 e 7 funzionano solo quando il sistema è su una chiavetta USB.',
+    wifi_disable: 'Disattiva Wi-Fi (risparmia RAM)',
+    wifi_disable_hint:
+      'Arresta wpa_supplicant e con Linux 6.18 scarica anche il driver Wi-Fi mentre Ethernet è attivo per liberare circa 2 MB di RAM. Riattiva automaticamente il Wi-Fi se un Hub standard non ha un adattatore Ethernet.',
+    wifi_disable_hint_pro:
+      'Arresta wpa_supplicant e con Linux 6.18 scarica anche il driver Wi-Fi per liberare circa 2 MB di RAM. Sempre disponibile su Harmony Pro 2400 (Ethernet integrata).',
+    wifi_disable_eth_only:
+      'Collegati prima tramite Ethernet per disattivare il Wi-Fi (sempre disponibile su Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Attenzione: il failover Wi-Fi è disattivato mentre Ethernet è presente. Se il cavo viene scollegato o lo switch si spegne, l’Hub resta offline finché Ethernet non torna (o non scolleghi l’adattatore USB su un Hub standard).',
+    wifi_disable_no_eth_banner:
+      'Attenzione: Ethernet non è attualmente attivo. Disattivare il Wi-Fi ora disconnetterà l’Hub finché Ethernet non sarà collegato.',
+    wifi_auto_fallback_banner:
+      'Il Wi-Fi è stato riattivato automaticamente perché non è presente alcun adattatore Ethernet su questo Hub standard.',
+    wifi_disable_confirm_title: 'Disattivare il Wi-Fi per risparmiare RAM?',
+    wifi_disable_confirm_message:
+      'Questo arresta wpa_supplicant e con Linux 6.18 scarica anche il driver Wi-Fi mentre è attiva Ethernet. Non ci sarà alcun failover automatico su Wi-Fi in caso di guasto del cavo o dello switch. Su un Hub standard scollega l’adattatore USB Ethernet per riattivare il Wi-Fi; altrimenti usa Ethernet, SSH o seriale.',
+    wifi_disable_confirm_arp:
+      'Su alcuni router o switch, le connessioni instradate (come MQTT su un’altra sottorete) con IP statico spostato dal Wi-Fi possono sospendersi finché ARP non si aggiorna.',
+    wifi_disable_confirm_button: 'Ho capito, disattiva Wi-Fi',
+    wifi_disable_apply_warning:
+      'Il Wi-Fi verrà disattivato all’applicazione di queste impostazioni. Assicurati di poter raggiungere l’Hub via Ethernet.',
     save_apply: 'Salva e applica',
     save_reboot: 'Salva e riavvia',
     ethernet_saved: 'Salvato: usato dal prossimo avvio dell’Hub.',

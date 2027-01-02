@@ -60,7 +60,8 @@ mounted() { grep -q "^$DEV $MNT " $MOUNTS; }
 
 own_uuid() {
     _id=$("$HUB_UTIL" mfg unitid 2>/dev/null)
-    [ -n "$_id" ] || _id=$(cat /sys/class/net/ath0/address 2>/dev/null)
+    # /tmp: kept by network_manager.sh before WIFI_DISABLED=1 unloads the driver of ath0
+    [ -n "$_id" ] || _id=$(cat /sys/class/net/ath0/address 2>/dev/null || cat /tmp/harmony_ath0_mac 2>/dev/null)
     [ -n "$_id" ] || return 1
     printf 'harmony-net-disk %s' "$_id" | md5sum |
         sed 's/^\(.\{8\}\)\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)\(.\{12\}\).*/\1-\2-\3-\4-\5/'

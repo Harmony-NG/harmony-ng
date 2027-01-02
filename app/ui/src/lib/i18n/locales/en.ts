@@ -3363,6 +3363,27 @@ const en = {
     usb_adapter_in_use: 'The adapter is the Hub’s Wi-Fi now.',
     usb_adapter_not_found:
       'On, but no adapter was taken at the last start. Wi-Fi 6 and 7 adapters work only when the system is on a USB stick.',
+    wifi_disable: 'Disable Wi-Fi (save RAM)',
+    wifi_disable_hint:
+      'Stops wpa_supplicant and on the Linux 6.18 system also unloads the Wi-Fi driver while Ethernet is active to free about 2 MB of RAM. Turns Wi-Fi back on automatically if a standard Hub has no Ethernet adapter.',
+    wifi_disable_hint_pro:
+      'Stops wpa_supplicant and on the Linux 6.18 system also unloads the Wi-Fi driver to free about 2 MB of RAM. Always available on Harmony Pro 2400 (onboard Ethernet).',
+    wifi_disable_eth_only:
+      'Connect via Ethernet first to turn Wi-Fi off (always available on Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Warning: Wi-Fi failover is disabled while Ethernet is present. If the cable is unplugged or the switch loses power, the Hub stays offline until Ethernet returns (or you unplug the USB adapter on a standard Hub).',
+    wifi_disable_no_eth_banner:
+      'Warning: Ethernet is not currently active. Turning Wi-Fi off now will disconnect this Hub until Ethernet is connected.',
+    wifi_auto_fallback_banner:
+      'Wi-Fi was automatically re-enabled because no Ethernet adapter is present on this standard Hub.',
+    wifi_disable_confirm_title: 'Disable Wi-Fi to save RAM?',
+    wifi_disable_confirm_message:
+      'This stops wpa_supplicant and on the Linux 6.18 system also unloads the Wi-Fi driver while on Ethernet. There will be no automatic Wi-Fi failover if the Ethernet cable or switch fails. To recover on a standard Hub, unplug the USB Ethernet adapter so Wi-Fi re-enables automatically; otherwise use Ethernet, SSH, or serial.',
+    wifi_disable_confirm_arp:
+      'On some routers or switches, routed connections (such as MQTT on another subnet) using a static IP switched from Wi-Fi may pause until ARP updates.',
+    wifi_disable_confirm_button: 'I understand, disable Wi-Fi',
+    wifi_disable_apply_warning:
+      'Wi-Fi will be turned off when these settings take effect. Make sure you can reach the Hub over Ethernet.',
     save_apply: 'Save and apply',
     save_reboot: 'Save and restart',
     ethernet_saved: 'Saved: used from the next start of the Hub.',

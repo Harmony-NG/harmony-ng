@@ -49,6 +49,22 @@ def main():
             st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp"})
             check(st == 200 and not [ln for ln in open(rec).read().splitlines() if "network_manager.sh" in ln],
                   "a save without apply runs nothing", open(rec).read())
+            st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": True, "eth_mode": "dhcp", "wifi_disabled": True})
+            check(st == 400 and isinstance(r, dict) and r.get("ok") is False,
+                  "disabling Wi-Fi without active Ethernet is refused on a regular Hub", "%s %s" % (st, r))
+            st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": False, "eth_mode": "dhcp", "wifi_disabled": True})
+            check(st == 400 and isinstance(r, dict) and r.get("ok") is False,
+                  "disabling both Wi-Fi and Ethernet is refused", "%s %s" % (st, r))
+            # turned on before, then the adapter went (the Hub is back on Wi-Fi): other settings still save
+            conf = os.path.join(hub.data_dir, "ethernet.conf")
+            for eth_on in (True, False):
+                with open(conf, "w") as f:
+                    f.write("ETH_ENABLED=1\nETH_MODE=dhcp\nWIFI_DISABLED=1\n")
+                st, r = hub.http_post("/api/ethernet-save", {"eth_enabled": eth_on, "eth_mode": "dhcp", "wifi_disabled": True})
+                saved = open(conf).read()
+                check(st == 200 and "WIFI_DISABLED=1" in saved and "ETH_ENABLED=%d" % eth_on in saved,
+                      "a stored WIFI_DISABLED=1 refuses no other change (Ethernet %s)" % ("on" if eth_on else "off"),
+                      "%s %s %s" % (st, r, saved))
     finally:
         os.unlink(rec)
 

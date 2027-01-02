@@ -77,6 +77,8 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_h
 # The log_level action of POST /system: values, names, refusals, the saved file
 python3 "$SCRIPT_DIR/test_log_levels_api.py"
 python3 "$SCRIPT_DIR/test_init_bt_reattach.py"
+# bt_pskeys.sh: the Bluetooth address from the MAC kept while the Wi-Fi driver is unloaded (WIFI_DISABLED=1)
+python3 "$SCRIPT_DIR/test_bt_pskeys_mac.py"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_bt_state_migrate" "$SCRIPT_DIR/test_bt_state_migrate.c" "$REPO_ROOT/payload/source/bt_migrate.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_bt_state_migrate"
 # hub_daemon's start: a remote map or layout over REMOTE_MAP_FILE_MAX that fits compact is rewritten compact
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_map_compact" "$SCRIPT_DIR/test_remote_map_compact.c" "$REPO_ROOT/payload/source/remote_map_compact.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_remote_map_compact"

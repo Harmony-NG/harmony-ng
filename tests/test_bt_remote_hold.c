@@ -490,6 +490,43 @@ int main(void) {
         CHECK(is_remote_release_packet(kb_rel, sizeof(kb_rel)) && is_remote_release_packet(cc_rel, sizeof(cc_rel)),
               "its empty keyboard and Consumer reports are releases");
     }
+    printf("-- the Amazon Fire TV Alexa Voice Remote's compact reports (#1442)\n");
+    {
+        static const struct { uint8_t r[4]; const char *name; } ar_keys[] = {
+            {{0x01, 0x52, 0x00, 0x00}, "up"},
+            {{0x01, 0x51, 0x00, 0x00}, "down"},
+            {{0x01, 0x50, 0x00, 0x00}, "left"},
+            {{0x01, 0x4F, 0x00, 0x00}, "right"},
+            {{0x01, 0x58, 0x00, 0x00}, "select"},
+            {{0x01, 0xF1, 0x00, 0x00}, "back"},
+            {{0x01, 0x66, 0x00, 0x00}, "power"},
+        };
+        for (size_t i = 0; i < sizeof(ar_keys) / sizeof(ar_keys[0]); i++) {
+            const char *got = parse_button(ar_keys[i].r, sizeof(ar_keys[i].r));
+            CHECK(got && strcmp(got, ar_keys[i].name) == 0 &&
+                      !is_remote_release_packet(ar_keys[i].r, sizeof(ar_keys[i].r)),
+                  "AR %02X %02X %02X %02X is %s (%s)",
+                  ar_keys[i].r[0], ar_keys[i].r[1], ar_keys[i].r[2], ar_keys[i].r[3],
+                  ar_keys[i].name, got ? got : "nothing");
+        }
+        const uint8_t ar_kb_rel[4] = {0x01, 0x00, 0x00, 0x00};
+        CHECK(parse_button(ar_kb_rel, sizeof(ar_kb_rel)) == NULL &&
+                  is_remote_release_packet(ar_kb_rel, sizeof(ar_kb_rel)),
+              "AR compact keyboard release is NULL and a release");
+        const uint8_t std_kb_4[4] = {0x01, 0x00, 0x00, 0x52};
+        CHECK(parse_button(std_kb_4, sizeof(std_kb_4)) &&
+                  strcmp(parse_button(std_kb_4, sizeof(std_kb_4)), "up") == 0,
+              "standard 4-byte report with modifier 0 still reads data[3]");
+        const uint8_t ar_prime[5] = {0xEF, 0xA1, 0x00, 0x00, 0x00};
+        CHECK(parse_button(ar_prime, sizeof(ar_prime)) &&
+                  strcmp(parse_button(ar_prime, sizeof(ar_prime)), "consumer_0xa1ef") == 0 &&
+                  !is_remote_release_packet(ar_prime, sizeof(ar_prime)),
+              "AR Prime Video key keeps consumer_0xa1ef");
+        const uint8_t ar_app_rel[5] = {0xEF, 0x00, 0x00, 0x00, 0x00};
+        CHECK(parse_button(ar_app_rel, sizeof(ar_app_rel)) == NULL &&
+                  is_remote_release_packet(ar_app_rel, sizeof(ar_app_rel)),
+              "AR 0xEF zero report is a release, not consumer_0x00ef");
+    }
 
     test_keyboard();
 

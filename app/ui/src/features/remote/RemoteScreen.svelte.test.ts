@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 import { setLocale } from '../../lib/i18n/index.svelte';
+import { uploadedIconVersions } from '../../lib/services/customIcons';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { RfStatusEvent } from '../../lib/services/types';
@@ -146,6 +148,18 @@ describe('RemoteScreen', () => {
     const player = screen.getByRole('link', { name: /^Media Player\b/ });
     expect(player.querySelector('img')).toBeNull();
     expect(player.querySelector('svg')).not.toBeNull();
+  });
+
+  it('reads the card picture again when it is deleted, so a gone file shows the drawing', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    uploadedIconVersions.set('card_2001.png', 42);
+    await tick();
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png?v=42');
+    uploadedIconVersions.delete('card_2001.png');
   });
 
   it('shows the drawing again when the card picture does not load (its file is gone)', async () => {

@@ -454,7 +454,6 @@ export function formChanges(
     'interKeyDelay',
     'powerOnDelay',
     'isPowerAlwaysOn',
-    'keepUntilOff',
     'hideOnRemote',
     'hideInDevicesTab',
   ] as const) {
@@ -524,6 +523,7 @@ export function formChanges(
   }
 
   if (!kinds.ha) {
+    if (changed('keepUntilOff')) changes.keepUntilOff = form.keepUntilOff;
     if (changed('stateSource')) changes.stateSource = form.stateSource;
     // The Hub keeps a probe under any source: one stored under another source stays until the
     // source or the target is changed here.

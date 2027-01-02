@@ -12,6 +12,7 @@
   import SequenceList from '../../activities/editor/SequenceList.svelte';
   import {
     autoPower,
+    deviceKinds,
     POWER_ON_DELAY_MS,
     powerModeSteps,
     type DeviceForm,
@@ -87,7 +88,7 @@
         bind:checked={form.isPowerAlwaysOn}
       />
     </li>
-    {#if !form.isPowerAlwaysOn}
+    {#if !form.isPowerAlwaysOn && !deviceKinds(device).ha}
       <li>
         <SwitchRow
           label={t('device_settings.keep_until_off')}

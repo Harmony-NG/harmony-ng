@@ -39,6 +39,7 @@
   import { buttonsPath, remoteToEdit } from '../settings/remotes/remote-page';
   import ActivityRow from './ActivityRow.svelte';
   import CurrentActivityCard from './CurrentActivityCard.svelte';
+  import NowPlayingCard from '../remote/NowPlayingCard.svelte';
   import ListRow from '../../lib/components/ListRow.svelte';
   import { draftFromActivity, saveRequest } from './draft';
   import { deviceNames, inOrder, reorder } from './list';
@@ -61,7 +62,7 @@
       HubStore,
       'activityState' | 'configChanged' | 'staleFiles' | 'markFresh' | 'rfStatus'
     > &
-      Partial<Pick<HubStore, 'snapshot'>>;
+      Partial<Pick<HubStore, 'snapshot' | 'connection' | 'deviceStates' | 'sendAction'>>;
     session?: Pick<SessionStore, 'role'>;
     snackbar?: SnackbarService;
     inventory?: Pick<InventoryStore, 'devices' | 'follow' | 'load'>;
@@ -276,6 +277,8 @@
       onopenremote={() => void router.navigate('/remote')}
       onturnoff={turnOff}
     />
+
+    <NowPlayingCard {hub} {http} deviceName={(id) => devices.find((d) => d.id === id)?.name} />
 
     {#if entries.length === 0}
       <EmptyState message={t('activities.empty')}>

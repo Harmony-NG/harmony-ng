@@ -173,7 +173,28 @@ TIMESTAMP=$(date +%s 2>/dev/null || echo 1)
 # it starts. Written to a temporary file and renamed: hub_daemon's watcher polls it and must never
 # read a half-written file (an empty one reads as idle).
 UPDATE_STATE=/tmp/hub_update.state
+UPDATE_LAST="${UPDATE_LAST:-/data/harmony/update_last.state}"
+UPDATE_LAST_LOG="${UPDATE_LAST_LOG:-/data/harmony/last_update.log}"
+UPDATE_APPLY_LOG="${UPDATE_APPLY_LOG:-/tmp/update_apply.log}"
+UPDATE_STEP=
 UPDATE_RUN=
+write_last_state() {
+  # Persistent record written only at major phase transitions (minimal flash wear) so a reboot
+  # during apply (#1463) leaves the last step and failure reason across boots.
+  _ls_state="$1"
+  _ls_step="$2"
+  _ls_err="${3:-}"
+  UPDATE_STEP="$_ls_step"
+  [ -d "${UPDATE_LAST%/*}" ] || return 0
+  printf 'state=%s\nfrom=%s\nto=%s\nrun=%s\nstep=%s\nerror=%s\n' \
+    "$_ls_state" "${LOCAL_VER:-}" "${NEW_VER:-}" "${UPDATE_RUN:-}" "$_ls_step" "$_ls_err" \
+    > "$UPDATE_LAST.tmp" 2>/dev/null && mv -f "$UPDATE_LAST.tmp" "$UPDATE_LAST" 2>/dev/null || true
+}
+save_last_update_log() {
+  [ -f "$UPDATE_APPLY_LOG" ] && [ -d "${UPDATE_LAST_LOG%/*}" ] || return 0
+  { tail -c 16384 "$UPDATE_APPLY_LOG" 2>/dev/null || dd if="$UPDATE_APPLY_LOG" bs=1024 count=16 2>/dev/null; } \
+    > "$UPDATE_LAST_LOG.tmp" 2>/dev/null && mv -f "$UPDATE_LAST_LOG.tmp" "$UPDATE_LAST_LOG" 2>/dev/null || true
+}
 set_update_state() {
   _since=$(now_secs)
   { echo "state=$1"; [ -z "$2" ] || echo "version=$2"; [ -z "$UPDATE_RUN" ] || echo "run=$UPDATE_RUN"
@@ -2529,6 +2550,7 @@ kernel6_killed() {
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs /cache/kernel6/rootfs.sqfs.kernel 2>/dev/null
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
+  write_last_state failed writing_kernel "[-] The update was stopped during the kernel write: the kernel partition may be incomplete."
   rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
   restart_services
   return 0
@@ -2669,6 +2691,12 @@ apply_exit() {
     plugins_back
     led_restore
     echo "[-] The software update ended with exit code $1."
+    _ae_err=""
+    if [ -f "$UPDATE_APPLY_LOG" ]; then
+      _ae_err=$(grep '^\[\-\]' "$UPDATE_APPLY_LOG" 2>/dev/null | sed -n '1p')
+    fi
+    save_last_update_log
+    write_last_state failed "${UPDATE_STEP:-failed}" "$_ae_err"
     set_update_state failed
   fi
   rm -f /tmp/hub_updating.flag 2>/dev/null
@@ -2685,11 +2713,13 @@ do_apply() {
   trap 'exit 1' INT TERM
   echo "[*] Starting software update from ${REPO}..."
   LOCAL_VER=$(get_local_version)
+  write_last_state running starting
   # Free any stale remote OTA files from RAM before downloading anything for the Hub
   rm -rf /tmp/www/assets/icons 2>/dev/null || true
   rm -f /tmp/remote_ui.ota.gz /tmp/remote_ui-shared.ota.gz /tmp/remote_system.tar \
         /tmp/remote_manifest.json /tmp/remote_manifest.json.sig \
-        /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.channel /tmp/remote_system.channel 2>/dev/null || true
+        /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.channel /tmp/remote_system.channel \
+        /tmp/rsys_* /cache/kernel6/.rsys_* 2>/dev/null || true
   
   rm -rf "$TMPDIR" 2>/dev/null
   mkdir -p "$TMPDIR"
@@ -2788,6 +2818,7 @@ do_apply() {
   # nor does a Hub with U-Boot-NG need the files of the fallback boot (build/kernel6/rc.sh)
   has_uboot_ng && rm -f /cache/kernel6/busybox /cache/kernel6/rc.sh /cache/kernel6/udhcpc.sh \
     /cache/kernel6/modprobe.sh /cache/kernel6/usb_gadget.sh 2>/dev/null
+  write_last_state running kernel6_fetch
   if ! kernel6_fetch; then
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
@@ -2798,6 +2829,7 @@ do_apply() {
     rm -rf "$TMPDIR" 2>/dev/null
     return 1
   fi
+  write_last_state running installing
 
   # 2. Attempt unified RAM bundle update (hub_ota.tar.gz)
   # On a 32 MB Hub, unpacking hub_ota.tar.gz alongside the archive in tmpfs can exhaust RAM and
@@ -2805,9 +2837,8 @@ do_apply() {
   # the modular download path below installs smaller files directly.
   OTA_BUNDLE_OK=0
   _use_bundle=1
-  if [ -z "$STAGE" ] && low_ram &&
-     grep -q '"bin/mips/hub_daemon"' "$TMPDIR/manifest.json"; then
-    echo "[*] Low-RAM Hub ($(ram_total_kb) KB total, $(ram_free_kb) KB free): using modular download instead of unified bundle."
+  if [ -z "$STAGE" ] && grep -q '"bin/mips/hub_daemon"' "$TMPDIR/manifest.json"; then
+    echo "[*] Using modular download to minimize RAM and flash usage."
     _use_bundle=0
   fi
   if [ "$_use_bundle" = 1 ]; then
@@ -2953,28 +2984,26 @@ do_apply() {
     mkdir -p "$FB_PKG/bin" 2>/dev/null
     # the scripts and the CA bundle: prefer the small scripts.tar.gz when published, else
     # extract only scripts and config from hub_ota.tar.gz and drop the archive right away
-    if [ "$_use_bundle" = 0 ]; then
-      if grep -q '"scripts\.tar\.gz"' "$TMPDIR/manifest.json" 2>/dev/null && \
-         download_retry "${REPO}/scripts.tar.gz?_=${TIMESTAMP}" "$TMPDIR/scripts.tar.gz" 20 3 signed && \
-         verify_files "scripts.tar.gz=$TMPDIR/scripts.tar.gz" && \
-         unpack_scripts "$TMPDIR/scripts.tar.gz" "$FB_PKG"; then
-        rm -f "$TMPDIR/scripts.tar.gz"
-      elif ! download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed ||
-           ! verify_files "hub_ota.tar.gz=$TMPDIR/hub_ota.tar.gz" ||
-           ! unpack_scripts "$TMPDIR/hub_ota.tar.gz" "$FB_PKG"; then
-        rm -rf "$TMPDIR" 2>/dev/null
-        echo "[-] The scripts of the release (hub_ota.tar.gz) are missing or do not match the signed manifest. Nothing was changed: run the update again."
-        return 1
-      fi
-      rm -f "$TMPDIR/hub_ota.tar.gz" "$TMPDIR/scripts.tar.gz"
+    if grep -q '"scripts\.tar\.gz"' "$TMPDIR/manifest.json" 2>/dev/null && \
+       download_retry "${REPO}/scripts.tar.gz?_=${TIMESTAMP}" "$TMPDIR/scripts.tar.gz" 20 3 signed && \
+       verify_files "scripts.tar.gz=$TMPDIR/scripts.tar.gz" && \
+       unpack_scripts "$TMPDIR/scripts.tar.gz" "$FB_PKG"; then
+      rm -f "$TMPDIR/scripts.tar.gz"
+    elif ! download_retry "${REPO}/hub_ota.tar.gz?_=${TIMESTAMP}" "$TMPDIR/hub_ota.tar.gz" 35 3 signed ||
+         ! verify_files "hub_ota.tar.gz=$TMPDIR/hub_ota.tar.gz" ||
+         ! unpack_scripts "$TMPDIR/hub_ota.tar.gz" "$FB_PKG"; then
+      rm -rf "$TMPDIR" 2>/dev/null
+      echo "[-] The scripts of the release (hub_ota.tar.gz) are missing or do not match the signed manifest. Nothing was changed: run the update again."
+      return 1
     fi
+    rm -f "$TMPDIR/hub_ota.tar.gz" "$TMPDIR/scripts.tar.gz"
     if download_retry "${REPO}/www.tar.gz?_=${TIMESTAMP}" "$TMPDIR/www.tar.gz" 30 3 signed; then
       FB_FILES="$FB_FILES www.tar.gz=$TMPDIR/www.tar.gz"
     fi
     FB_BINS=""
     FB_NET=""
     FB_MISSING=""
-    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack hub_cover hub_sup; do
+    for b in hub_util hub_daemon hub_fetch hub_rf hub_btstack hub_cover hub_sup hub_sntp; do
       if download_big "${REPO}/bin/mips/${b}?_=${TIMESTAMP}" "$b" 30 3; then
         FB_FILES="$FB_FILES bin/mips/$b=$TMPDIR/$b"
         FB_BINS="$FB_BINS $b"
@@ -3132,6 +3161,7 @@ do_apply() {
   # 6. The Linux 6.18 system image, on a Hub that runs it (needs a reboot). Before the version
   # is recorded: a failed kernel write fails the update, and running it again retries.
   K6_REBOOT=0
+  write_last_state running writing_kernel
   apply_kernel6
   case $? in
     0) K6_REBOOT=1 ;;
@@ -3188,7 +3218,8 @@ do_apply() {
   # icons.tar.gz (the new hub_daemon extracts them again when the folder is missing) and a remote
   # image of the old version that hub_rf kept for a resume (sent unverified once its manifest is gone)
   rm -rf /tmp/www/assets/icons /tmp/remote_ui.ota.gz /tmp/remote_manifest.json /tmp/remote_manifest.json.sig \
-         /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.gz /tmp/remote_ui-shared.ota.channel 2>/dev/null || true
+         /tmp/remote_ui.ota.channel /tmp/remote_ui-shared.ota.gz /tmp/remote_ui-shared.ota.channel \
+         /tmp/remote_system.tar /tmp/remote_system.channel /tmp/rsys_* /cache/kernel6/.rsys_* 2>/dev/null || true
 
   cleanup_stale
 
@@ -3209,6 +3240,7 @@ do_apply() {
   # update has no kernel modules; a new rcS.local and the network boot itself wait for the next
   # boot; init.sh starts the network monitor again from the new files). Detached, its
   # output to /dev/null: the services must not write into the apply log.
+  write_last_state restarting restarting
   set_update_state restarting "$NEW_VER"
   if [ -x /data/harmony/init.sh ] && [ "$K6_REBOOT" != 1 ]; then
     echo "[+] Update to v${NEW_VER} applied successfully. Restarting Hub services..."
@@ -3291,20 +3323,58 @@ EOF
 }
 
 do_fetch_remote_ota() {
-  # REMOTE_OTA_IMAGE (from hub_rf): the static image, or the shared-library one for a remote whose
-  # root file system has the C library (rf_ota.h), or the remote's system bundle
-  # (/api/rf/system-ota-start). Only these three names. Exit 3: the release's
-  # manifest lists no shared-library image (none downloaded; hub_rf takes the static one at once).
+  # REMOTE_OTA_IMAGE (from hub_rf): static/shared remote_ui, legacy remote_system.tar, manifest-only,
+  # or one allow-listed file of remote_system/<name>. REMOTE_OTA_PATH may place a remote_system
+  # part under /tmp/ or /cache/ (smart RAM-vs-flash staging).
   local image="${REMOTE_OTA_IMAGE:-remote_ui.ota.gz}"
   case "$image" in
-    remote_ui.ota.gz|remote_ui-shared.ota.gz|remote_system.tar) ;;
+    remote_ui.ota.gz|remote_ui-shared.ota.gz|remote_system.tar|manifest|\
+    remote_system/MD5SUMS|remote_system/install.sh|remote_system/layout.sh|\
+    remote_system/usb_gadget.sh|remote_system/init|remote_system/uImage|remote_system/rootfs.sqfs) ;;
     *) echo "[-] Unknown remote image ${image}."; return 1 ;;
   esac
-  local target="/tmp/${image}"
   local manifest="/tmp/remote_manifest.json"
   local sig="/tmp/remote_manifest.json.sig"
+  if [ "$image" = manifest ]; then
+    rm -f "${manifest}" "${sig}"
+    if download_retry "${REPO}/manifest.json?_=${TIMESTAMP}" "${manifest}" 10 1 signed &&
+       download_retry "${REPO}/manifest.json.sig?_=${TIMESTAMP}" "${sig}" 10 1 signed; then
+      return 0
+    fi
+    rm -f "${manifest}" "${sig}"
+    return 1
+  fi
+  local target="/tmp/${image}"
+  case "$image" in
+    remote_system/*)
+      local base="${image#remote_system/}"
+      target="${REMOTE_OTA_PATH:-/tmp/rsys_${base}}"
+      case "$target" in
+        /tmp/*|/cache/*)
+          case "$target" in *..*) echo "[-] Invalid target path."; return 1 ;; esac ;;
+        *) echo "[-] Invalid target path."; return 1 ;;
+      esac
+      ;;
+  esac
   echo "[*] Downloading remote OTA package from ${REPO} to ${target}..."
-  rm -f "${target}" "${manifest}" "${sig}"
+  rm -f "${target}"
+  case "$image" in
+    remote_system/*)
+      if [ -f "${manifest}" ] && [ -f "${sig}" ]; then
+        if ! grep -q "\"bin/arm/${image}\"" "${manifest}"; then
+          echo "[*] The release lists no ${image}."
+          return 3
+        fi
+        if download_retry "${REPO}/bin/arm/${image}?_=${TIMESTAMP}" "${target}" 30 1 signed; then
+          echo "[+] Remote system part downloaded to ${target}."
+          return 0
+        fi
+        rm -f "${target}"
+        return 1
+      fi
+      ;;
+  esac
+  rm -f "${manifest}" "${sig}"
 
   # The image is kept only together with its manifest and signature: hub_rf verifies them before
   # it sends anything to the remote, and treats an image without a manifest as staged by hand.

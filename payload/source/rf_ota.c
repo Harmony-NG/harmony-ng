@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <time.h>
 
@@ -630,8 +631,8 @@ static FILE *rf_ota_open_staged(const rf_ota_image_t *img) {
     return fopen(img->path, "rb");
 }
 
-bool rf_ota_manifest_lists(const char *manifest, const char *name) {
-    char *text = NULL, entry[96];
+static bool rf_ota_manifest_lists_path(const char *manifest, const char *rel) {
+    char *text = NULL, entry[160];
     bool listed = false;
     FILE *f = fopen(manifest, "rb");
     if (!f) return false;
@@ -639,13 +640,19 @@ bool rf_ota_manifest_lists(const char *manifest, const char *name) {
         long sz = ftell(f);
         if (sz > 0 && sz <= 256 * 1024 && fseek(f, 0, SEEK_SET) == 0 && (text = (char *)malloc((size_t)sz + 1))) {
             text[fread(text, 1, (size_t)sz, f)] = '\0';
-            snprintf(entry, sizeof(entry), "\"bin/arm/%s\"", name);
+            snprintf(entry, sizeof(entry), "\"%s\"", rel);
             listed = strstr(text, entry) != NULL;
         }
     }
     free(text);
     fclose(f);
     return listed;
+}
+
+bool rf_ota_manifest_lists(const char *manifest, const char *name) {
+    char rel[128];
+    snprintf(rel, sizeof(rel), "bin/arm/%s", name);
+    return rf_ota_manifest_lists_path(manifest, rel);
 }
 
 static int rf_ota_hub_fetch_real(const char *url, const char *path, int timeout_s) {
@@ -1071,9 +1078,234 @@ static const char *system_error_text(uint8_t detail) {
     }
 }
 
+static uint32_t g_sys_base_sent;
 static void system_progress(uint32_t sent, uint32_t total) {
     (void)total;
-    ota_set_progress(sent, 0);
+    ota_set_progress(g_sys_base_sent + sent, 0);
+}
+
+/* Choose RAM (/tmp) when there is at least 4 MiB headroom, else flash (/cache/kernel6) when it
+ * has room for the file plus margin, else /tmp. */
+static void rf_ota_stage_path(const char *fname, size_t need_bytes, char *out, size_t out_sz) {
+    struct statvfs sv;
+    uint64_t tmp_free = (statvfs("/tmp", &sv) == 0) ? (uint64_t)sv.f_bavail * sv.f_frsize : 0;
+    uint64_t mem_free = tmp_free;
+    FILE *mf = fopen("/proc/meminfo", "r");
+    if (mf) {
+        char line[96];
+        unsigned long kb = 0;
+        while (fgets(line, sizeof(line), mf)) {
+            if (sscanf(line, "MemAvailable: %lu", &kb) == 1) { mem_free = (uint64_t)kb * 1024u; break; }
+        }
+        fclose(mf);
+    }
+    uint64_t ram_free = tmp_free < mem_free ? tmp_free : mem_free;
+    if (ram_free >= (uint64_t)need_bytes + 4u * 1024u * 1024u) {
+        snprintf(out, out_sz, "/tmp/rsys_%s", fname);
+        return;
+    }
+    uint64_t flash_free = (statvfs("/cache/kernel6", &sv) == 0) ? (uint64_t)sv.f_bavail * sv.f_frsize : 0;
+    if (flash_free >= (uint64_t)need_bytes + (uint64_t)need_bytes / 10u + 1024u * 1024u) {
+        snprintf(out, out_sz, "/cache/kernel6/.rsys_%s", fname);
+        return;
+    }
+    snprintf(out, out_sz, "/tmp/rsys_%s", fname);
+}
+
+static size_t manifest_file_size(const char *manifest, const char *rel) {
+    FILE *f = fopen(manifest, "rb");
+    if (!f) return 0;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 256 * 1024 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
+    char *text = (char *)malloc((size_t)sz + 1);
+    if (!text) { fclose(f); return 0; }
+    text[fread(text, 1, (size_t)sz, f)] = '\0';
+    fclose(f);
+    char key[160];
+    snprintf(key, sizeof(key), "\"%s\"", rel);
+    const char *p = strstr(text, key);
+    size_t out = 0;
+    if (p) {
+        const char *sp = strstr(p, "\"size\"");
+        if (sp && sp < p + 256) {
+            sp = strchr(sp + 6, ':');
+            if (sp) out = (size_t)strtoull(sp + 1, NULL, 10);
+        }
+    }
+    free(text);
+    return out;
+}
+
+static bool sha256_of_file(const char *path, uint8_t digest[32], size_t *size_out) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return false;
+    sha256_ctx_t sha;
+    uint8_t buf[4096];
+    size_t n, total = 0;
+    sha256_init(&sha);
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        sha256_update(&sha, buf, n);
+        total += n;
+    }
+    fclose(f);
+    sha256_final(digest, &sha);
+    if (size_out) *size_out = total;
+    return true;
+}
+
+static int rf_ota_fetch_to(const char *rel_arm_name, const char *path) {
+    char repo[256] = {0};
+    get_ota_repo_source(repo, sizeof(repo));
+    char fetch_cmd[768];
+    snprintf(fetch_cmd, sizeof(fetch_cmd),
+             "REMOTE_OTA_IMAGE='%s' REMOTE_OTA_PATH='%s' /data/harmony/update.sh fetch-remote-ota '%s' >/tmp/ota_fetch.log 2>&1",
+             rel_arm_name, path, repo);
+    int rc = -1;
+    if (access("/data/harmony/update.sh", X_OK) == 0) {
+        rc = system(fetch_cmd);
+        if (rc != -1 && WIFEXITED(rc) && WEXITSTATUS(rc) == 3) return 3;
+    }
+    if (rc != 0 || (strcmp(rel_arm_name, "manifest") != 0 && access(path, R_OK) != 0)) {
+        char url[512];
+        if (strcmp(rel_arm_name, "manifest") == 0) {
+            unlink("/tmp/remote_manifest.json");
+            unlink("/tmp/remote_manifest.json.sig");
+            snprintf(url, sizeof(url), "%s/manifest.json", repo);
+            g_rf_ota_hub_fetch(url, "/tmp/remote_manifest.json", 10);
+            snprintf(url, sizeof(url), "%s/manifest.json.sig", repo);
+            g_rf_ota_hub_fetch(url, "/tmp/remote_manifest.json.sig", 10);
+            return (access("/tmp/remote_manifest.json", R_OK) == 0 &&
+                    access("/tmp/remote_manifest.json.sig", R_OK) == 0) ? 0 : 1;
+        }
+        snprintf(url, sizeof(url), "%s/bin/arm/%s", repo, rel_arm_name);
+        if (g_rf_ota_hub_fetch(url, path, 30) != 0) unlink(path);
+    }
+    return (strcmp(rel_arm_name, "manifest") == 0
+                ? (access("/tmp/remote_manifest.json", R_OK) == 0 && access("/tmp/remote_manifest.json.sig", R_OK) == 0)
+                : access(path, R_OK) == 0) ? 0 : 1;
+}
+
+typedef struct {
+    const char *name;
+    uint8_t fmt;
+    bool required;
+} sys_part_def_t;
+
+static const sys_part_def_t k_sys_parts[] = {
+    { "MD5SUMS",       RF_SYS_PART_MD5SUMS,    true  },
+    { "install.sh",    RF_SYS_PART_INSTALL_SH, true  },
+    { "layout.sh",     RF_SYS_PART_LAYOUT_SH,  false },
+    { "usb_gadget.sh", RF_SYS_PART_USB_GADGET, false },
+    { "init",          RF_SYS_PART_INIT,       false },
+    { "uImage",        RF_SYS_PART_UIMAGE,     true  },
+    { "rootfs.sqfs",   RF_SYS_PART_ROOTFS,     true  },
+};
+
+/* Returns 1 = handled (success or final failure), 0 = fallback to legacy remote_system.tar */
+static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
+    if (rf_ota_fetch_to("manifest", "/tmp/remote_manifest.json") != 0) return 0;
+    const char *mf = "/tmp/remote_manifest.json";
+    if (!rf_ota_manifest_lists_path(mf, "bin/arm/remote_system/uImage") ||
+        !rf_ota_manifest_lists_path(mf, "bin/arm/remote_system/rootfs.sqfs") ||
+        !rf_ota_manifest_lists_path(mf, "bin/arm/remote_system/install.sh") ||
+        !rf_ota_manifest_lists_path(mf, "bin/arm/remote_system/MD5SUMS"))
+        return 0;
+
+    size_t total_all = 0;
+    for (size_t i = 0; i < sizeof(k_sys_parts) / sizeof(k_sys_parts[0]); i++) {
+        char rel[128];
+        snprintf(rel, sizeof(rel), "bin/arm/remote_system/%s", k_sys_parts[i].name);
+        if (rf_ota_manifest_lists_path(mf, rel)) total_all += manifest_file_size(mf, rel);
+    }
+    pthread_mutex_lock(&g_ota_lock);
+    g_rf_ota.total_bytes = (uint32_t)total_all;
+    pthread_mutex_unlock(&g_ota_lock);
+    g_sys_base_sent = 0;
+    ota_set_status(1, true, NULL);
+    for (int w = 0; w < 600 && (g_config_push_running || rf_blob_busy() || rf_plugin_busy()) && g_running; w++) usleep(100000);
+    rf_wake_remote(slot, 4);
+
+    for (size_t i = 0; i < sizeof(k_sys_parts) / sizeof(k_sys_parts[0]); i++) {
+        char rel[128], arm_rel[96], path[128];
+        snprintf(rel, sizeof(rel), "bin/arm/remote_system/%s", k_sys_parts[i].name);
+        if (!rf_ota_manifest_lists_path(mf, rel)) {
+            if (k_sys_parts[i].required) {
+                snprintf(err, err_sz, "manifest missing %s", rel);
+                ota_set_status(-1, false, err);
+                return 1;
+            }
+            continue;
+        }
+        snprintf(arm_rel, sizeof(arm_rel), "remote_system/%s", k_sys_parts[i].name);
+        size_t est = manifest_file_size(mf, rel);
+        rf_ota_stage_path(k_sys_parts[i].name, est, path, sizeof(path));
+        unlink(path);
+        if (rf_ota_fetch_to(arm_rel, path) != 0) {
+            unlink(path);
+            snprintf(err, err_sz, "Failed to download %s", k_sys_parts[i].name);
+            ota_set_status(-1, false, err);
+            return 1;
+        }
+        uint8_t digest[32];
+        size_t fsz = 0;
+        if (!sha256_of_file(path, digest, &fsz) ||
+            !rf_ota_verify_manifest_for(rel + strlen("bin/arm/"), digest, err, err_sz)) {
+            unlink(path);
+            ota_set_status(-1, false, err[0] ? err : "Remote system file failed verification");
+            return 1;
+        }
+        FILE *f = fopen(path, "rb");
+        if (!f) {
+            unlink(path);
+            ota_set_status(-1, false, "Failed to open staged remote system file");
+            return 1;
+        }
+        uint8_t status = 0, detail = 0;
+        rf_blob_result_t r = rf_blob_send(f, (uint32_t)fsz, slot, RF_BLOB_KIND_SYSTEM_PART,
+                                          k_sys_parts[i].fmt, system_progress, "system",
+                                          &status, &detail, err, err_sz);
+        fclose(f);
+        /* Immediately remove from the Hub before downloading the next part */
+        unlink(path);
+        if (r != RF_BLOB_SENT) {
+            /* Older remote without RF_BLOB_KIND_SYSTEM_PART: fall back to remote_system.tar */
+            if (i == 0 && status == RF_BLOB_BAD_KIND && rf_ota_manifest_lists(mf, k_system.name))
+                return 0;
+            ota_set_status(-1, false, status == RF_BLOB_INSTALL_FAILED ? system_error_text(detail) : err);
+            return 1;
+        }
+        g_sys_base_sent += (uint32_t)fsz;
+    }
+
+    /* All parts are staged directly on remote flash; trigger check + apply */
+    const char *apply_path = "/tmp/rsys_apply";
+    FILE *af = fopen(apply_path, "wb");
+    if (!af) {
+        ota_set_status(-1, false, "Failed to prepare apply trigger");
+        return 1;
+    }
+    fwrite("apply", 1, 5, af);
+    fclose(af);
+    af = fopen(apply_path, "rb");
+    if (!af) {
+        unlink(apply_path);
+        ota_set_status(-1, false, "Failed to open apply trigger");
+        return 1;
+    }
+    uint8_t status = 0, detail = 0;
+    rf_blob_result_t r = rf_blob_send(af, 5, slot, RF_BLOB_KIND_SYSTEM_PART, RF_SYS_PART_APPLY,
+                                      system_progress, "system", &status, &detail, err, err_sz);
+    fclose(af);
+    unlink(apply_path);
+    unlink("/tmp/remote_manifest.json");
+    unlink("/tmp/remote_manifest.json.sig");
+    if (r == RF_BLOB_SENT) {
+        ota_set_status(2, false, NULL);
+    } else {
+        ota_set_status(-1, false, status == RF_BLOB_INSTALL_FAILED ? system_error_text(detail) : err);
+    }
+    return 1;
 }
 
 void *rf_system_ota_worker(void *arg) {
@@ -1083,6 +1315,7 @@ void *rf_system_ota_worker(void *arg) {
     pthread_mutex_lock(&g_ota_lock);
     g_rf_ota.sent_bytes = g_rf_ota.total_bytes = 0;
     g_rf_ota.sent_chunks = g_rf_ota.total_chunks = 0;
+    g_sys_base_sent = 0;
     snprintf(g_rf_ota.image, sizeof(g_rf_ota.image), "system");
     pthread_mutex_unlock(&g_ota_lock);
     rf_ota_mark_active(true);
@@ -1095,6 +1328,7 @@ void *rf_system_ota_worker(void *arg) {
     rf_ota_age_out(&k_system);
     FILE *f = rf_ota_open_staged(&k_system);
     bool was_staged = f != NULL;
+    if (!was_staged && try_system_ota_parts(slot, err, sizeof(err))) return NULL;
     if (!f) f = rf_ota_download(&k_system);
     if (!f) {
         ota_set_status(-1, false, "Failed to download the remote system to /tmp");

@@ -24,6 +24,7 @@
     setRadioFirmware,
     setRfService,
     sleepRemote,
+    startRemoteSystemUpdate,
     stopPairing,
     syncRemotes,
     unpairRemote,
@@ -71,7 +72,7 @@
   /** The update under way and how the last one ended, which the status stops saying. */
   let otaTrack = $state(NO_OTA_TRACK);
   let confirm = $state<{
-    action: 'unpair' | 'unpair_all' | 'pull' | 'radio_install' | 'radio_restore';
+    action: 'unpair' | 'unpair_all' | 'pull' | 'system_update' | 'radio_install' | 'radio_restore';
     slot: number;
   } | null>(null);
   let reads = 0;
@@ -215,6 +216,8 @@
     if (action === 'unpair') void act(() => unpairRemote(http, slot), t('rf.unpaired', { slot }));
     else if (action === 'unpair_all') void act(() => unpairRemote(http, 0), t('rf.unpaired_all'));
     else if (action === 'pull') void act(() => pullRemoteConfig(http, slot), t('rf.pulled'));
+    else if (action === 'system_update')
+      void act(() => startRemoteSystemUpdate(http, slot), t('rf.system_update_started', { slot }));
     else
       void act(
         () => setRadioFirmware(http, action === 'radio_install'),
@@ -269,6 +272,13 @@
           title: t('rf.pull_title', { slot: confirm.slot }),
           message: t('rf.pull_message'),
           confirmLabel: t('rf.pull'),
+          destructive: false,
+        };
+      case 'system_update':
+        return {
+          title: t('rf.system_update_title', { slot: confirm.slot }),
+          message: t('rf.system_update_message'),
+          confirmLabel: t('rf.system_update_confirm'),
           destructive: false,
         };
       case 'radio_install':

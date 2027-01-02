@@ -20,7 +20,7 @@
 
 #define BLOB_IDLE_MS   20000 /* a blob with no data this long is closed (kept for a resume) */
 #define BLOB_RESUME_TTL_MS (15u * 60u * 1000u) /* drop a partial system bundle kept in /tmp after 15 min */
-#define BLOB_KINDS_MAX 8
+#define BLOB_KINDS_MAX 10
 #define BLOB_STREAM_MS 1000
 
 static const remote_blob_kind_t *s_kinds[BLOB_KINDS_MAX];

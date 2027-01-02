@@ -9,6 +9,7 @@ import {
   saveRemoteConfig,
   setRfService,
   sleepRemote,
+  startRemoteSystemUpdate,
   startRemoteUpdate,
   stopPairing,
   syncRemotes,
@@ -49,6 +50,7 @@ describe('rf service', () => {
     await getRemoteConfig(http, 5);
     await saveRemoteConfig(http, 6, { brightness: 3 });
     await startRemoteUpdate(http, 1);
+    await startRemoteSystemUpdate(http, 1);
 
     expect(calls).toEqual([
       ['GET', '/api/rf/status'],
@@ -67,6 +69,7 @@ describe('rf service', () => {
       ['GET', '/api/rf/remote-config?slot=5'],
       ['POST', '/api/rf/remote-config?slot=6', { brightness: 3 }, { timeoutMs: 20000 }],
       ['POST', '/api/rf/ota-start?slot=1'],
+      ['POST', '/api/rf/system-ota-start?slot=1'],
     ]);
   });
 

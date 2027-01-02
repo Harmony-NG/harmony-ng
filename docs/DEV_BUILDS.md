@@ -129,8 +129,8 @@ one as not newer).
 | sweep | `main`'s `scripts/publish_dev_ota.py --sweep-only`, Environment `ota-dev` | only when the nightly is skipped because `main` did not move: remove the builds of closed pull requests and deleted branches (no signing key; pushes only when a folder goes) |
 
 The publish job reads the artifact as data, outside the checkout: it takes only
-`hub_ota.tar.gz`, `bin/arm/remote_ui.ota.gz` (and `bin/arm/remote_ui-shared.ota.gz` when the build has one), the two `kernel6/` images and `platform` (regular
-files, 32 MB per build), checks that `hub_daemon` and `remote_ui` carry the version, and writes a new
+`hub_ota.tar.gz` (optional, kept for older Hubs), `scripts.tar.gz`, `www.tar.gz`, `lib/libbearssl.so.0`, individual `bin/mips/*` binaries, `bin/arm/remote_ui.ota.gz` (and `bin/arm/remote_ui-shared.ota.gz` when the build has one), individual `bin/arm/remote_system/*` files (and legacy `bin/arm/remote_system.tar` if present), the `kernel6/` images and packages, `locales/*.json.gz` and `platform` (regular
+files, 56 MB per build), checks that `hub_daemon` and `remote_ui` carry the version (and that any `remote_system.tar` is a safe tar containing its required files), and writes a new
 `manifest.json` (`version`, `ota_installable`, `platform`, `dev: {channel, kind, pr, branch,
 sha, run, built_at}`, `files`) signed with `OTA_DEV_SIGNING_KEY`. It refuses a key that is not in
 `OTA_DEV_PUBKEYS` or that is a release key, and a version that is not newer than the build its
@@ -150,7 +150,7 @@ list the Hub's `GET /api/update-dev-builds` reads and checks: `{"builds": [...]}
 with its own `platform`; a Hub lists only the builds of its platform), `nightly/`, `pr/<N>/`,
 `branch/<folder>/`, each with `VERSION`, `release.json`, `build.json`, `manifest.json`,
 `manifest.json.sig` and the files. Retention: the nightly and the 10 newest pull request and
-branch builds; closed pull requests and deleted branches go; 250 MB in all. Retention runs at
+branch builds; closed pull requests and deleted branches go; 420 MB in all. Retention runs at
 every publish and, when the nightly is skipped because `main` did not move, in the sweep job;
 not when the nightly is skipped for another reason (no development key yet, `VERSION` 3.x). To keep a clone small:
 `git clone --single-branch --branch main https://github.com/Harmony-NG/harmony-ng.git`.

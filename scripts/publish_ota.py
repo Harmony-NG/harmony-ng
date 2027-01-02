@@ -301,6 +301,31 @@ def package_ota(output_dir: Path, version: str, ota_installable: bool = True, ch
         else:
             print(f"[-] Warning: remote binary {bname} not found in search paths")
 
+    # 3b. Individual files of remote_system.tar (bin/arm/remote_system/*) so the Hub can download
+    # and stage one file at a time onto the remote with minimal RAM/flash (RF_BLOB_KIND_SYSTEM_PART)
+    rsys_tar = arm_target / "remote_system.tar"
+    if rsys_tar.is_file():
+        rsys_dir = arm_target / "remote_system"
+        rsys_dir.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(rsys_tar, "r:") as tar:
+            for member in tar:
+                mname = member.name[2:] if member.name.startswith("./") else member.name
+                if not member.isreg() or "/" in mname or not mname:
+                    continue
+                if mname not in ("MD5SUMS", "install.sh", "layout.sh", "usb_gadget.sh", "init", "uImage", "rootfs.sqfs"):
+                    continue
+                src_f = tar.extractfile(member)
+                if not src_f:
+                    continue
+                dst_f = rsys_dir / mname
+                dst_f.write_bytes(src_f.read())
+                md5, sha = get_file_hashes(dst_f)
+                manifest_files[f"bin/arm/remote_system/{mname}"] = {
+                    "size": dst_f.stat().st_size,
+                    "md5": md5,
+                    "sha256": sha,
+                }
+
     # 4. WebUI bundle (tar.gz)
     www_src = None
     for wsp in WWW_SEARCH_PATHS:

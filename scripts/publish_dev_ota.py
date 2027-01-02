@@ -70,11 +70,32 @@ ALLOWED = {
     # what the binaries were built for (build/output/platform, written by build/compile_all.sh
     # from #367 on); a build without it is v4
     "platform": False,
-    "hub_ota.tar.gz": True,
+    "hub_ota.tar.gz": False,
     "scripts.tar.gz": False,
+    "www.tar.gz": False,
+    "lib/libbearssl.so.0": False,
+    # individual Hub binaries: enables update.sh's modular low-RAM path on 32 MB Hubs
+    "bin/mips/hub_util": False,
+    "bin/mips/hub_daemon": False,
+    "bin/mips/hub_fetch": False,
+    "bin/mips/hub_rf": False,
+    "bin/mips/hub_btstack": False,
+    "bin/mips/hub_cover": False,
+    "bin/mips/hub_sup": False,
+    "bin/mips/hub_sntp": False,
     "bin/arm/remote_ui.ota.gz": True,
     # the shared-library remote image (rf_ota.h RF_OTA_SHARED_IMAGE): v4-time64 builds only
     "bin/arm/remote_ui-shared.ota.gz": False,
+    # the remote's Linux 6.18 system bundle (legacy single-tar fallback)
+    "bin/arm/remote_system.tar": False,
+    # individual remote system files (RF_BLOB_KIND_SYSTEM_PART): streamed one at a time, zero tarball in RAM
+    "bin/arm/remote_system/MD5SUMS": False,
+    "bin/arm/remote_system/install.sh": False,
+    "bin/arm/remote_system/layout.sh": False,
+    "bin/arm/remote_system/usb_gadget.sh": False,
+    "bin/arm/remote_system/init": False,
+    "bin/arm/remote_system/uImage": False,
+    "bin/arm/remote_system/rootfs.sqfs": False,
     "kernel6/harmony-hub-flash.uImage": True,
     # the kernel of a system on a USB stick (docs/USB_BOOT.md): optional, a build from before it has none
     "kernel6/harmony-hub-usb.uImage": False,
@@ -97,10 +118,11 @@ LOCALE_RE = re.compile(r"[a-z]{2}(-[A-Za-z0-9]+)*\.json\.gz")
 MAX_LOCALE_BYTES = 256 * 1024
 MAX_LOCALE_JSON = 2 * 1024 * 1024
 MAX_LOCALES = 64
-MAX_BUILD_BYTES = 32 * 1024 * 1024
-MAX_TOTAL_BYTES = 250 * 1024 * 1024
+MAX_BUILD_BYTES = 56 * 1024 * 1024
+MAX_TOTAL_BYTES = 420 * 1024 * 1024
 MAX_KEPT_BUILDS = 10  # pull request and branch builds; the nightly comes on top
 MAX_MEMBER_BYTES = 24 * 1024 * 1024
+REMOTE_SYSTEM_REQUIRED = ("install.sh", "MD5SUMS", "uImage", "rootfs.sqfs")
 
 
 class PublishError(Exception):
@@ -231,15 +253,43 @@ def has_version(data: bytes, version: str) -> bool:
     return re.search(rb"(?<![0-9.])" + re.escape(version.encode()) + rb"\x00", data) is not None
 
 
+def check_remote_system(archive: Path) -> None:
+    """Validate bin/arm/remote_system.tar in memory (never extracted): plain files only, safe
+    names, and the four files build/build_remote_system.sh and system_install.sh require."""
+    found = set()
+    try:
+        with tarfile.open(archive, "r:") as tar:
+            for m in tar:
+                name = m.name[2:] if m.name.startswith("./") else m.name
+                if not name or name.startswith("/") or name.startswith(".") or ".." in Path(name).parts or "/" in name:
+                    raise PublishError(f"{archive.name}: unsafe member name {m.name!r}")
+                if not m.isreg() or m.size > MAX_MEMBER_BYTES:
+                    raise PublishError(f"{archive.name}: {name} is not a regular file of a sane size")
+                found.add(name)
+    except (tarfile.TarError, OSError, EOFError) as e:
+        raise PublishError(f"{archive.name}: not a readable .tar ({e})")
+    missing = [n for n in REMOTE_SYSTEM_REQUIRED if n not in found]
+    if missing:
+        raise PublishError(f"{archive.name}: missing required file(s): {', '.join(missing)}")
+
+
 def check_versions(files: dict[str, Path], version: str) -> None:
-    pkg = files["hub_ota.tar.gz"]
-    if read_member(pkg, "VERSION").decode("utf-8", "replace").strip() != version:
-        raise PublishError(f"hub_ota.tar.gz: its VERSION is not {version}")
-    if not has_version(read_member(pkg, "bin/hub_daemon"), version):
-        raise PublishError(f"hub_daemon does not carry v{version}: the version edit did not reach the binaries")
+    if "hub_ota.tar.gz" in files:
+        pkg = files["hub_ota.tar.gz"]
+        if read_member(pkg, "VERSION").decode("utf-8", "replace").strip() != version:
+            raise PublishError(f"hub_ota.tar.gz: its VERSION is not {version}")
+        if not has_version(read_member(pkg, "bin/hub_daemon"), version):
+            raise PublishError(f"hub_daemon does not carry v{version}: the version edit did not reach the binaries")
+    elif "bin/mips/hub_daemon" in files:
+        if not has_version(files["bin/mips/hub_daemon"].read_bytes(), version):
+            raise PublishError(f"bin/mips/hub_daemon does not carry v{version}: the version edit did not reach the binaries")
+    else:
+        raise PublishError("the build has no hub_ota.tar.gz or bin/mips/hub_daemon")
     for image in ("bin/arm/remote_ui.ota.gz", "bin/arm/remote_ui-shared.ota.gz"):
         if image in files and not has_version(read_member(files[image], "remote_ui"), version):
             raise PublishError(f"remote_ui in {image} does not carry v{version}: the version edit did not reach the binaries")
+    if "bin/arm/remote_system.tar" in files:
+        check_remote_system(files["bin/arm/remote_system.tar"])
 
 
 def read_index(tree: Path) -> list[dict]:

@@ -538,6 +538,16 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_BLOB_KIND_ICON          0x07  /* Hub -> Remote: the PNG of the RF_MSG_ICON_START before it (RF_ICON_BY_BLOB) */
 #define RF_BLOB_KIND_CONFIG        0x08  /* Hub -> Remote: the frames of a config push, after its CONFIG_END clear, as records:
                                             type, payload length n (its zeros at the end left out), n payload bytes */
+#define RF_BLOB_KIND_SYSTEM_PART   0x0A  /* Hub -> Remote: one file of remote_system/, staged directly to flash (remote_system.h) */
+/* fmt values for RF_BLOB_KIND_SYSTEM_PART */
+#define RF_SYS_PART_MD5SUMS        0x01
+#define RF_SYS_PART_INSTALL_SH     0x02
+#define RF_SYS_PART_LAYOUT_SH      0x03
+#define RF_SYS_PART_USB_GADGET     0x04
+#define RF_SYS_PART_INIT           0x05
+#define RF_SYS_PART_UIMAGE         0x06
+#define RF_SYS_PART_ROOTFS         0x07
+#define RF_SYS_PART_APPLY          0x08  /* small trigger blob: runs install.sh check && apply */
 #define RF_BLOB_FMT_TGZ            0x01  /* tar.gz */
 #define RF_BLOB_FMT_RAW            0x02  /* as it is (the IR kinds: the blob names its own format) */
 #define RF_BLOB_FMT_TAR            0x03  /* tar, not compressed (what is in it is) */

@@ -1961,6 +1961,15 @@ const fr: Catalog = {
     pull_title: 'Récupérer les réglages de la télécommande de l’emplacement {slot} ?',
     pull_message: 'Les réglages de la télécommande remplacent ceux que le Hub garde pour elle.',
     pulled: 'La télécommande envoie ses réglages : ils s’affichent ici dans quelques secondes.',
+    system_update: 'Mettre à jour le système (noyau)',
+    system_update_title: 'Mettre à jour le système de la télécommande dans l’emplacement {slot} ?',
+    system_update_message:
+      'Envoie le noyau Linux 6.18 et le système de fichiers racine par RF. Laissez la télécommande sur son socle ou son chargeur. Requiert U-Boot-NG. Elle redémarre ensuite et revient en arrière si elle ne joint pas le Hub sous 10 minutes.',
+    system_update_confirm: 'Mettre à jour le système',
+    system_update_started: 'Mise à jour système lancée pour l’emplacement {slot}.',
+    system_ota_preparing: 'Préparation de la mise à jour système de la télécommande…',
+    system_ota_sending: 'Envoi de la mise à jour système : {percent}% ({sent} sur {total} KB)',
+    system_ota_installing: 'La télécommande installe la mise à jour système et redémarre.',
     unpair: 'Désappairer',
     unpair_title: 'Désappairer {name} ?',
     unpair_message:

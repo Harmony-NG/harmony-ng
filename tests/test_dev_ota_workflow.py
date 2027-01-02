@@ -75,6 +75,8 @@ class DevOtaWorkflow(unittest.TestCase):
                 self.assertNotIn("cache", s.get("with", {}), "setup-node must not cache")
         upload = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact")]
         self.assertEqual(len(upload), 1)
+        tools = next(s for s in steps if s.get("name") == "Install kernel build tools")
+        self.assertIn("gcc-arm-linux-gnueabi", tools["run"])
         for line in self.run_lines("build"):
             self.assertNotIn("needs.plan.outputs", line, "plan outputs go through env")
 

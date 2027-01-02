@@ -106,6 +106,12 @@ describe('rf-status', () => {
     expect(otaView(offered).phase).toBe('installing');
     // The Hub stays on status 2 until hub_rf restarts; the remote reported its new version.
     expect(otaView(installing).phase).toBe('idle');
+    // A system update may run when the UI version already matches: keep showing installing.
+    expect(otaView(withOta({ slot: 1, status: 2, image: 'system' }))).toMatchObject({
+      phase: 'installing',
+      image: 'system',
+      slot: 1,
+    });
   });
 
   it('locks the other RF actions while sending, and a second update from the download on', () => {

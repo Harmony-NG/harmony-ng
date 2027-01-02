@@ -1972,6 +1972,15 @@ const de: Catalog = {
     pull_message:
       'Die Einstellungen der Fernbedienung ersetzen die, die der Hub für sie speichert.',
     pulled: 'Die Fernbedienung sendet ihre Einstellungen: Sie erscheinen hier in wenigen Sekunden.',
+    system_update: 'System aktualisieren (Kernel)',
+    system_update_title: 'System der Fernbedienung in Steckplatz {slot} aktualisieren?',
+    system_update_message:
+      'Sendet den Linux-6.18-Kernel und das Root-Dateisystem per Funk. Lass die Fernbedienung in der Ladeschale oder am Ladegerät. Erfordert U-Boot-NG. Sie startet danach neu und kehrt zurück, wenn sie den Hub innerhalb von 10 Minuten nicht erreicht.',
+    system_update_confirm: 'System aktualisieren',
+    system_update_started: 'System-Update der Fernbedienung für Steckplatz {slot} gestartet.',
+    system_ota_preparing: 'System-Update der Fernbedienung wird vorbereitet…',
+    system_ota_sending: 'System-Update wird gesendet: {percent}% ({sent} von {total} KB)',
+    system_ota_installing: 'Die Fernbedienung installiert das System-Update und startet neu.',
     unpair: 'Entkoppeln',
     unpair_title: '{name} entkoppeln?',
     unpair_message: 'Sie funktioniert nicht mehr mit diesem Hub, bis sie erneut gekoppelt wird.',

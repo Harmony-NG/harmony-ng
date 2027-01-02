@@ -106,10 +106,12 @@ def main():
     tmp = tempfile.mkdtemp(prefix="hub_update_push_")
     flag = os.path.join(tmp, "hub_updating.flag")
     state = os.path.join(tmp, "hub_update.state")
+    last_state = os.path.join(tmp, "update_last.state")
     log = os.path.join(tmp, "update_apply.log")
     uptime = os.path.join(tmp, "uptime")
     rolled_back = os.path.join(tmp, "update_rolled_back")
-    env = {"HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPDATE_STATE": state, "HARMONY_TEST_UPDATE_LOG": log,
+    env = {"HARMONY_TEST_UPDATING_FLAG": flag, "HARMONY_TEST_UPDATE_STATE": state,
+           "HARMONY_TEST_UPDATE_LAST_STATE": last_state, "HARMONY_TEST_UPDATE_LOG": log,
            "HARMONY_TEST_UPTIME_FILE": uptime, "HARMONY_TEST_UPDATE_CHANNEL": os.path.join(tmp, "update_channel"),
            "HARMONY_TEST_UPDATE_CONF": os.path.join(tmp, "update_state.conf"), "HARMONY_MQTT_LIVE": "1",
            "HARMONY_TEST_UPDATE_ROLLED_BACK": rolled_back}
@@ -186,6 +188,19 @@ def main():
             st, rest = hub.http_get("/api/update-status")
             check("update_rolled_back" not in rest, "absent once another version runs", rest.get("update_rolled_back"))
             os.unlink(rolled_back)
+
+            print("[-] update_last.state: interrupted update survives reboot (#1463)")
+            write(last_state, "state=failed\nfrom=%s\nto=9.9.9\nrun=r-1463\nstep=kernel6_fetch\n"
+                              "error=[-] The Hub restarted while applying the update (last step: kernel6_fetch).\n"
+                  % running)
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_state") == "failed" and rest.get("update_run") == "r-1463"
+                  and "kernel6_fetch" in (rest.get("update_error") or ""),
+                  "persistent failed state reported when /tmp is idle", rest)
+            write(last_state, "state=failed\nfrom=0.0.1\nto=%s\nrun=r-old\nstep=starting\nerror=[-] old\n" % running)
+            st, rest = hub.http_get("/api/update-status")
+            check(rest.get("update_state") == "idle", "persistent failed state ignored for another version", rest)
+            os.unlink(last_state)
 
             print("[-] state changes are pushed")
             write(flag, "")

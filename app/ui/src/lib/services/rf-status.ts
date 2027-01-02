@@ -71,6 +71,8 @@ export interface OtaView {
   phase: OtaPhase;
   /** The slot being updated; 0 when idle. */
   slot: number;
+  /** `static`, `shared`, or `system`; empty before one is chosen. */
+  image: string;
   sentChunks: number;
   totalChunks: number;
   /** Sent share in whole percent, by chunks as the remote counts them. */
@@ -97,7 +99,8 @@ const OTA_PHASES: Record<RfOtaState['status'], OtaPhase> = {
 export function otaView(status: RfStatus | null): OtaView {
   const ota = status?.ota;
   let phase = ota?.in_progress ? 'sending' : (OTA_PHASES[ota?.status ?? 0] ?? 'idle');
-  if (phase === 'installing') {
+  const image = ota?.image ?? '';
+  if (phase === 'installing' && image !== 'system') {
     const target = status?.slots.find((slot) => slot.slot === ota?.slot);
     if (target?.ota_available !== true) phase = 'idle';
   }
@@ -106,6 +109,7 @@ export function otaView(status: RfStatus | null): OtaView {
   return {
     phase,
     slot: phase === 'idle' ? 0 : (ota?.slot ?? 0),
+    image: phase === 'idle' ? '' : image,
     sentChunks,
     totalChunks,
     percent: totalChunks > 0 ? Math.round((sentChunks * 100) / totalChunks) : 0,

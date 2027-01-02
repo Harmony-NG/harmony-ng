@@ -68,6 +68,7 @@ static const char *updating_flag_path(void) { OTA_PATH("HARMONY_TEST_UPDATING_FL
  * daemon or by update.sh, and carried to restarting or failed), since=<seconds since boot> when
  * written. /tmp/update_apply.log: the output of the apply. */
 static const char *update_state_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_STATE", "/tmp/hub_update.state"); }
+static const char *update_last_state_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_LAST_STATE", "/data/harmony/update_last.state"); }
 static const char *update_log_path(void) { OTA_PATH("HARMONY_TEST_UPDATE_LOG", "/tmp/update_apply.log"); }
 static const char *uptime_path(void) { OTA_PATH("HARMONY_TEST_UPTIME_FILE", "/proc/uptime"); }
 
@@ -423,13 +424,71 @@ int ota_update_busy(void) {
     return strcmp(s, "running") == 0 || strcmp(s, "restarting") == 0;
 }
 
+/* Persistent record of the last apply (/data/harmony/update_last.state), kept on flash across
+ * reboots so a silent restart during update.sh (#1463) is reported on the next boot. Written only
+ * at major phase transitions (zero continuous flash wear). */
+static void read_update_last_state(char *state, size_t state_sz, char *from, size_t from_sz,
+                                   char *to, size_t to_sz, char *run, size_t run_sz,
+                                   char *step, size_t step_sz, char *err, size_t err_sz) {
+    char line[320];
+    state[0] = from[0] = to[0] = step[0] = err[0] = '\0';
+    if (run) run[0] = '\0';
+    FILE *f = fopen(update_last_state_path(), "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "state=", 6) == 0) snprintf(state, state_sz, "%s", line + 6);
+        else if (strncmp(line, "from=", 5) == 0) snprintf(from, from_sz, "%s", line + 5);
+        else if (strncmp(line, "to=", 3) == 0) snprintf(to, to_sz, "%s", line + 3);
+        else if (strncmp(line, "step=", 5) == 0) snprintf(step, step_sz, "%s", line + 5);
+        else if (strncmp(line, "error=", 6) == 0) snprintf(err, err_sz, "%s", line + 6);
+        else if (run && strncmp(line, "run=", 4) == 0 && update_run_valid(line + 4))
+            snprintf(run, run_sz, "%s", line + 4);
+    }
+    fclose(f);
+}
+
+static void write_update_last_state(const char *state, const char *from, const char *to,
+                                    const char *run, const char *step, const char *err) {
+    char text[640];
+    snprintf(text, sizeof(text),
+             "state=%s\nfrom=%s\nto=%s\nrun=%s\nstep=%s\nerror=%s\n",
+             state ? state : "", from ? from : "", to ? to : "",
+             run ? run : "", step ? step : "", err ? err : "");
+    (void)atomic_file_write_str(update_last_state_path(), text);
+}
+
 /* The daemon that starts is the restart "restarting" waited for (or a deploy, or a restart that
- * did not load the new files): from now on the version it reports tells the result */
+ * did not load the new files): from now on the version it reports tells the result. If the
+ * persistent record still says "running", the Hub rebooted mid-apply (#1463): turn it into a
+ * failed record so the UI reports what step was running. */
 void ota_update_state_init(void) {
     char state[16], target[64];
     long since;
     read_update_state(state, sizeof(state), target, sizeof(target), NULL, 0, &since);
     if (strcmp(state, "restarting") == 0) unlink(update_state_path());
+
+    char lstate[16], from[64], to[64], lrun[UPDATE_RUN_MAX], step[64], err[256];
+    read_update_last_state(lstate, sizeof(lstate), from, sizeof(from), to, sizeof(to),
+                           lrun, sizeof(lrun), step, sizeof(step), err, sizeof(err));
+    if (strcmp(lstate, "restarting") == 0) {
+        unlink(update_last_state_path());
+    } else if (strcmp(lstate, "failed") == 0 && from[0] && strcmp(from, HARMONY_VERSION) != 0) {
+        unlink(update_last_state_path());
+    } else if (strcmp(lstate, "running") == 0) {
+        if (from[0] && strcmp(from, HARMONY_VERSION) != 0) {
+            unlink(update_last_state_path());
+        } else {
+            char msg[256];
+            if (step[0])
+                snprintf(msg, sizeof(msg),
+                         "[-] The Hub restarted while applying the update (last step: %s).", step);
+            else
+                snprintf(msg, sizeof(msg),
+                         "[-] The Hub restarted while applying the update.");
+            write_update_last_state("failed", from, to, lrun, step, msg);
+        }
+    }
 }
 
 /* state=running for an apply this daemon starts, with its run id, on the uptime clock */
@@ -440,6 +499,7 @@ static void write_running_state(const char *run) {
     fprintf(sf, "state=running\nrun=%s\n", run);
     if (up >= 0) fprintf(sf, "since=%ld\n", up);
     fclose(sf);
+    write_update_last_state("running", HARMONY_VERSION, "", run, "starting", "");
 }
 
 /* updating, update_state, update_run (whenever the state file names the apply: running,
@@ -447,15 +507,31 @@ static void write_running_state(const char *run) {
  * update_error (failed) and, with_step, update_step (running: the last line of the apply log) */
 static void add_update_state(cJSON *obj, int with_step) {
     char target[64], run[UPDATE_RUN_MAX], last[256], err[256];
+    char lstate[16], lfrom[64], lto[64], lrun[UPDATE_RUN_MAX], lstep[64], lerr[256];
     const char *ust = update_state_now(target, sizeof(target), run, sizeof(run));
+    int from_persistent = 0;
+    lerr[0] = '\0';
+    if (strcmp(ust, "idle") == 0) {
+        read_update_last_state(lstate, sizeof(lstate), lfrom, sizeof(lfrom), lto, sizeof(lto),
+                               lrun, sizeof(lrun), lstep, sizeof(lstep), lerr, sizeof(lerr));
+        if (strcmp(lstate, "failed") == 0 && (!lfrom[0] || strcmp(lfrom, HARMONY_VERSION) == 0)) {
+            ust = "failed";
+            from_persistent = 1;
+            if (!run[0] && lrun[0]) snprintf(run, sizeof(run), "%s", lrun);
+        }
+    }
     cJSON_AddBoolToObject(obj, "updating", strcmp(ust, "running") == 0 || strcmp(ust, "restarting") == 0);
     cJSON_AddStringToObject(obj, "update_state", ust);
     if (run[0]) cJSON_AddStringToObject(obj, "update_run", run);
     if (target[0]) cJSON_AddStringToObject(obj, "update_target", target);
     if ((with_step && strcmp(ust, "running") == 0) || strcmp(ust, "failed") == 0) {
-        read_update_log(last, sizeof(last), err, sizeof(err));
-        if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(obj, "update_step", last);
-        if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(obj, "update_error", err[0] ? err : last);
+        if (from_persistent && lerr[0]) {
+            cJSON_AddStringToObject(obj, "update_error", lerr);
+        } else {
+            read_update_log(last, sizeof(last), err, sizeof(err));
+            if (strcmp(ust, "running") == 0 && last[0]) cJSON_AddStringToObject(obj, "update_step", last);
+            if (strcmp(ust, "failed") == 0) cJSON_AddStringToObject(obj, "update_error", err[0] ? err : last);
+        }
     }
 }
 
@@ -984,7 +1060,8 @@ static const char *remote_ota_dir(void) { OTA_PATH("HARMONY_TEST_REMOTE_OTA_DIR"
 static void drop_retained_remote_image(void) {
     static const char *const names[] = { "remote_ui.ota.gz", "remote_manifest.json", "remote_manifest.json.sig",
                                          "remote_ui.ota.channel", "remote_ui-shared.ota.gz",
-                                         "remote_ui-shared.ota.channel" };
+                                         "remote_ui-shared.ota.channel", "remote_system.tar",
+                                         "remote_system.channel" };
     char p[256];
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         snprintf(p, sizeof(p), "%s/%s", remote_ota_dir(), names[i]);

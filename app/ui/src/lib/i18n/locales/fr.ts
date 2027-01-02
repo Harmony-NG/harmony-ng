@@ -2509,6 +2509,15 @@ const fr: Catalog = {
     ha_details: 'Son nom et ses commandes viennent de Home Assistant.',
     icon: 'Icône',
     icon_from_name: 'D’après son nom',
+    card_picture: 'Image de la carte',
+    card_picture_help:
+      'Une image de l’appareil pour sa carte sur l’écran Télécommande, à la place du dessin de son type. Les télécommandes ne l’affichent pas.',
+    card_picture_choose: 'Choisir une image',
+    card_picture_replace: 'Remplacer l’image',
+    card_picture_remove: 'Retirer l’image',
+    card_picture_not_image: 'Ce fichier n’est pas une image que ce navigateur peut lire.',
+    card_picture_too_large:
+      'L’image a trop de détails pour rester sous 16 Ko. Essayez une image plus simple ou avec moins de couleurs.',
     transport: 'Piloté par',
     transports: 'Transports',
     transports_help:

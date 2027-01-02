@@ -118,12 +118,18 @@ export async function uploadCustomIcon(
   return reply;
 }
 
-export function deleteCustomIcon(
+/**
+ * Deletes an uploaded icon. Its address changes as after an upload, so a picture the page already
+ * shows (a device's card picture) is read again and gives way to what stands in for a missing one.
+ */
+export async function deleteCustomIcon(
   http: HubHttpClient,
   filename: string,
 ): Promise<DeleteCustomIconResponse> {
   const qs = new URLSearchParams({ filename });
-  return http.delete<DeleteCustomIconResponse>(`/api/custom-icons?${qs.toString()}`);
+  const reply = await http.delete<DeleteCustomIconResponse>(`/api/custom-icons?${qs.toString()}`);
+  uploadedIconVersions.set(filename, Date.now());
+  return reply;
 }
 
 export function fetchIconViaProxy(

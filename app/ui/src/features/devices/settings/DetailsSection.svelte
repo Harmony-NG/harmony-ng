@@ -9,10 +9,12 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import type { ResizedIcon } from '../../../lib/icons/custom-icon';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import type { Device, InstalledPlugin } from '../../../lib/services/types';
   import { deviceIconChoices, deviceIconName, drawDeviceIcon } from '../device-icons';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, transportBadge } from '../devices';
+  import CardPictureField from './CardPictureField.svelte';
   import type { DeviceForm, DeviceKinds } from './device-form';
 
   /**
@@ -29,9 +31,22 @@
     /** The form has unsaved changes: the conversion, saved at once, waits for them. */
     dirty: boolean;
     onconvert: () => void;
+    /** The Hub keeps a card picture for the device (capability `device_card_picture`). */
+    cardPictures?: boolean;
+    /** A card picture chosen and not yet saved: Save uploads it. */
+    cardPending?: ResizedIcon | null;
   }
 
-  let { device, kinds, form = $bindable(), plugins, dirty, onconvert }: Props = $props();
+  let {
+    device,
+    kinds,
+    form = $bindable(),
+    plugins,
+    dirty,
+    onconvert,
+    cardPictures = false,
+    cardPending = $bindable(null),
+  }: Props = $props();
 
   let choosingIcon = $state(false);
 
@@ -86,6 +101,15 @@
       <ListRow title={t('device_settings.transport')} value={transportBadge(device)} />
     </ListGroup>
   </div>
+
+  {#if cardPictures}
+    <CardPictureField
+      value={form.cardPicture}
+      onchange={(file) => (form.cardPicture = file)}
+      pending={cardPending}
+      onpick={(picture) => (cardPending = picture)}
+    />
+  {/if}
 
   {#if kinds.combined}
     <SectionLabel label={t('device_settings.transports')} id="ds-transports" level={3} />

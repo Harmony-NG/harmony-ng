@@ -36,6 +36,8 @@ export interface DeviceChanges extends NetConnectionSave {
   manufacturer?: string;
   model?: string;
   icon?: string;
+  /** The uploaded card picture's file name; `''` removes it (docs/API.md 3.2). */
+  cardPicture?: string;
   /** Only `Combined`: a device of one transport becomes a combined one (3.10). */
   type?: 'Combined';
   transports?: string[];

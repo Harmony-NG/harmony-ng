@@ -987,6 +987,16 @@ int config_devices_have_secrets(const cJSON *root) {
  */
 _Static_assert(PRESS_MIN_REPEATS_MAX == IR_PRESS_MIN_REPEATS_MAX, "the sender's limit of pressMinRepeats");
 
+int device_card_picture_ok(const char *name) {
+    size_t n = name ? strlen(name) : 0;
+    /* card_ only: a device's card picture never names an icon, so its delete removes no icon */
+    if (n <= 9 || n > 63 || strncmp(name, "card_", 5) != 0 || strcmp(name + n - 4, ".png") != 0) return 0;
+    for (size_t i = 5; i < n - 4; i++) {
+        if (!isalnum((unsigned char)name[i]) && name[i] != '-' && name[i] != '_') return 0;
+    }
+    return 1;
+}
+
 int press_min_repeats_value(const cJSON *j, int *out) {
     double v;
     if (!j || cJSON_IsNull(j)) return 0;
@@ -1023,7 +1033,7 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     static const char *const dev_keys[] = {
         "name", "type", "source", "group", "area", "stateSource", "ha", "icon", "hideOnRemote",
         "hideInDevicesTab", "isPowerAlwaysOn", "powerOnDelay", "interDeviceDelay", "interKeyDelay",
-        "powerOnSequence", "powerOffSequence", "linkedDevices", NULL
+        "powerOnSequence", "powerOffSequence", "linkedDevices", "cardPicture", NULL
     };
     static const char *const cmd_keys[] = {
         "name", "label", "transport", "kind", "options", "class", "stateField", "range", "step", "unit", "by",
@@ -1035,6 +1045,9 @@ static cJSON *sanitize_ha_device(const cJSON *src, const char *id, int *changed,
     cJSON *d = cJSON_CreateObject();
     cJSON_AddStringToObject(d, "id", id);
     ha_keep(src, d, dev_keys);
+    const cJSON *jcard = cJSON_GetObjectItemCaseSensitive(d, "cardPicture");
+    if (jcard && !device_card_picture_ok(cJSON_GetStringValue(jcard)))
+        cJSON_DeleteItemFromObjectCaseSensitive(d, "cardPicture");
     /* On load/save repair a missing or non-string name to id; on /import leave it as sent so
      * import_take() refuses it with 400 (12.3). */
     if (!for_import && !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(d, "name"))) {
@@ -1613,6 +1626,9 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
             if (cJSON_IsString(jicon) && jicon->valuestring) cJSON_AddStringToObject(cdev, "icon", jicon->valuestring);
             else if (cJSON_IsNumber(jicon)) cJSON_AddNumberToObject(cdev, "icon", jicon->valueint);
         }
+        /* The picture of its card on the web app's Remote screen, kept only as a valid file name */
+        const char *card = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src_d, "cardPicture"));
+        if (device_card_picture_ok(card)) cJSON_AddStringToObject(cdev, "cardPicture", card);
 
         if (has_ir) {
             cJSON *jcp = cJSON_GetObjectItemCaseSensitive(src_d, "controlPort");

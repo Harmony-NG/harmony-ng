@@ -92,6 +92,8 @@ export interface DeviceForm {
   manufacturer: string;
   model: string;
   icon: string;
+  /** The uploaded card picture's file name, `''` for none. */
+  cardPicture: string;
   transports: string[];
   /** The plugins of a combined device's plugin transport, its primary first. */
   plugins: string[];
@@ -330,6 +332,7 @@ export function deviceForm(device: Device): DeviceForm {
     manufacturer: device.manufacturer ?? '',
     model: device.model ?? '',
     icon: device.icon ?? '',
+    cardPicture: device.cardPicture ?? '',
     transports: [...(device.transports ?? [])],
     plugins: [
       ...new Set([device.plugin, ...Object.keys(device.plugins ?? {})].filter(Boolean)),
@@ -447,6 +450,7 @@ export function formChanges(
     }
   }
   if (changed('icon')) changes.icon = form.icon;
+  if (changed('cardPicture')) changes.cardPicture = form.cardPicture;
   for (const field of [
     'interDeviceDelay',
     'interKeyDelay',

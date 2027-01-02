@@ -10,6 +10,8 @@
   import { t } from '../../lib/i18n/index.svelte';
   import { activityIconPaths } from '../../lib/icons/item-icons';
   import { fillPattern } from '../../lib/router/match';
+  import HubImage from '../../lib/components/HubImage.svelte';
+  import { cardPictureUrl } from '../../lib/icons/card-picture';
   import EquipmentArt from '../devices/EquipmentArt.svelte';
   import { equipmentKind } from '../devices/equipment-panel';
   import { phosphorPaths } from '../../lib/icons/phosphor';
@@ -61,6 +63,12 @@
   const isAdmin = $derived(session.role === 'admin');
   const barred = activityBarWindow();
   const uid = $props.id();
+  /**
+   * The card pictures that did not load, by device: the card shows its drawing instead. Kept as
+   * the address, which an upload or a delete changes, so a new picture of the same name is tried
+   * again.
+   */
+  const brokenCards = $state<Record<string, string>>({});
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each activity; read again when the devices change on the Hub. The screen
@@ -177,7 +185,20 @@
           {#each visible as device (device.id)}
             <li>
               <a href={'#' + fillPattern('/devices/:id', { id: device.id })}>
-                <div class="mini"><EquipmentArt kind={equipmentKind(device)} /></div>
+                {#if device.cardPicture && brokenCards[device.id] !== cardPictureUrl(device.cardPicture)}
+                  <!-- its own picture (docs/API.md 3.2), else (none, or its file is gone) a drawing of its kind -->
+                  <div class="mini picture">
+                    <HubImage
+                      src={cardPictureUrl(device.cardPicture)}
+                      alt=""
+                      size={96}
+                      onerror={() =>
+                        (brokenCards[device.id] = cardPictureUrl(device.cardPicture ?? ''))}
+                    />
+                  </div>
+                {:else}
+                  <div class="mini"><EquipmentArt kind={equipmentKind(device)} /></div>
+                {/if}
                 <div>
                   <strong>{device.name}</strong>
                   {#if device.manufacturer || device.model}
@@ -255,6 +276,13 @@
     color: var(--text-variant);
     font-size: var(--size-label);
   }
+  .picture :global(img) {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 96px;
+    object-fit: contain;
+  }
   .mini {
     width: 30%;
     max-width: 104px;
@@ -288,6 +316,9 @@
     }
     .mini :global(svg) {
       max-width: 205px;
+    }
+    .picture :global(img) {
+      height: 96px;
     }
   }
   .tiles {

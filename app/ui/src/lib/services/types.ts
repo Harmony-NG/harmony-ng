@@ -1096,6 +1096,11 @@ export interface Device {
   manufacturer?: string;
   model?: string;
   icon?: string;
+  /**
+   * The file name of its uploaded card picture, shown on its card on the Remote screen
+   * (docs/API.md 1.8 and 3.2, capability `device_card_picture`).
+   */
+  cardPicture?: string;
   controlPort?: number;
   interDeviceDelay?: number;
   interKeyDelay?: number;
@@ -2170,7 +2175,7 @@ export interface CustomIconsResponse {
 
 /** docs/API.md 1.8 `POST /api/custom-icons`. */
 export interface UploadCustomIconRequest {
-  type?: 'activity' | 'device' | 'custom' | string;
+  type?: 'activity' | 'device' | 'card' | 'custom' | string;
   id?: string;
   name?: string;
   image_base64: string;

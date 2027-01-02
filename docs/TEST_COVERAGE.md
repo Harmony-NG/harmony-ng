@@ -62,7 +62,7 @@ The number is the section of API.md.
 | 1.5 Network status, USB storage, network disk, kernel packages | `test_network_status_limit.py`, `test_usb_storage.py`, `test_kernel_packages.py`, `test_net_disk.py` | asserted | |
 | 1.6 Background services | `test_bt_api_checks.py` | partly | turning the RF service off and on (`/api/services/rf-toggle`) |
 | 1.7 Logs | `test_log_levels_api.py`, `test_hub_log.c`, `test_init_log_cap.py` | asserted | |
-| 1.8 Icons and assets | `test_hub_route_checks.py`, `test_icon_pack.c`, `test_icon_pack_verify.c`, `test_icon_proxy_limits.py`, `test_icon_trim.py`, `test_icon_trim_stem.c` | asserted | |
+| 1.8 Icons and assets | `test_hub_route_checks.py`, `test_icon_pack.c`, `test_icon_pack_verify.c`, `test_icon_proxy_limits.py`, `test_icon_trim.py`, `test_icon_trim_stem.c`, `test_device_card_picture.py` | asserted | |
 | 1.9 Settings | `test_config_safe_writes.py`, `test_update_repo_setting.py`, `test_log_levels_api.py`, `test_settings_threads_tsan.py`, `test_hub_led_settings.py`, `test_hub_led_night.c`, `test_icon_trim.py` | partly | not every setting is saved and read back |
 | 1.10 Reboot and factory reset, with their refusals | `test_kernel_incomplete_gates.py`, `test_update_api_once.py`, `test_safe_reboot.py`, `test_factory_reset_sh.py`, `test_factory_reset_wipe.py` | asserted | |
 | 1.11 Discovery (mDNS), the other Hubs of the network | `test_mdns.py`, `test_mdns_packet.c`, `test_no_lan_responders.py`, `test_hub_search.py` | asserted | |
@@ -78,8 +78,8 @@ The number is the section of API.md.
 | 2.4a Language packs of the web app | `test_http_api_locales.c`, `test_publish_ota_locales.py`, `test_publish_dev_ota.py`, `test_deploy_hub_locales.py` | asserted | |
 | 2.5 Crossing to the 64-bit time platform | `test_update_time64_crossing.py`, `test_update_platform_guard.py` | asserted | |
 | 3.1 Inventory | `test_inventory_string_ids.py`, `test_combined_device.py`, `test_device_inputs_hub.py` | asserted | |
-| 3.2 Save a device | `test_save_json_types.py`, `test_device_save_ranges.py`, `test_device_inputs_hub.py`, `test_devices_reorder.py`, `test_name_sanitize.py` | asserted | |
-| 3.3 Delete a device | `test_device_delete_in_use.py` | asserted | |
+| 3.2 Save a device | `test_save_json_types.py`, `test_device_save_ranges.py`, `test_device_inputs_hub.py`, `test_devices_reorder.py`, `test_name_sanitize.py`, `test_device_card_picture.py` | asserted | |
+| 3.3 Delete a device | `test_device_delete_in_use.py`, `test_device_card_picture.py` | asserted | |
 | 3.4 Commands of a device | `test_config_cache_race.py` | partly | the content of the answer |
 | 3.5 Save a command | `test_command_api_edge_cases.py`, `test_command_port_order.py`, `test_command_icons.py` | asserted | |
 | 3.6 Batch import of commands | `test_combined_device.py`, `test_command_api_edge_cases.py` | asserted | |

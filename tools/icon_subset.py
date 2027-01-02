@@ -45,7 +45,7 @@ STANDARD_ICONS: tuple[str, ...] = (
 )
 
 # Uploaded/dynamic icon prefixes ignored when counting stock icon references
-_DYNAMIC_PREFIXES = ("device_", "activity_", "custom_")
+_DYNAMIC_PREFIXES = ("device_", "activity_", "custom_", "card_")
 
 _PNG_REF_RE = re.compile(r'([^"/\\]+\.png)(?:["?#]|$)', re.IGNORECASE)
 

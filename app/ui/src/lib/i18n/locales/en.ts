@@ -2437,6 +2437,15 @@ const en = {
     ha_details: 'Its name and commands come from Home Assistant.',
     icon: 'Icon',
     icon_from_name: 'From its name',
+    card_picture: 'Card picture',
+    card_picture_help:
+      'A picture of the device for its card on the Remote screen, in place of the drawing of its kind. The remotes do not show it.',
+    card_picture_choose: 'Choose a picture',
+    card_picture_replace: 'Replace picture',
+    card_picture_remove: 'Remove picture',
+    card_picture_not_image: 'That file is not an image this browser can read.',
+    card_picture_too_large:
+      'The picture has too much detail to stay under 16 KB. Try a simpler picture or one with fewer colours.',
     transport: 'Controlled by',
     transports: 'Transports',
     transports_help:

@@ -1,7 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
 import { setLocale } from '../../lib/i18n/index.svelte';
+import { uploadedIconVersions } from '../../lib/services/customIcons';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { RfStatusEvent } from '../../lib/services/types';
@@ -134,6 +136,47 @@ describe('RemoteScreen', () => {
       'href',
       '#/settings/remotes/1/buttons/1001',
     );
+  });
+
+  it('shows a device’s card picture on its card, a drawing of its kind without one', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png');
+    const player = screen.getByRole('link', { name: /^Media Player\b/ });
+    expect(player.querySelector('img')).toBeNull();
+    expect(player.querySelector('svg')).not.toBeNull();
+  });
+
+  it('reads the card picture again when it is deleted, so a gone file shows the drawing', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    uploadedIconVersions.set('card_2001.png', 42);
+    await tick();
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png?v=42');
+    uploadedIconVersions.delete('card_2001.png');
+  });
+
+  it('shows the drawing again when the card picture does not load (its file is gone)', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    await fireEvent.error(card.querySelector('img')!);
+    expect(card.querySelector('img')).toBeNull();
+    expect(card.querySelector('svg')).not.toBeNull();
+
+    // a new upload of the same name is tried again
+    uploadedIconVersions.set('card_2001.png', 7);
+    await tick();
+    expect(card.querySelector('img')?.getAttribute('src')).toBe('/assets/icons/card_2001.png?v=7');
+    uploadedIconVersions.delete('card_2001.png');
   });
 
   it('has Edit remotes beside the title under the activity bar, after the devices on a phone', async () => {

@@ -10,6 +10,7 @@ import {
   listCustomIcons,
   listHubIcons,
   normalizeCustomIconsResponse,
+  uploadedIconVersions,
   pushIconToRemotes,
   saveCustomIconLimits,
   uploadCustomIcon,
@@ -64,8 +65,11 @@ describe('customIcons service', () => {
     });
     expect(up.filename).toBe('custom_hbo.png');
 
+    uploadedIconVersions.set('custom_hbo.png', 1);
     const del = await deleteCustomIcon(http, 'custom_hbo.png');
     expect(del.deleted).toBe('custom_hbo.png');
+    // a picture the page shows under that name is read again (and now missing)
+    expect(uploadedIconVersions.get('custom_hbo.png')).toBeGreaterThan(1);
 
     await pushIconToRemotes(http, 'hbo', 'activity', 1);
     expect(calls[2].input).toBe('/api/rf/push-icon?id=hbo&type=activity&slot=1');

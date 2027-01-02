@@ -268,6 +268,8 @@ an empty state with one button, "Create an activity" (admins only).
 
 Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
 set to "Hide in Devices". A row opens the device's page, also while the Hub's state is unknown.
+Each row shows the device's card picture when it has one (`cardPicture`, set on its settings page),
+else a drawing of its kind.
 The list shows under the empty state too.
 
 ### 7.2 Remote, starting or stopping

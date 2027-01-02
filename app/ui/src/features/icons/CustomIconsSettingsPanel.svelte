@@ -374,7 +374,8 @@
               <Menu
                 label={t('devices.more', { name: icon.filename })}
                 items={[
-                  { id: 'push', label: t('icons.push_remote') },
+                  // a card picture is for the web app only: the remotes never show it
+                  ...(icon.type === 'card' ? [] : [{ id: 'push', label: t('icons.push_remote') }]),
                   { id: 'delete', label: t('actions.delete') },
                 ]}
                 onselect={(action) => act(icon, action)}

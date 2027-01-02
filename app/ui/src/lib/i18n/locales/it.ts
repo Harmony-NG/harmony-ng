@@ -2473,6 +2473,15 @@ const it: Catalog = {
     ha_details: 'Il nome e i comandi vengono da Home Assistant.',
     icon: 'Icona',
     icon_from_name: 'Dal nome',
+    card_picture: 'Immagine della scheda',
+    card_picture_help:
+      'Un’immagine del dispositivo per la sua scheda nella schermata Telecomando, al posto del disegno del suo tipo. I telecomandi non la mostrano.',
+    card_picture_choose: 'Scegli un’immagine',
+    card_picture_replace: 'Sostituisci l’immagine',
+    card_picture_remove: 'Rimuovi l’immagine',
+    card_picture_not_image: 'Questo file non è un’immagine che questo browser può leggere.',
+    card_picture_too_large:
+      'L’immagine ha troppi dettagli per restare sotto i 16 KB. Prova un’immagine più semplice o con meno colori.',
     transport: 'Controllato tramite',
     transports: 'Trasporti',
     transports_help:

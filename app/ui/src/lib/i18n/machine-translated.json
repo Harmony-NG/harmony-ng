@@ -3591,7 +3591,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "es": [
     "remote_map.swipe_order",
@@ -7179,7 +7186,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "fr": [
     "remote_map.swipe_order",
@@ -10785,7 +10799,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "it": [
     "remote_map.swipe_order",
@@ -14373,7 +14394,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nl": [
     "remote_map.swipe_order",
@@ -17974,7 +18002,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nb": [
     "remote_map.swipe_order",
@@ -21650,7 +21685,14 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ],
   "nn": [
     "remote_map.swipe_order",
@@ -25326,6 +25368,13 @@
     "now_playing.seek_value",
     "now_playing.cover_alt",
     "now_playing.control_failed",
-    "now_playing.volume_percent"
+    "now_playing.volume_percent",
+    "device_settings.card_picture",
+    "device_settings.card_picture_help",
+    "device_settings.card_picture_choose",
+    "device_settings.card_picture_replace",
+    "device_settings.card_picture_remove",
+    "device_settings.card_picture_not_image",
+    "device_settings.card_picture_too_large"
   ]
 }

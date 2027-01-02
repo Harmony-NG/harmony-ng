@@ -37,6 +37,21 @@ describe('icon services', () => {
     ]);
   });
 
+  it('leaves out a device’s card picture, which is no icon', async () => {
+    const card = {
+      filename: 'card_3.png',
+      url: '/assets/icons/card_3.png',
+      size: 9000,
+      type: 'card',
+    };
+    const http = mockHubHttp(async () => [...customIconsFixture, card], vi.fn());
+
+    expect((await getCustomIcons(http)).map((icon) => icon.filename)).toEqual([
+      'custom_kodi.png',
+      'activity_12.png',
+    ]);
+  });
+
   it('reads the list inside an `icons` object too, and anything else as none', async () => {
     const answers: unknown[] = [{ ok: true, icons: customIconsFixture }, { ok: true }];
     const http = mockHubHttp(async () => answers.shift(), vi.fn());

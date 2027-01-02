@@ -17,6 +17,7 @@
 #include "ir_i2s.h"
 #include "ir_encoder.h"
 #include "config_sanitize.h"
+#include "http_api_custom_icons.h"
 #include "utf8_cut.h"
 #include "cmd_control.h"
 #include "cmd_range.h"
@@ -117,6 +118,22 @@ static void learned_stats(const char *raw, int *pulses, unsigned long *total_us,
         }
     }
     if (*pulses > 0 && *frames == 0) *frames = 1;
+}
+
+/* Removes a card picture (API.md 3.2) the devices no longer name. Called with the config lock held,
+ * after the save, so no save in between can name it again. */
+static void card_picture_drop_unused(const char *file) {
+    if (!file || !file[0]) return;
+    cJSON *root = config_store_devices_copy();
+    const cJSON *d = NULL;
+    int named = 0;
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(root, "devices");
+    cJSON_ArrayForEach(d, devs) {
+        const char *c = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(d, "cardPicture"));
+        if (c && strcmp(c, file) == 0) named = 1;
+    }
+    cJSON_Delete(root);
+    if (root && !named) custom_icon_remove(file);
 }
 
 /* A timing field of the device save body as an int: a JSON number or a numeric string.
@@ -249,7 +266,7 @@ static void populate_plugin_cfg_defaults(cJSON *cur_cfg, const cJSON *dev_def) {
  * never copied into config from the top level */
 static int device_key_reserved(const char *key) {
     static const char *const reserved_dev_keys[] = {
-        "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "plugin", "config",
+        "id", "deviceId", "name", "type", "manufacturer", "model", "icon", "cardPicture", "plugin", "config",
         "commands", "controlPort", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay",
         "defaultInterDeviceDelay", "powerOnDelay", "pressMinRepeats", "repeatPerHold", "isPowerAlwaysOn", "mqttEnabled", "mqttTopic", "mqttPulseMs",
         "bdaddr", "btHost", "btAutoReconnect", "btReconnectDurationSec", "btReconnectDelaySec",
@@ -2244,6 +2261,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             p = NULL;
         }
         char bad_msg[224] = ""; /* holds a 127-byte command name in its error */
+        char card_old[64] = ""; /* the card picture this save replaces or removes */
         int success = 0;
         int bt_repair = 0; /* the device's host moved to another adapter: pair it there again */
         int save_failed = 0; /* valid request, devices.json could not be written: 500, not 400 */
@@ -2371,6 +2389,19 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                 }
                 int dev_existed = found_dev != NULL;
+                /* cardPicture (API.md 3.2): an uploaded picture's file name, or null / "" to remove it */
+                const cJSON *j_card = cJSON_GetObjectItemCaseSensitive(p, "cardPicture");
+                if (j_card && !cJSON_IsNull(j_card) &&
+                    !(cJSON_IsString(j_card) && (!j_card->valuestring[0] || device_card_picture_ok(j_card->valuestring)))) {
+                    snprintf(bad_msg, sizeof(bad_msg), "cardPicture must be the file name of an uploaded card picture "
+                             "(card_, then letters, digits, _ and -, ending in .png), or null / \"\" to remove it");
+                    goto device_save_done;
+                }
+                if (j_card && found_dev) {
+                    const char *was = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(found_dev, "cardPicture"));
+                    const char *now = cJSON_IsString(j_card) ? j_card->valuestring : "";
+                    if (was && strcmp(was, now) != 0) snprintf(card_old, sizeof(card_old), "%s", was);
+                }
                 /* Home Assistant devices (API.md 12.3): only the catalog makes them and changes
                  * their catalog fields; a save takes the few fields of the Hub's own. A change
                  * of HomeAssistant devices alone starts no remote sync. */
@@ -2499,6 +2530,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "icon");
                     if (cJSON_IsString(j_icon)) cJSON_AddStringToObject(found_dev, "icon", j_icon->valuestring);
                     else if (cJSON_IsNumber(j_icon)) cJSON_AddNumberToObject(found_dev, "icon", j_icon->valueint);
+                }
+                if (j_card) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(found_dev, "cardPicture");
+                    if (cJSON_IsString(j_card) && j_card->valuestring[0])
+                        cJSON_AddStringToObject(found_dev, "cardPicture", j_card->valuestring);
                 }
 
                 cJSON *j_idd = cJSON_GetObjectItemCaseSensitive(p, "interDeviceDelay");
@@ -3144,6 +3180,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             cJSON_Delete(ha_old_dev);
             /* a Home Assistant device or command nothing names any more goes with this save */
             if (success) ha_bridge_prune_after_save();
+            if (success) card_picture_drop_unused(card_old);
             config_store_unlock();
             ha_bridge_drop_pages();
             cJSON_Delete(p);
@@ -3277,6 +3314,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         int success = 0;
         int save_rc = 0; /* devices.json could not be written (config_store_save_devices) */
         int ha_changed = 0; /* a Home Assistant device went: the ha_bridge event (12.6) */
+        char card_gone[64] = ""; /* the card picture of the device that went: removed when no other names it */
         if (p) {
             cJSON *j_dev = cJSON_GetObjectItemCaseSensitive(p, "deviceId");
             if (!j_dev) j_dev = cJSON_GetObjectItemCaseSensitive(p, "id");
@@ -3347,6 +3385,9 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                             else if (jid && cJSON_IsString(jid)) strncpy(d_id_str, jid->valuestring, sizeof(d_id_str) - 1);
                             if (strcmp(d_id_str, dev_id) == 0) {
                                 int was_ha = device_is_home_assistant(dev_item);
+                                const char *card = cJSON_GetStringValue(
+                                    cJSON_GetObjectItemCaseSensitive(dev_item, "cardPicture"));
+                                if (card) snprintf(card_gone, sizeof(card_gone), "%s", card);
                                 /* a plain device of that type (a downgrade left it, 12.3) had its
                                  * id named a Home Assistant device too: retired as well. Retired
                                  * first: ha_bridge.json is written before devices.json. When the
@@ -3370,6 +3411,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                     }
                     cJSON_Delete(root); /* NULL once the store took it */
                 }
+                if (success) card_picture_drop_unused(card_gone);
                 config_store_unlock();
                 /* its own page in the remote maps: a new device given the same id would inherit it */
                 if (success) {

@@ -75,4 +75,35 @@ describe('CustomIconsSettingsPanel', () => {
     await waitFor(() => expect(mocks.listCustomIcons).toHaveBeenCalledTimes(2));
     expect(mocks.loadOnlineCatalog).not.toHaveBeenCalled();
   });
+
+  it('offers no Send to remotes for a device’s card picture, which the remotes never show', async () => {
+    mocks.listCustomIcons.mockResolvedValue({
+      icons: [
+        {
+          filename: 'device_5.png',
+          url: '/assets/icons/device_5.png',
+          size: 900,
+          type: 'device',
+          id: '5',
+        },
+        {
+          filename: 'card_5.png',
+          url: '/assets/icons/card_5.png',
+          size: 9000,
+          type: 'card',
+          id: '5',
+        },
+      ],
+    });
+    render(CustomIconsSettingsPanel);
+
+    await fireEvent.click(await screen.findByRole('button', { name: /device_5\.png/ }));
+    expect(screen.getByRole('menuitem', { name: 'Send to remotes' })).toBeInTheDocument();
+    await fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await fireEvent.click(screen.getByRole('button', { name: /card_5\.png/ }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('menuitem', { name: 'Delete' }).length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByRole('menuitem', { name: 'Send to remotes' })).toBeNull();
+  });
 });

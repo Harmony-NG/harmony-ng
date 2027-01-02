@@ -1,5 +1,5 @@
 import magicWand from '@phosphor-icons/core/assets/regular/magic-wand.svg?raw';
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phosphorPaths } from '../../../lib/icons/phosphor';
@@ -16,6 +16,19 @@ import { snapshotWith } from '../../../test/fixtures/snapshot';
 import { devicesTab } from '../../../test/harness/devices-tab.svelte';
 import { holdNextCall, mockHubHttp } from '../../../test/mock-hub-http';
 import DeviceSettingsScreen from './DeviceSettingsScreen.svelte';
+
+// A chosen card picture, without a real image decoder or canvas in jsdom.
+const pictures = vi.hoisted(() => ({
+  resized: { dataUrl: 'data:image/png;base64,AAAA', base64: 'AAAA', size: 240, bytes: 3 },
+}));
+vi.mock('../../../lib/icons/custom-icon', async (actual) => ({
+  ...(await actual<typeof import('../../../lib/icons/custom-icon')>()),
+  decodeImage: vi.fn(async () => document.createElement('img')),
+}));
+vi.mock('../../../lib/icons/card-picture', async (actual) => ({
+  ...(await actual<typeof import('../../../lib/icons/card-picture')>()),
+  resizeCardPicture: vi.fn(() => pictures.resized),
+}));
 
 const plugged: Device = {
   id: '2006',
@@ -1136,6 +1149,118 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       btReconnectDelaySec: 5,
       btTriggerDeviceId: '2001',
       btTriggerCommandName: 'PowerOn',
+    });
+  });
+
+  describe('card picture (docs/API.md 1.8 and 3.2)', () => {
+    it('is not offered by a Hub without it', async () => {
+      setup('2001', undefined, undefined, [], snapshotWith());
+      await screen.findByRole('textbox', { name: 'Name' });
+      expect(screen.queryByRole('button', { name: 'Choose a picture' })).toBeNull();
+    });
+
+    it('shows the stored one, and Remove saves "" in its place', async () => {
+      const user = userEvent.setup();
+      const { http } = setup(
+        '2001',
+        undefined,
+        (device) => ({ ...device, cardPicture: 'card_2001.png' }),
+        [],
+        snapshotWith('device_card_picture'),
+      );
+      const picture = await screen.findByRole('img', { name: 'Card picture' });
+      expect(picture).toHaveAttribute('src', '/assets/icons/card_2001.png');
+      await user.click(screen.getByRole('button', { name: 'Remove picture' }));
+      expect(screen.queryByRole('img', { name: 'Card picture' })).toBeNull();
+      await user.click(save());
+      await vi.waitFor(() =>
+        expect(http.post).toHaveBeenCalledWith(
+          '/api/device-save',
+          expect.objectContaining({ deviceId: '2001', cardPicture: '' }),
+        ),
+      );
+    });
+  });
+
+  describe('card picture: uploaded on Save', () => {
+    const hub = snapshotWith('device_card_picture');
+    const file = () => new File(['x'], 'tv.jpg', { type: 'image/jpeg' });
+    const picker = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const calls = (http: ReturnType<typeof setup>['http']) =>
+      http.post.mock.calls.map(([path, body]) => [path, body]);
+
+    it('uploads a chosen picture only on Save, then names it', async () => {
+      const user = userEvent.setup();
+      const { http } = setup(
+        '2001',
+        async (path) =>
+          path === '/api/custom-icons' ? { ok: true, filename: 'card_2001.png' } : { ok: true },
+        undefined,
+        [],
+        hub,
+      );
+      await screen.findByRole('button', { name: 'Choose a picture' });
+      await user.upload(picker(), file());
+      expect(await screen.findByRole('img', { name: 'Card picture' })).toHaveAttribute(
+        'src',
+        pictures.resized.dataUrl,
+      );
+      expect(http.post).not.toHaveBeenCalled();
+
+      await user.click(save());
+      await waitFor(() =>
+        expect(calls(http)).toEqual([
+          ['/api/custom-icons', { type: 'card', id: '2001', image_base64: 'AAAA' }],
+          ['/api/device-save', { deviceId: '2001', cardPicture: 'card_2001.png' }],
+        ]),
+      );
+    });
+
+    it('replaces a stored picture with the upload alone, and Remove drops a chosen one', async () => {
+      const user = userEvent.setup();
+      const { http } = setup(
+        '2001',
+        async (path) =>
+          path === '/api/custom-icons' ? { ok: true, filename: 'card_2001.png' } : { ok: true },
+        (device) => ({ ...device, cardPicture: 'card_2001.png' }),
+        [],
+        hub,
+      );
+      await screen.findByRole('button', { name: 'Replace picture' });
+      await user.upload(picker(), file());
+      await user.click(screen.getByRole('button', { name: 'Remove picture' }));
+      await user.upload(picker(), file());
+      await user.click(save());
+      await waitFor(() =>
+        expect(calls(http)).toEqual([
+          ['/api/custom-icons', { type: 'card', id: '2001', image_base64: 'AAAA' }],
+        ]),
+      );
+    });
+
+    it('offers Choose again when the stored picture does not load, and shows a new one saved', async () => {
+      const user = userEvent.setup();
+      setup(
+        '2001',
+        async (path) =>
+          path === '/api/custom-icons' ? { ok: true, filename: 'card_2001.png' } : { ok: true },
+        (device) => ({ ...device, cardPicture: 'card_2001.png' }),
+        [],
+        hub,
+      );
+      await fireEvent.error(await screen.findByRole('img', { name: 'Card picture' }));
+      expect(screen.queryByRole('img', { name: 'Card picture' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Choose a picture' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Remove picture' })).toBeInTheDocument();
+
+      // the same file name, uploaded again, is shown again
+      await user.upload(picker(), file());
+      await user.click(save());
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Card picture' }).getAttribute('src')).toMatch(
+          /^\/assets\/icons\/card_2001\.png\?v=\d+$/,
+        ),
+      );
     });
   });
 

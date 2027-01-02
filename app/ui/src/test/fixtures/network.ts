@@ -13,6 +13,7 @@ export const networkStatusFixture = {
   gateway: '192.0.2.1',
   eth_present: false,
   eth_onboard: false,
+  is_pro_2400: false,
   eth_carrier: false,
   eth_interface: 'none',
   eth_ip: '',
@@ -37,6 +38,7 @@ export const networkStatusFixture = {
     eth_dns: '',
     usb_wifi_setup: true,
     usb_wifi_adapter: false,
+    wifi_disabled: false,
   },
   ifconfig: 'ath0      Link encap:Ethernet  HWaddr 02:00:00:00:00:02\n',
 } satisfies NetworkStatus;

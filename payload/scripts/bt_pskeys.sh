@@ -71,11 +71,15 @@ else
     echo "&${_k%=*} = ${_k#*=}" >> "$KEYS.new"
   done
 fi
+# The chip's address comes from the Wi-Fi MAC. With Wi-Fi turned off (WIFI_DISABLED=1) the driver is
+# unloaded and ath0 is gone: network_manager.sh kept its MAC before the unload
+_mac=/sys/class/net/ath0/address
 for _i in 1 2 3 4 5; do
-  [ -f /sys/class/net/ath0/address ] && break
+  [ -f $_mac ] && break
+  [ -s /tmp/harmony_ath0_mac ] && { _mac=/tmp/harmony_ath0_mac; break; }
   sleep 1
 done
-cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> "$KEYS.new"
+cat $_mac 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> "$KEYS.new"
 mv "$KEYS.new" "$KEYS"
 
 [ -f "$LOCK" ] && exit 1

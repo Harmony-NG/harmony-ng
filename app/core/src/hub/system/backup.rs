@@ -66,7 +66,7 @@ const STREAM_TIMEOUT: Duration = Duration::from_secs(900);
 const MAX_LOCAL_HASH_BYTES: u64 = 128 * 1024 * 1024;
 const PART_EXT: &str = "part";
 
-fn step_limits<'a>(caller: &'a Limits<'a>, cap: Duration) -> Limits<'a> {
+pub(crate) fn step_limits<'a>(caller: &'a Limits<'a>, cap: Duration) -> Limits<'a> {
     Limits {
         timeout: caller.timeout.min(cap),
         cancelled: caller.cancelled,
@@ -75,7 +75,7 @@ fn step_limits<'a>(caller: &'a Limits<'a>, cap: Duration) -> Limits<'a> {
 
 /// Uncancelled short budget so cleanup restarts services even after caller
 /// cancellation.
-fn cleanup_limits() -> Limits<'static> {
+pub(crate) fn cleanup_limits() -> Limits<'static> {
     Limits {
         timeout: CLEANUP_TIMEOUT,
         cancelled: &|| false,
@@ -344,7 +344,7 @@ impl Write for HashWriter<'_> {
     }
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         use std::fmt::Write as _;
@@ -353,7 +353,7 @@ fn hex_lower(bytes: &[u8]) -> String {
     out
 }
 
-fn parse_md5_token(stdout: &str) -> Option<String> {
+pub(crate) fn parse_md5_token(stdout: &str) -> Option<String> {
     let tok = stdout.split_whitespace().next()?;
     if tok.len() == 32 && tok.bytes().all(|b| b.is_ascii_hexdigit()) {
         Some(tok.to_ascii_lowercase())

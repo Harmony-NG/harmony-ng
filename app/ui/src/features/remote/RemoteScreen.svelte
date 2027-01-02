@@ -38,7 +38,7 @@
   interface Props {
     control?: ActivityControl;
     hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
-      Partial<Pick<HubStore, 'rfStatus'>>;
+      Partial<Pick<HubStore, 'rfStatus' | 'sendAction'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
      * Creating an activity, editing its remote and fixing a failed start are for

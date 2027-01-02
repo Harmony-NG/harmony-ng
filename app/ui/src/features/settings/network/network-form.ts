@@ -22,6 +22,7 @@ export interface EthernetForm {
   /** Null when the Hub does not report the switch: it is then not sent, so it keeps its value. */
   usbWifiSetup: boolean | null;
   usbWifiAdapter: boolean | null;
+  wifiDisabled: boolean | null;
 }
 
 export type EthernetField = 'ip' | 'netmask' | 'gateway' | 'dns';
@@ -37,6 +38,7 @@ export function ethernetForm(config: EthernetConfig | undefined): EthernetForm {
     dns: config?.eth_dns ?? '',
     usbWifiSetup: typeof config?.usb_wifi_setup === 'boolean' ? config.usb_wifi_setup : null,
     usbWifiAdapter: typeof config?.usb_wifi_adapter === 'boolean' ? config.usb_wifi_adapter : null,
+    wifiDisabled: typeof config?.wifi_disabled === 'boolean' ? config.wifi_disabled : null,
   };
 }
 
@@ -64,6 +66,7 @@ export function ethernetRequest(form: EthernetForm, apply: boolean): EthernetSav
     eth_dns: form.dns.trim(),
     ...(form.usbWifiSetup !== null && { usb_wifi_setup: form.usbWifiSetup }),
     ...(form.usbWifiAdapter !== null && { usb_wifi_adapter: form.usbWifiAdapter }),
+    ...(form.wifiDisabled !== null && { wifi_disabled: form.wifiDisabled }),
     ...(apply && { apply: 'apply' as const }),
   };
 }
@@ -227,6 +230,21 @@ export function hubAddresses(options: { ip?: string; hubId?: string; mdns: boole
     addresses.push(`http://harmony-ng-${options.hubId}.local:${HUB_PORT}`);
   }
   return addresses;
+}
+
+/** Whether the Hub is a Pro 2400 (always allowed to opt into disabling Wi-Fi). */
+export function isPro2400Hub(status: NetworkStatus): boolean {
+  return status.is_pro_2400 === true || status.eth_onboard === true;
+}
+
+/** Whether the Hub is currently connected via Ethernet. */
+export function isOnEthernet(status: NetworkStatus): boolean {
+  return (
+    status.eth_present === true &&
+    status.eth_carrier === true &&
+    (status.mode === 'ethernet' ||
+      (Boolean(status.eth_interface) && status.active_interface === status.eth_interface))
+  );
 }
 
 /** The active link as one line: "Wi-Fi (ath0)", "Ethernet (eth0), Wi-Fi standing by". */

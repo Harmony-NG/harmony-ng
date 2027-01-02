@@ -2396,6 +2396,31 @@ const de: Catalog = {
     sleep_cancel: 'Timer abbrechen',
     sleep_failed: 'Sleep-Timer konnte nicht gesetzt werden: {error}',
   },
+  now_playing: {
+    title: 'Läuft gerade',
+    playing: 'Wiedergabe',
+    paused: 'Pausiert',
+    play: 'Abspielen',
+    pause: 'Pause',
+    play_pause: 'Abspielen oder pausieren',
+    stop: 'Stopp',
+    previous: 'Vorheriger Titel',
+    next: 'Nächster Titel',
+    shuffle: 'Zufallswiedergabe',
+    repeat: 'Wiederholen',
+    repeat_off: 'Wiederholen: aus',
+    repeat_one: 'Wiederholen: einer',
+    repeat_all: 'Wiederholen: alle',
+    mute: 'Stummschalten',
+    unmute: 'Ton einschalten',
+    volume_down: 'Leiser',
+    volume_up: 'Lauter',
+    seek: 'Wiedergabeposition',
+    seek_value: '{elapsed} von {duration}',
+    cover_alt: 'Albumcover für {title}',
+    control_failed: '{control} konnte nicht gesendet werden: {reason}',
+    volume_percent: '{percent} %',
+  },
   fix_it: {
     title: 'Stimmt etwas nicht?',
     resend: 'Alles Nötige erneut senden',
@@ -3487,6 +3512,27 @@ const de: Catalog = {
     usb_adapter_in_use: 'Der Adapter ist jetzt das WLAN des Hubs.',
     usb_adapter_not_found:
       'Ein, aber beim letzten Start wurde kein Adapter übernommen. Wi-Fi-6- und -7-Adapter funktionieren nur, wenn das System auf einem USB-Stick läuft.',
+    wifi_disable: 'WLAN deaktivieren (RAM sparen)',
+    wifi_disable_hint:
+      'Stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber bei aktivem Ethernet, um ca. 2 MB RAM freizugeben. Schaltet WLAN automatisch wieder ein, wenn ein Standard-Hub keinen Ethernet-Adapter hat.',
+    wifi_disable_hint_pro:
+      'Stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber, um ca. 2 MB RAM freizugeben. Auf dem Harmony Pro 2400 (integriertes Ethernet) immer verfügbar.',
+    wifi_disable_eth_only:
+      'Zuerst über Ethernet verbinden, um WLAN zu deaktivieren (auf Harmony Pro 2400 immer verfügbar).',
+    wifi_disable_warning_banner:
+      'Warnung: WLAN-Fallback ist deaktiviert, solange Ethernet vorhanden ist. Wird das Kabel gezogen oder fällt der Switch aus, bleibt der Hub offline, bis Ethernet zurück ist (oder der USB-Adapter am Standard-Hub entfernt wird).',
+    wifi_disable_no_eth_banner:
+      'Warnung: Ethernet ist derzeit nicht aktiv. Wenn WLAN jetzt deaktiviert wird, verliert der Hub die Verbindung, bis Ethernet verbunden ist.',
+    wifi_auto_fallback_banner:
+      'WLAN wurde automatisch wieder aktiviert, da an diesem Standard-Hub kein Ethernet-Adapter vorhanden ist.',
+    wifi_disable_confirm_title: 'WLAN deaktivieren, um RAM zu sparen?',
+    wifi_disable_confirm_message:
+      'Dies stoppt wpa_supplicant und entlädt unter Linux 6.18 auch den WLAN-Treiber im Ethernet-Betrieb. Bei Kabel- oder Switch-Ausfall gibt es keinen automatischen WLAN-Fallback. Zur Wiederherstellung am Standard-Hub den USB-Ethernet-Adapter abziehen, sonst Ethernet, SSH oder seriell nutzen.',
+    wifi_disable_confirm_arp:
+      'Bei manchen Routern oder Switches können geroutete Verbindungen (z. B. MQTT in einem anderen Subnetz) mit statischer IP pausieren, bis ARP aktualisiert ist.',
+    wifi_disable_confirm_button: 'Verstanden, WLAN deaktivieren',
+    wifi_disable_apply_warning:
+      'WLAN wird ausgeschaltet, sobald diese Einstellungen aktiv werden. Stellen Sie sicher, dass der Hub über Ethernet erreichbar ist.',
     save_apply: 'Speichern und anwenden',
     save_reboot: 'Speichern und neu starten',
     ethernet_saved: 'Gespeichert: gilt ab dem nächsten Start des Hubs.',

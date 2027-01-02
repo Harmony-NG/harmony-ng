@@ -249,6 +249,21 @@ int main(void) {
     }
     CHECK(modes_ok, "the settings file keeps the navigation key mode (physical_nav 0, 1 or 2)");
 
+    /* 6. Breadcrumbs: off when the file says nothing (every file written before it) or anything
+     *    but 1; saved and read back. The rows themselves are not in the file. */
+    g_breadcrumbs = true;
+    write_mock("remote_settings.conf", "brightness=2\nhaptic=40\n");
+    load_settings_conf();
+    CHECK(!g_breadcrumbs, "a settings file without breadcrumbs= loads Breadcrumbs off");
+    g_breadcrumbs = true;
+    save_settings_conf();
+    g_breadcrumbs = false;
+    load_settings_conf();
+    CHECK(g_breadcrumbs, "breadcrumbs=1 is saved and read back");
+    write_mock("remote_settings.conf", "breadcrumbs=2\n");
+    load_settings_conf();
+    CHECK(!g_breadcrumbs, "breadcrumbs= other than 1 is off");
+
     if (s_fail) {
         printf("[-] test_remote_settings_files: FAILED\n");
         return 1;

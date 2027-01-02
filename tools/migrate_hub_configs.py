@@ -142,6 +142,7 @@ STOCK_GESTURE_REMOVED = 4  # ButtonState of a gesture the user cleared on the re
 # The config push carries 255 entries per remote (RF_BUTTON_LIST_MAX in rf_proto.h); room is kept
 # for the activity start/stop keys, so 240 of them are on-screen buttons (rf_button_list.c)
 SCREEN_BUTTONS_PER_REMOTE = 240
+DEVICE_PAGE_MAX = 255  # RF_MSG_DEVICE_CMD_CHUNK, independent of the activity list
 
 # Fallback map when a stock activity has no ButtonMap: hub button -> stock command names to try
 DEFAULT_BUTTON_COMMANDS: Dict[str, List[str]] = {
@@ -438,21 +439,25 @@ def _stock_feature(item: Dict[str, Any], ftype: str) -> Dict[str, Any]:
 
 
 def _stock_action_steps(actions: Any, *, input_delays: bool = False) -> List[Dict[str, Any]]:
-    """Convert stock IRPressAction lists (power, input) into harmony-ng Command steps."""
+    """Convert stock power and input actions into command and delay steps."""
     steps: List[Dict[str, Any]] = []
     for a in sorted([x for x in actions or [] if isinstance(x, dict)], key=lambda x: _int(x.get("Order"), 0)):
-        if input_delays and a.get("__type") == "IRDelayAction":
-            # NG stores the wait on the preceding command, in milliseconds.
-            delay = _int(a.get("Delay"), 0)
-            if steps and delay > 0:
-                steps[-1]["delay"] += delay
+        if a.get("__type") == "IRDelayAction":
+            delay = min(120000, _int(a.get("Delay"), 0))
+            if input_delays and steps and delay > 0:
+                steps[-1]["delay"] = min(120000, steps[-1]["delay"] + delay)
+            elif not input_delays and delay > 0:
+                steps.append({"type": "Delay", "delay": delay, "order": len(steps)})
             continue
         cname = a.get("IRCommandName") or a.get("CommandName") or ""
         if not cname:
             continue
-        dur = a.get("Duration")
-        steps.append({"type": "Command", "command": cname, "delay": int(dur) if isinstance(dur, int) and dur > 0 else 0,
-                      "order": len(steps)})
+        dur = max(0, _int(a.get("Duration"), 0))
+        steps.append({"type": "Command", "command": cname, "delay": min(dur, 120000) if input_delays else 0,
+                      "order": len(steps), **({"hold": min(dur, 10000)} if dur and not input_delays else {})})
+    # Waits alone must not override the device's power toggle.
+    if not input_delays and not any(step.get("command") for step in steps):
+        return []
     return steps
 
 
@@ -804,12 +809,12 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         if clean_type == "IR" and control_port == 0:
             control_port = 0x80
 
-        inter_device = _int(d.get("InterDeviceDelay"), 500)
-        inter_key = _int(d.get("InterKeyDelay"), 100)
-        hold_inter_key = _int(d.get("HoldInterKeyDelay"), 200)
-        default_inter = _int(d.get("DefaultInterDeviceDelay"), 500)
+        inter_device = _int(d.get("InterDeviceDelay"), 500, keep_zero=True)
+        inter_key = _int(d.get("InterKeyDelay"), 100, keep_zero=True)
+        hold_inter_key = _int(d.get("HoldInterKeyDelay"), 200, keep_zero=True)
+        default_inter = _int(d.get("DefaultInterDeviceDelay"), 500, keep_zero=True)
         power = _stock_feature(item, "PowerFeature")
-        power_on_delay = _int(power.get("PowerOnDelay") or d.get("PowerOnDelay"), 1500)
+        power_on_delay = _int(power.get("PowerOnDelay"), _int(d.get("PowerOnDelay"), 1500, keep_zero=True), keep_zero=True)
 
         bdaddr = d.get("BTAddress") or ""
 
@@ -880,16 +885,16 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             warnings.append(f"device '{name}': {len(lost_parts)} commands to check, their stock code was not "
                             f"fully kept or partly guessed: {', '.join(lost_parts)}")
 
-        # Power: stock keeps it in the PowerFeature. Discrete on/off actions become the device's
-        # power sequences; a toggle-only device keeps empty sequences so harmony-ng falls back to
-        # its PowerToggle/Power command.
+        # Discrete on/off commands take precedence. A single tap of PowerToggle or Power uses
+        # the Hub's fallback. Other toggles, including holds and waits, become both sequences.
         p_on = _stock_action_steps(power.get("PowerOnActions"))
         p_off = _stock_action_steps(power.get("PowerOffActions"))
         toggle = _stock_action_steps(power.get("PowerToggleActions"))
         # Stock switches a manual PlayStation 4 only when it has explicit power actions.
         manual = power.get("PowerTypeId") in (0, 3) and not (mdl == "PlayStation 4" and (p_on or p_off))
         is_always_on = bool(power.get("IsPowerAlwaysOn")) or manual
-        if toggle and not p_on and not p_off and toggle[0]["command"].lower() not in ("powertoggle", "power"):
+        if (not p_on and not p_off and toggle
+                and (len(toggle) > 1 or toggle[0].get("hold") or toggle[0]["command"].lower() not in ("powertoggle", "power"))):
             p_on, p_off = toggle, [dict(st) for st in toggle]
 
         dev_obj: Dict[str, Any] = {
@@ -1413,7 +1418,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
     """Convert the stock MapList.json ButtonMaps into hub_rf remote maps, one per stock remote.
 
     Activity maps become activities -> id -> button, device maps (device browser) become
-    devices -> id -> button, an activity's screen buttons become its screen_buttons list, except
+    devices -> id -> button and its ordered screen_buttons. An activity's screen_buttons exclude
     its number pad buttons (FunctionGroupType 2, commands 0-9, the dash and Enter: see
     STOCK_NUMPAD_KEYS), which bind its keys Number0..Number9, NumberPlus and NumberEnter. A
     remote's Root map (the keys with nothing running) becomes the "-1" entry, and a key that
@@ -1506,7 +1511,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                     continue
                 target[hub_key] = entry
             elif btype == "SoftRemoteButton":
-                if kind != "Activity":
+                if kind == "Root" or (kind == "Device" and not cmd):
                     continue
                 act = short_raw or {}
                 group = _int(b.get("FunctionGroupType"), 0)
@@ -1515,9 +1520,10 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
                 # the position in the map is the last sort key: buttons of one group and index keep
                 # the map's order, also one that goes back to the screen after the loop
                 fallback_cmd = cmd or (long_e or dbl_e or {}).get("command") or ""
+                limit = 32 if kind == "Device" else 12
                 on_screen = ((group, _int(menu.get("IndexInMenu"), 0), pos),
-                             dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:12]))
-                if group == STOCK_NUMPAD_GROUP and pad_key:
+                             dict(entry, label=str(b.get("TextOnRemote") or fallback_cmd)[:limit]))
+                if kind == "Activity" and group == STOCK_NUMPAD_GROUP and pad_key:
                     numpad.append((pad_key, entry, on_screen))
                 else:
                     soft.append(on_screen)
@@ -1545,7 +1551,14 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
             target["startPage"] = "numpad"
         if soft:
             soft.sort(key=lambda x: x[0])
-            rmap["_screen"][ctx] = [e for _, e in soft]
+            if kind == "Device":
+                # No array means show all device commands. Never replace that fallback with [].
+                if len(soft) > DEVICE_PAGE_MAX:
+                    warnings.append(f"device {ctx}: {len(soft)} screen buttons, kept the first {DEVICE_PAGE_MAX}")
+                target["screen_buttons"] = [e for _, e in soft[:DEVICE_PAGE_MAX]]
+                rmap["_device_count"] = rmap.get("_device_count", 0) + len(soft)
+            else:
+                rmap["_screen"][ctx] = [e for _, e in soft]
         if not target and not soft:
             # A map with nothing left to import (empty, or every button skipped above) counts as
             # none: an activity then gets the default keys (_complete_remote_map()), and an
@@ -1571,6 +1584,7 @@ def generate_stock_remote_maps(map_list_path: str, devices_obj: Dict[str, Any], 
         # The pad keys came from screen buttons: they count, so that the touchscreen remote keeps
         # slot 1 also when its only screen buttons were the number pad
         rmap["_screen_count"] = sum(len(v) for v in screen.values()) + rmap.pop("_pad_count", 0)
+        rmap["_screen_count"] += rmap.pop("_device_count", 0)
         rmap["remote"] = f"Stock remote {rid}"
         maps.append(rmap)
     maps.sort(key=lambda r: -r["_screen_count"])
@@ -1819,11 +1833,11 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
             "model": d.get("model") or d.get("Model") or "",
             "controlPort": _int(d.get("controlPort"), 7),
             "icon": d.get("icon") or "",
-            "interDeviceDelay": _int(d.get("interDeviceDelay"), 500),
-            "interKeyDelay": _int(d.get("interKeyDelay"), 100),
-            "holdInterKeyDelay": _int(d.get("holdInterKeyDelay"), 200),
-            "defaultInterDeviceDelay": _int(d.get("defaultInterDeviceDelay"), 500),
-            "powerOnDelay": _int(d.get("powerOnDelay"), 1500),
+            "interDeviceDelay": _int(d.get("interDeviceDelay"), 500, keep_zero=True),
+            "interKeyDelay": _int(d.get("interKeyDelay"), 100, keep_zero=True),
+            "holdInterKeyDelay": _int(d.get("holdInterKeyDelay"), 200, keep_zero=True),
+            "defaultInterDeviceDelay": _int(d.get("defaultInterDeviceDelay"), 500, keep_zero=True),
+            "powerOnDelay": _int(d.get("powerOnDelay"), 1500, keep_zero=True),
             "isPowerAlwaysOn": bool(d.get("isPowerAlwaysOn")),
             "bdaddr": d.get("bdaddr") or d.get("btHost") or "",
             "btHost": d.get("bdaddr") or d.get("btHost") or "",

@@ -243,6 +243,7 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
     char name[64] = "Harmony Keyboard";
     char target_dev[64] = {0};
     const char *profile = "keyboard";
+    char plugin_profile[72] = "";
     int bad_profile = 0;
     int keep_bond = 0;
     int bad_keep_bond = 0;
@@ -254,7 +255,12 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
         cJSON *jp = cJSON_GetObjectItem(params, "profile");
         if (jp && cJSON_IsString(jp) && jp->valuestring[0]) {
             if (strcasecmp(jp->valuestring, "ps3") == 0) profile = "ps3";
-            else if (strcasecmp(jp->valuestring, "keyboard") != 0) bad_profile = 1;
+            else if (strncmp(jp->valuestring, "plugin:", 7) == 0 && jp->valuestring[7] &&
+                     strlen(jp->valuestring) < sizeof(plugin_profile) &&
+                     plugin_mgr_classic_hid_device_state(jp->valuestring + 7) > 0) {
+                snprintf(plugin_profile, sizeof(plugin_profile), "%s", jp->valuestring);
+                profile = plugin_profile;
+            } else if (strcasecmp(jp->valuestring, "keyboard") != 0) bad_profile = 1;
         }
         cJSON *je = cJSON_GetObjectItem(params, "enable");
         if (je) {
@@ -280,7 +286,7 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
         cJSON_Delete(params);
     }
     if (bad_profile) {
-        return bt_err(out, 400, "profile must be \"keyboard\" or \"ps3\"");
+        return bt_err(out, 400, "profile must be \"keyboard\", \"ps3\", or \"plugin:<id>\" for an active classic-hid-device-v1 plugin");
     }
     if (bad_keep_bond) {
         return bt_err(out, 400, "keepBond must be a boolean");
@@ -317,20 +323,21 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
      * ("pages=x TV") gets options named first, so it stays whole. Otherwise the keyboard
      * with every page (and keepBond false) keeps the old line (an older hub_btstack takes
      * "profile=" or "keep_bond=" for the name). */
+    int is_custom_profile = strcmp(profile, "ps3") == 0 || plugin_profile[0] != '\0';
     int opt_name = strncasecmp(name, "pages=", 6) == 0 || strncasecmp(name, "profile=", 8) == 0 ||
                    strncasecmp(name, "keep_bond=", 10) == 0;
     if (enable && (opt_name || keep_bond)) {
-        char opts[96] = "";
+        char opts[128] = "";
         size_t used = 0;
-        if (opt_name || strcmp(profile, "ps3") == 0)
+        if (opt_name || is_custom_profile)
             used += (size_t)snprintf(opts + used, sizeof(opts) - used, "profile=%s ", profile);
-        if (opt_name || (strcmp(profile, "ps3") != 0 && pages_rc > 0 && pages_bits != 7))
+        if (opt_name || (!is_custom_profile && pages_rc > 0 && pages_bits != 7))
             used += (size_t)snprintf(opts + used, sizeof(opts) - used, "pages=%s ",
                                      pages_rc > 0 ? pages : "kbd+media+mouse");
         if (keep_bond || strncasecmp(name, "keep_bond=", 10) == 0)
             used += (size_t)snprintf(opts + used, sizeof(opts) - used, "keep_bond=%d ", keep_bond ? 1 : 0);
         snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s%s\n", opts, name);
-    } else if (enable && strcmp(profile, "ps3") == 0) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=ps3 %s\n", name);
+    } else if (enable && is_custom_profile) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on profile=%s %s\n", profile, name);
     else if (enable && pages_rc > 0 && pages_bits != 7) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on pages=%s %s\n", pages, name);
     else if (enable) snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_on %s\n", name);
     else snprintf(pipe_cmd, sizeof(pipe_cmd), "pair_host_off\n");
@@ -343,7 +350,7 @@ int bt_pairing_request(const cJSON *in, cJSON **out) {
     if (enable) cJSON_AddStringToObject(st, "profile", profile);
     if (enable && keep_bond) cJSON_AddBoolToObject(st, "keepBond", 1);
     if (enable && bt_route_multi()) cJSON_AddStringToObject(st, "adapter", inst);
-    if (enable && strcmp(profile, "ps3") != 0) {
+    if (enable && !is_custom_profile) {
         /* the shape of /api/bt-status hosts[].pages and of the request */
         cJSON *pa = cJSON_AddArrayToObject(st, "pages");
         if (pages_bits & 1) cJSON_AddItemToArray(pa, cJSON_CreateString("keyboard"));

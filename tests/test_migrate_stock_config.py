@@ -151,6 +151,10 @@ MAP_LIST = {"ButtonMaps": [
     {"ButtonMapIdentifier": f"16417Device{TV}", "RemoteId-": 1234567, "Buttons": [
         hard("PrevChannel", TV, "Return"),
         hard("VolumeMute", TV, "Mute"),
+        soft(0, TV, "1", group=2),
+        soft(3, TV, "Exit"),
+        {**soft(0, TV, "SmartHub"), "TextOnRemote": "Apps & streaming"},
+        soft(3, TV, "Return"),
         # the stock pad had gestures in activity maps only: one here is reported, not imported
         gesture("SwipeUp", TV, "VolumeUp"),
     ]},
@@ -259,6 +263,38 @@ class StockMigrationTest(unittest.TestCase):
                 if transport == 33:
                     self.assertEqual(device["type"], "Combined")
                 self.assertEqual(device["isPowerAlwaysOn"], expected)
+
+    def test_power_waits_holds_and_zero_delays(self):
+        stock = json.loads(json.dumps(DEVICE_LIST))
+        tv, bar, player = stock["DevicesWithFeatures"]
+        wait = [{"__type": "IRDelayAction", "Order": 0, "Delay": 1000}]
+        tv["Device"].update(InterDeviceDelay=0, InterKeyDelay=0, HoldInterKeyDelay=0, DefaultInterDeviceDelay=0)
+        tv["DeviceFeatures"][-1].update(PowerOnDelay=0, PowerOnActions=wait, PowerOffActions=[
+            {"__type": "IRDelayAction", "Order": 0, "Delay": 3000},
+            {"__type": "IRPressAction", "Order": 1, "IRCommandName": "PowerOff", "Duration": 200},
+            {"__type": "IRDelayAction", "Order": 2, "Delay": 3500}])
+        # Waits alone must not suppress the toggle or count as explicit power on a manual PS4.
+        bar["DeviceFeatures"][-1].update(PowerOnActions=wait, PowerOffActions=wait)
+        bar["DeviceFeatures"][-1]["PowerToggleActions"][0]["Duration"] = 500
+        player["Device"]["Model"] = "PlayStation 4"
+        player["DeviceFeatures"][-1].update(PowerTypeId=3, PowerOnActions=wait, PowerOffActions=wait)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "DeviceList.json").write_text(json.dumps(stock))
+        mig.migrate_directory(str(root), str(root / "out"))
+        tv, bar, player = json.loads((root / "out/config/devices.json").read_text())["devices"]
+        for key in ("powerOnDelay", "interDeviceDelay", "interKeyDelay", "holdInterKeyDelay", "defaultInterDeviceDelay"):
+            self.assertEqual(tv[key], 0)
+        self.assertEqual(tv["powerOnSequence"], [])
+        self.assertEqual(tv["powerOffSequence"], [
+            {"type": "Delay", "order": 0, "delay": 3000},
+            {"type": "Command", "order": 1, "command": "PowerOff", "hold": 200, "delay": 0},
+            {"type": "Delay", "order": 2, "delay": 3500}])
+        self.assertEqual(bar["powerOnSequence"], bar["powerOffSequence"])
+        self.assertEqual(bar["powerOnSequence"][0]["command"], "PowerToggle")
+        self.assertEqual(bar["powerOnSequence"][0]["hold"], 500)
+        self.assertEqual(player["powerOnSequence"], [])
+        self.assertEqual(player["powerOffSequence"], [])
+        self.assertTrue(player["isPowerAlwaysOn"])
 
     def test_power_feature(self):
         tv = self.devices["TV"]
@@ -560,6 +596,29 @@ class StockMigrationTest(unittest.TestCase):
     def test_stock_device_map(self):
         self.assertEqual(self.slot1["devices"]["1"]["Back"]["command"], "Return")
         self.assertEqual(self.slot1["devices"]["1"]["VolumeMute"]["command"], "Mute")
+
+    def test_device_page_keeps_its_own_order_labels_and_digits(self):
+        page = self.slot1["devices"]["1"]
+        self.assertEqual([(b["label"], b["command"], b["deviceId"]) for b in page["screen_buttons"]],
+                         [("Apps & streaming", "SmartHub", "1"), ("Exit", "Exit", "1"),
+                          ("Return", "Return", "1"), ("1", "1", "1")])
+        self.assertNotIn("Number1", page)
+        self.assertNotIn("Apps & streaming", str(self.slot1["activities"]))
+
+    def test_device_screen_limit_and_empty_page_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)
+            (src / "DeviceList.json").write_text(json.dumps(DEVICE_LIST))
+            (src / "ActivityList.json").write_text(json.dumps(ACTIVITY_LIST))
+            maps = [{"ButtonMapIdentifier": f"5Device{TV}", "Buttons": [soft(i, TV, "Exit") for i in range(256)]},
+                    {"ButtonMapIdentifier": f"5Device{PLAYER}", "Buttons": [hard("Back", PLAYER, "Back"),
+                                                                            soft(0, PLAYER, "Unknown")]}]
+            (src / "MapList.json").write_text(json.dumps({"ButtonMaps": maps}))
+            stats = mig.migrate_directory(str(src), str(src / "out"))
+            pages = json.loads((src / "out/remote_slot1_map.json").read_text())["devices"]
+            self.assertEqual(len(pages["1"]["screen_buttons"]), 255)
+            self.assertIn("device 1: 256 screen buttons, kept the first 255", stats["warnings"])
+            self.assertNotIn("screen_buttons", pages["3"])
 
     def test_default_map_uses_roles(self):
         player_id = self.activities["Player"]["id"]

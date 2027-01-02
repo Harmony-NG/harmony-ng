@@ -113,6 +113,7 @@ describe('NetworkScreen', () => {
       eth_dns: '',
       usb_wifi_setup: true,
       usb_wifi_adapter: false,
+      wifi_disabled: false,
       apply: 'apply',
     });
     // The page keeps the way back once the dialog is gone.
@@ -586,5 +587,75 @@ describe('NetworkScreen', () => {
     renderScreen(http);
     await userEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Wi-Fi (ath0)')).toBeVisible();
+  });
+
+  it('keeps Disable Wi-Fi locked on a regular Hub when not on Ethernet', async () => {
+    const { http } = fakeHub();
+    renderScreen(http);
+    const sw = await screen.findByRole('switch', { name: /Disable Wi-Fi/ });
+    expect(sw).toBeDisabled();
+  });
+
+  it('warns multiple times before disabling Wi-Fi on Ethernet', async () => {
+    const { http } = fakeHub({
+      ...structuredClone(networkStatusFixture),
+      mode: 'ethernet',
+      active_interface: 'eth2',
+      eth_present: true,
+      eth_carrier: true,
+      eth_interface: 'eth2',
+      eth_ip: '192.0.2.10',
+    });
+    renderScreen(http);
+    const sw = await screen.findByRole('switch', { name: /Disable Wi-Fi/ });
+    expect(sw).toBeEnabled();
+    await userEvent.click(sw);
+
+    const warnDialog = screen.getByRole('alertdialog', { name: 'Disable Wi-Fi to save RAM?' });
+    expect(within(warnDialog).getByText(/no automatic Wi-Fi failover/i)).toBeVisible();
+    expect(await within(warnDialog).findByText(/ARP updates/i)).toBeVisible();
+    await userEvent.click(within(warnDialog).getByRole('button', { name: /disable Wi-Fi/i }));
+
+    expect(sw).toBeChecked();
+    expect(await screen.findByText(/Wi-Fi failover is disabled/i)).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save and apply Ethernet and IP address' }),
+    );
+    const applyDialog = screen.getByRole('alertdialog', { name: 'Apply the IP settings now?' });
+    expect(await within(applyDialog).findByText(/Wi-Fi will be turned off/i)).toBeVisible();
+    await userEvent.click(within(applyDialog).getByRole('button', { name: 'Save and apply' }));
+
+    expect(http.post).toHaveBeenCalledWith(
+      '/api/ethernet-save',
+      expect.objectContaining({ wifi_disabled: true, apply: 'apply' }),
+    );
+  });
+
+  it('always enables Disable Wi-Fi on Pro 2400 even without active Ethernet', async () => {
+    const { http } = fakeHub({
+      ...structuredClone(networkStatusFixture),
+      is_pro_2400: true,
+      eth_onboard: true,
+      eth_present: true,
+      eth_carrier: false,
+      eth_interface: 'eth1',
+    });
+    renderScreen(http);
+    const sw = await screen.findByRole('switch', { name: /Disable Wi-Fi/ });
+    expect(sw).toBeEnabled();
+    await userEvent.click(sw);
+    expect(await screen.findByText(/Ethernet is not currently active/i)).toBeVisible();
+  });
+
+  it('shows auto-fallback banner on a regular Hub with wifi_disabled stored and no Ethernet adapter', async () => {
+    const regular = fakeHub({
+      ...structuredClone(networkStatusFixture),
+      config: { ...networkStatusFixture.config, wifi_disabled: true },
+    });
+    renderScreen(regular.http);
+    expect(
+      await screen.findByText(/automatically re-enabled because no Ethernet adapter is present/i),
+    ).toBeVisible();
   });
 });

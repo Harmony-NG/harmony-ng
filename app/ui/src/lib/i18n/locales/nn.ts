@@ -2354,6 +2354,31 @@ const nn: Catalog = {
     sleep_cancel: 'Avbryt timaren',
     sleep_failed: 'Kunne ikkje stille inn sovetimaren: {error}',
   },
+  now_playing: {
+    title: 'Spelar no',
+    playing: 'Spelar',
+    paused: 'Sett på pause',
+    play: 'Spel av',
+    pause: 'Pause',
+    play_pause: 'Spel av eller pause',
+    stop: 'Stopp',
+    previous: 'Førre',
+    next: 'Neste',
+    shuffle: 'Tilfeldig',
+    repeat: 'Gjenta',
+    repeat_off: 'Gjenta: av',
+    repeat_one: 'Gjenta: éin',
+    repeat_all: 'Gjenta: alle',
+    mute: 'Demp',
+    unmute: 'Slå på lyd',
+    volume_down: 'Senk volum',
+    volume_up: 'Auk volum',
+    seek: 'Avspelingsposisjon',
+    seek_value: '{elapsed} av {duration}',
+    cover_alt: 'Omslag for {title}',
+    control_failed: 'Kunne ikkje sende {control}: {reason}',
+    volume_percent: '{percent}%',
+  },
   fix_it: {
     title: 'Er det noko som ikkje stemmer?',
     resend: 'Send alt som trengst på nytt',
@@ -3422,6 +3447,27 @@ const nn: Catalog = {
     usb_adapter_in_use: 'Adapteren er Wi-Fi-en til huben no.',
     usb_adapter_not_found:
       'På, men ingen adapter vart brukt ved førre oppstart. Wi-Fi 6- og 7-adapterar fungerer berre når systemet er på ein USB-pinne.',
+    wifi_disable: 'Deaktiver Wi-Fi (spar RAM)',
+    wifi_disable_hint:
+      'Stoppar wpa_supplicant og lastar på Linux 6.18 også ut Wi-Fi-drivaren medan Ethernet er aktivt for å frigjere ca. 2 MB RAM. Slår Wi-Fi på att automatisk viss ein standard hub ikkje har Ethernet-adapter.',
+    wifi_disable_hint_pro:
+      'Stoppar wpa_supplicant og lastar på Linux 6.18 også ut Wi-Fi-drivaren for å frigjere ca. 2 MB RAM. Alltid tilgjengeleg på Harmony Pro 2400 (innebygd Ethernet).',
+    wifi_disable_eth_only:
+      'Kople til via Ethernet først for å slå av Wi-Fi (alltid tilgjengeleg på Harmony Pro 2400).',
+    wifi_disable_warning_banner:
+      'Åtvaring: Wi-Fi-reserve er deaktivert så lenge Ethernet er til stades. Viss kabelen blir trekt ut eller switchen mistar straum, er huben fråkopla til Ethernet er tilbake (eller du trekkjer ut USB-adapteren på ein standard hub).',
+    wifi_disable_no_eth_banner:
+      'Åtvaring: Ethernet er ikkje aktivt no. Å slå av Wi-Fi no vil kople frå denne huben til Ethernet er tilkopla.',
+    wifi_auto_fallback_banner:
+      'Wi-Fi vart automatisk slått på att fordi det ikkje er nokon Ethernet-adapter på denne standard huben.',
+    wifi_disable_confirm_title: 'Deaktivere Wi-Fi for å spare RAM?',
+    wifi_disable_confirm_message:
+      'Dette stoppar wpa_supplicant og lastar på Linux 6.18 også ut Wi-Fi-drivaren på Ethernet. Det blir inga automatisk Wi-Fi-reserve viss kabelen eller switchen sviktar. På ein standard hub kan du kople frå USB Ethernet-adapteren for å aktivere Wi-Fi att; elles bruker du Ethernet, SSH eller seriell.',
+    wifi_disable_confirm_arp:
+      'På enkelte rutarar eller switchar kan ruta tilkoplingar (til dømes MQTT på eit anna subnett) med statisk IP flytt frå Wi-Fi stoppe opp til ARP blir oppdatert.',
+    wifi_disable_confirm_button: 'Eg forstår, deaktiver Wi-Fi',
+    wifi_disable_apply_warning:
+      'Wi-Fi blir slått av når desse innstillingane tek til å gjelde. Sørg for at du kan nå huben over Ethernet.',
     save_apply: 'Lagre og bruk',
     save_reboot: 'Lagre og start på nytt',
     ethernet_saved: 'Lagra: blir brukt frå neste oppstart av huben.',

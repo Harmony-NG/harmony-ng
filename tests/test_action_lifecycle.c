@@ -59,6 +59,7 @@ int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, p
     return s_od_rc;
 }
 int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }
+int plugin_mgr_classic_hid_device_state(const char *plugin_id) { (void)plugin_id; return 0; }
 
 /* The shared device list (resource_cache.h): every acquire must be released */
 static int s_list_held = 0;

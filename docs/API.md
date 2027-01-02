@@ -317,8 +317,10 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
       "eth_gateway": "",
       "eth_dns": "",
       "usb_wifi_setup": true,
-      "usb_wifi_adapter": false
+      "usb_wifi_adapter": false,
+      "wifi_disabled": false
     },
+    "is_pro_2400": false,
     "wifi_usb_adapter": false,
     "wifi_fallbacks": ["OldNetwork"],
     "ifconfig": "ath0      Link encap:Ethernet ..."
@@ -333,6 +335,8 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     (`USB_WIFI_ADAPTER` in `ethernet.conf`, 8.3); `wifi_usb_adapter`: a USB Wi-Fi adapter is the
     Hub's Wi-Fi now (found at boot and still plugged in). An older Hub reports neither, a Hub Pro
     2400 no `config.usb_wifi_adapter` (its USB port carries power only).
+  - `config.wifi_disabled` (`WIFI_DISABLED` in `ethernet.conf`, 8.3): opt-in Wi-Fi disable (default
+    `false`); `is_pro_2400`: `true` on Harmony Pro 2400 (which always offers the option).
   - `wifi_country`: the stored Wi-Fi regulatory country code (`country=XX` in `/etc/wpa_supplicant.conf`), or `""` when unset / default world domain (`00`). Set with `POST /api/wifi-country` or `country` in `POST /api/wifi-save`.
   - `wifi_ssid`: the name of the Wi-Fi network the Hub is on, written as in `wifi_fallbacks`.
   - `wifi_fallbacks`: the SSIDs of the Wi-Fi networks stored after the Hub's own one, best first
@@ -4314,9 +4318,9 @@ Returns `hub_btstack`'s status (`/tmp/hub_btstack_status.json`) with four fields
 `ok`, `running` (the `hub_btstack` process is alive), `connected` (any host connected) and
 `pairing` (pairing mode on). `hosts` lists every known host (paired, or only named in
 `devices.json`) with its address (`addr`), name, `connected`, `paired` (whether a link key is
-stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, or `ps3` for the
-BD Remote Control, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
-`keyboard`, `media`, `mouse`; empty for `ps3`); `host` is the host keys go to. `pin` is legacy PIN pairing
+stored for it), `cid`, `profile` (what it paired the Hub as: `keyboard`, `ps3` for the BD Remote Control, or `plugin:<id>`
+for a `classic-hid-device-v1` plugin, section 6.2) and `pages` (the HID pages a `keyboard` host gets, of
+`keyboard`, `media`, `mouse`; empty for `ps3` and `plugin:<id>`); `host` is the host keys go to. `pin` is legacy PIN pairing
 (section 6.2a): `state` `none`, `required` (the host `addr`/`name` refused PIN 0000 or the code
 entered for it: pair it again from the host) or `waiting` (its PIN request is held for the code it
 shows). `reason` says why the state is `required`: `default_refused` (it refused 0000) or
@@ -4379,7 +4383,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
     (`/data/harmony/bt_host_profiles`, `hosts[].profile`, in the config bundle); keys
     for a `ps3` host become BD Remote reports (see BLUETOOTH_HID_CODES.md). `ps3` is for a
     PlayStation 3 only: a PlayStation 5 pairs with it (Secure Simple Pairing, no PIN request) but
-    drops every BD Remote report.
+    drops every BD Remote report. `plugin:<id>` pairs using an installed, active
+    `classic-hid-device-v1` output plugin's manifest identity, SDP record, descriptor, and pairing
+    flags (`docs/PLUGINS.md`).
   - `pages` (default every page; `keyboard` profile only): the HID pages the host gets, of
     `keyboard` (report ID 1), `media` (consumer control: D-pad, volume, playback, ID 2) and
     `mouse` (ID 3). The Hub's SDP record, class of device (keyboard, pointing device, or remote
@@ -4400,9 +4406,9 @@ Puts hub HID keyboard emulator into pairing/discoverable mode for target device.
 - **Response `200 OK`**: `{"ok": true, "pairing": true, "profile": "keyboard", "pages": ["keyboard", "media"]}`
   (`pages` for the `keyboard` profile, in the shape of the request and of `hosts[].pages`; `keepBond: true` when enabled)
 - **Error `400`**: `"enable": true` without a target device
-  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`
-  and `ps3`, `pages` that is not a non-empty array of `keyboard`, `media`, `mouse`, or a
-  non-boolean `keepBond`.
+  (`"Target device is required for Bluetooth pairing"`), a `profile` other than `keyboard`,
+  `ps3`, or `plugin:<id>` for an active `classic-hid-device-v1` plugin, `pages` that is not a
+  non-empty array of `keyboard`, `media`, `mouse`, or a non-boolean `keepBond`.
 
 ### 6.2a Pairing PIN
 #### `POST /api/bt-pairing-pin`
@@ -6315,6 +6321,7 @@ applied (`network_manager.sh apply`) only when `apply` is `apply`, `1`, `reconfi
 - `eth_enabled` (default `true`) off: the Hub does not start Ethernet (a standard Hub keeps its USB port in device mode). `eth_fallback_wifi` (default `true`): the address (static, or the DHCP lease) moves to Wi-Fi when the Ethernet link is lost (two checks in a row, 3 to 6 seconds) and a Wi-Fi network is stored. `false`: it stays on Ethernet and the Hub is offline until the link is back; a Hub that starts without an Ethernet link still uses Wi-Fi.
 - `usb_wifi_setup` (default `true`, stored as `USB_WIFI_SETUP`; left out = unchanged): Wi-Fi setup over USB ("Wi-Fi over USB" above). `false` refuses every USB request at once (status read included); the next start of the Hub services or boot then starts no `hub_usbwifi`, and the boot no longer waits for a computer on the USB port, so Ethernet over USB starts as it did before this setting existed. Turning it back on takes effect at the next start of the Hub services or boot. With it off and the Hub on no Wi-Fi network, the way back is an Ethernet adapter (when Ethernet over USB is on) or a factory reset.
 - `usb_wifi_adapter` (default `false`, stored as `USB_WIFI_ADAPTER`; left out = unchanged; Linux 6.18 system): a USB Wi-Fi 5 adapter (MediaTek MT7610U/MT7612U, Realtek RTL8811AU/8812AU/8821AU/8811CU/8821CU/8812BU/8822BU) plugged in at boot becomes the Hub's Wi-Fi, with 5 GHz networks, and the USB port stays a USB host for that boot. Takes effect at the next boot. Unplugged at runtime, the Hub goes back to its built-in 2.4 GHz Wi-Fi on the stored networks (a 2.4 GHz network is always kept as a fallback when a network is saved, 8.2), and the USB port back to device mode when nothing else is plugged in.
+- `wifi_disabled` (default `false`, stored as `WIFI_DISABLED`; left out = unchanged): opt-in to stop `wpa_supplicant`, bring `ath0` down, and on the Linux 6.18 system unload the built-in `ath9k`/`mac80211`/`cfg80211` driver stack while Ethernet is active (frees ~2 MB of RAM; the Bluetooth address and the `hub_id` fallback then come from the MAC of `ath0` kept in `/tmp/harmony_ath0_mac`; skipped during a fixed-address trial). Before stopping `wpa_supplicant`, `network_manager.sh` sends an active ARP request to the gateway from the Ethernet interface to refresh the gateway's ARP table. Always allowed on Harmony Pro 2400; on a standard Hub, turning it on is refused with `400` unless Ethernet is enabled and active (a stored `true` sent again is not refused), and if no Ethernet adapter is present at boot or runtime the Hub automatically falls back to Wi-Fi enabled.
 
 ---
 

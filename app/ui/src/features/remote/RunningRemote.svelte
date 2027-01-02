@@ -29,6 +29,7 @@
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityKeys, readRemotes } from './mapped-keys';
+  import NowPlayingCard from './NowPlayingCard.svelte';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
   import { activityBarWindow, expandedWindow } from './wide-window.svelte';
@@ -59,7 +60,7 @@
     devicesLine: (activity: Activity) => string | undefined;
     /** The devices' live state, and whether the Hub has the single fixes of Fix it. */
     hub: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
-      Partial<Pick<HubStore, 'rfStatus'>>;
+      Partial<Pick<HubStore, 'rfStatus' | 'sendAction'>>;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
@@ -185,6 +186,7 @@
   {@render notice?.()}
 
   <ActivityStates devices={keys.own} {hub} />
+  <NowPlayingCard {hub} {http} deviceName={(id) => inventory.find((d) => d.id === id)?.name} />
   <RemoteControls
     devices={keys.own}
     buttonDevices={inventory}

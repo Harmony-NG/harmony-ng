@@ -36,7 +36,9 @@ void bt_identity_clear(void);
 bool bt_identity_for(const char *addr, const bt_identity_t *in, bt_identity_t *out);
 
 /* Per-device Bluetooth HID tap hold duration (btKeyHoldMs in devices.json, docs/API.md 3.2).
- * Returns HUB_BT_KEY_HOLD_MS_DEFAULT (40 ms) when absent or invalid. */
+ * _opt() returns true when explicitly configured (distinguishing an explicit 40 ms from unset);
+ * bt_identity_key_hold_ms() returns HUB_BT_KEY_HOLD_MS_DEFAULT (40 ms) when absent or invalid. */
+bool bt_identity_key_hold_ms_opt(const char *addr, uint32_t *out);
 uint32_t bt_identity_key_hold_ms(const char *addr);
 
 /* Per-device SSP bonding override (btKeepBond in devices.json, docs/API.md 3.2): when true,

@@ -72,7 +72,8 @@ up)
         mkdir -p functions/ncm.net
         # fixed addresses (from the Wi-Fi MAC, locally administered), so the PC keeps one
         # network adapter for the Hub
-        mac=$(cat /sys/class/net/ath0/address 2>/dev/null)
+        # (kept in /tmp when WIFI_DISABLED=1 unloaded the driver of ath0)
+        mac=$(cat /sys/class/net/ath0/address 2>/dev/null || cat /tmp/harmony_ath0_mac 2>/dev/null)
         if [ -n "$mac" ]; then
             rest=${mac#??}
             echo "02$rest" > functions/ncm.net/dev_addr

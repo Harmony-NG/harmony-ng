@@ -1911,6 +1911,46 @@ int main(void) {
         g_selected_activity = 0;
         list_scroll_to(50); ui_menu_open(); list_scroll_to(40); ui_menu_close();
         assert(list_scroll_offset() == 50);
+        /* Scrolled away from the selection, then another page's list and back: the same place,
+           and the same while the page slides in */
+        list_geom_t back;
+        g_selected_activity = 6;
+        list_scroll_to(0);
+        g_current_view = VIEW_DEVICE_BROWSER;
+        (void)list_scroll_offset();
+        assert(list_render_offset(VIEW_ACTIVITIES, &back) == 0 && back.sel == 3);
+        g_current_view = VIEW_ACTIVITIES;
+        assert(list_scroll_offset() == 0);
+        /* A selection that changed meanwhile is shown */
+        g_current_view = VIEW_DEVICE_BROWSER;
+        (void)list_scroll_offset();
+        g_selected_activity = 0;
+        g_current_view = VIEW_ACTIVITIES;
+        list_scroll_to(grid_max);
+        g_current_view = VIEW_DEVICE_BROWSER;
+        (void)list_scroll_offset();
+        g_selected_activity = 2;
+        g_current_view = VIEW_ACTIVITIES;
+        assert(list_scroll_offset() == 0);
+        /* Opening the running activity changes the view before the list: back on the home, the
+           same place again, where the list opened and where a finger left it */
+        char was_active[sizeof(g_active_activity_id)];
+        snprintf(was_active, sizeof(was_active), "%s", g_active_activity_id);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "1001");
+        g_selected_activity = 6;
+        g_current_view = VIEW_DEVICE_BROWSER;
+        (void)list_scroll_offset();
+        g_current_view = VIEW_ACTIVITIES;
+        assert(list_scroll_offset() == grid_max);
+        assert(ui_open_running_activity() && g_current_view == VIEW_DEVICES && list_scroll_offset() == 0);
+        g_current_view = VIEW_ACTIVITIES;
+        assert(list_scroll_offset() == grid_max);
+        list_scroll_to(50);
+        assert(ui_open_running_activity());
+        g_current_view = VIEW_ACTIVITIES;
+        assert(list_scroll_offset() == 50);
+        snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", was_active);
+        g_selected_activity = 0;
         /* A slow drag comes to rest where it was let go, unless Snap to rows is on, when it
            comes to rest on the nearest row */
         for (int snap = 0; snap < 2; snap++) {

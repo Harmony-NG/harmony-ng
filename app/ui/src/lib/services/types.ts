@@ -631,6 +631,48 @@ export interface DeviceStateEntry {
   commands?: Record<string, { power: 'on' | 'off' | 'unknown'; level: number | null }>;
 }
 
+/** Standard Now Playing v2 control names (docs/NOW_PLAYING_DESIGN.md 3). */
+export type MediaControlName =
+  | 'Play'
+  | 'Pause'
+  | 'PlayPause'
+  | 'Stop'
+  | 'Next'
+  | 'Previous'
+  | 'SeekTo'
+  | 'SetVolume'
+  | 'VolumeUp'
+  | 'VolumeDown'
+  | 'Mute'
+  | 'Shuffle'
+  | 'Repeat';
+
+/** Answer of `GET /api/media/now-playing` (docs/NOW_PLAYING_DESIGN.md 3 & 4). */
+export interface NowPlayingResponse {
+  ok: boolean;
+  activity: string | null;
+  device: string | null;
+  position: number | null;
+  held?: boolean;
+  state: DeviceStateEntry | null;
+}
+
+/** Body of `POST /api/media/control` (docs/NOW_PLAYING_DESIGN.md 3). */
+export interface MediaControlRequest {
+  device?: string;
+  control: MediaControlName;
+  value?: number;
+  action?: 'tap' | 'press' | 'hold' | 'release';
+  live?: boolean;
+}
+
+/** Answer of `POST /api/media/control`. */
+export interface MediaControlResponse {
+  ok: boolean;
+  device?: string;
+  error?: string;
+}
+
 /** docs/API.md 10.13f: a device that left the list of devices with a state. */
 export interface DeviceStateRemoved {
   device: string;
@@ -1525,6 +1567,8 @@ export interface EthernetConfig {
   eth_dns?: string;
   usb_wifi_setup: boolean;
   usb_wifi_adapter?: boolean;
+  /** Opt-in: disable Wi-Fi (wpa_supplicant + ath9k) to save RAM when Ethernet is active. */
+  wifi_disabled?: boolean;
 }
 
 /** A new fixed address the Hub tries, or gave up since it started (docs/API.md 8.3). */
@@ -1552,6 +1596,8 @@ export interface NetworkStatus {
   eth_present?: boolean;
   /** An Ethernet port of the Hub itself rather than a USB adapter. */
   eth_onboard?: boolean;
+  /** Harmony Pro 2400 (skin 115 / onboard Ethernet switch). */
+  is_pro_2400?: boolean;
   eth_carrier?: boolean;
   /** `none` without an adapter. */
   eth_interface?: string;
@@ -1588,6 +1634,7 @@ export interface EthernetSaveRequest {
   /** Left out: the stored value stays. */
   usb_wifi_setup?: boolean;
   usb_wifi_adapter?: boolean;
+  wifi_disabled?: boolean;
   apply?: 'save' | 'apply' | 'reboot';
 }
 

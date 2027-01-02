@@ -39,6 +39,7 @@ describe('ethernetForm', () => {
       dns: '',
       usbWifiSetup: false,
       usbWifiAdapter: null,
+      wifiDisabled: null,
     });
   });
 
@@ -63,14 +64,19 @@ describe('ethernetRequest', () => {
       eth_dns: '1.1.1.1, 9.9.9.9',
       usb_wifi_setup: true,
       usb_wifi_adapter: false,
+      wifi_disabled: false,
       apply: 'apply',
     });
     expect(ethernetRequest(staticForm(), false)).not.toHaveProperty('apply');
   });
 
   it('leaves out a switch the Hub did not report, so it keeps its stored value', () => {
-    const request = ethernetRequest({ ...staticForm(), usbWifiAdapter: null }, false);
+    const request = ethernetRequest(
+      { ...staticForm(), usbWifiAdapter: null, wifiDisabled: null },
+      false,
+    );
     expect(request).not.toHaveProperty('usb_wifi_adapter');
+    expect(request).not.toHaveProperty('wifi_disabled');
     expect(request.usb_wifi_setup).toBe(true);
   });
 });

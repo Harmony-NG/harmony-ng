@@ -94,10 +94,22 @@ static const char *const k_capabilities[] = {
     NULL
 };
 
+#ifndef ATH0_MAC_FILE
+#define ATH0_MAC_FILE "/tmp/harmony_ath0_mac" /* network_manager.sh */
+#endif
+
 static int mac_fallback(char *out, size_t out_len) {
     char ip[32] = {0}, mask[32] = {0}, mac[32] = {0}, ifname[32];
     net_get_iface_ip_mask_mac(platform_wifi_iface(ifname, sizeof(ifname)), ip, sizeof(ip), mask, sizeof(mask),
                               mac, sizeof(mac));
+    if (!PLATFORM_OS_MANAGED && !mac[0]) {
+        /* Wi-Fi turned off (WIFI_DISABLED=1): network_manager.sh kept the MAC before the unload */
+        FILE *f = fopen(ATH0_MAC_FILE, "r");
+        if (f) {
+            if (!fgets(mac, sizeof(mac), f)) mac[0] = '\0';
+            fclose(f);
+        }
+    }
     if (PLATFORM_OS_MANAGED && !mac[0]) {
         /* a system without Wi-Fi: the interface of the default route */
         char gw[64], dmask[64], dif[32];

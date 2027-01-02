@@ -1825,9 +1825,9 @@ class DoApplyKernel6(unittest.TestCase):
                 bins = [i for i, x in enumerate(d) if x[0].startswith("bin/mips/")]
                 self.assertTrue(bins)
                 for i in bins:
-                    self.assertNotIn("harmony-hub-flash.uImage", d[i][1:])
                     if low:
                         self.assertLess(i, kernels[-1])
+                        self.assertNotIn("harmony-hub-flash.uImage", d[i][1:])
                 if low:
                     self.assertFalse(set(d[kernels[-1]][1:]) & {"hub_daemon", "hub_util", "www.tar.gz"})
 

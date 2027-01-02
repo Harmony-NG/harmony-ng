@@ -333,6 +333,8 @@ class Hub:
     # how long a login or a copy that fails on the link is tried again (s, tools/ssh_session.py
     # retry_link): none for a Hub; a remote's USB link can reset for a moment (#1114)
     LINK_WAIT = 0
+    # How long main() waits for dropbear on a Hub that is still booting (s); auth/host-key refusals stop at once
+    STARTUP_SSH_WAIT = 120
 
     def __init__(self, host: str, key: str | None):
         self._host = host
@@ -394,6 +396,22 @@ class Hub:
             return self.session.run("true", timeout=20, login_wait=0).returncode == 0
         except subprocess.TimeoutExpired:
             return False
+
+    def wait_reachable(self, wait: float | None = None) -> bool:
+        """Waits for root SSH login while the Hub is still booting; stops at once on auth/host-key refusals"""
+        limit = self.STARTUP_SSH_WAIT if wait is None else wait
+        deadline = time.monotonic() + limit
+
+        def attempt() -> subprocess.CompletedProcess:
+            try:
+                return self.session.run("true", timeout=20, login_wait=0)
+            except subprocess.TimeoutExpired:
+                return subprocess.CompletedProcess("true", 255, "", "Connection timed out")
+
+        r = ssh_session.retry_link(attempt, limit, f"SSH login on {self.host}", deadline=deadline)
+        if r.returncode != 0:
+            ssh_hostkeys.report_failure(r.stderr, self.host)
+        return r.returncode == 0
 
     def push(self, local: pathlib.Path | bytes, remote: str) -> None:
         """Copies a file (or bytes) to the Hub and checks its MD5 there."""
@@ -1527,7 +1545,7 @@ def main() -> None:
         raise SystemExit(f"Error: not found: {files / UBOOTNG_IMAGE} (build/build_uboot_ng.sh)")
 
     h = inst.hub
-    if not h.reachable():
+    if not h.wait_reachable():
         raise SystemExit(f"Error: no SSH login as root on {a.host}")
     inst.rootfs = rootfs_for_hub(inst.rootfs, lambda cmd: h.run(cmd, check=False))
     # booted from a USB stick (U-Boot-NG, docs/USB_BOOT.md): the flash is read-only and has no

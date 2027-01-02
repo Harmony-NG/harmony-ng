@@ -8,6 +8,7 @@ import contextlib
 import io
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1744,6 +1745,9 @@ class UncutPart(unittest.TestCase):
             def reachable(self):
                 return True
 
+            def wait_reachable(self):
+                return True
+
             def run(self, remote, check=True, timeout=600):
                 return {"uname -r": "6.18.65-harmony", "cat /proc/mtd": NEW_MTD}.get(remote, "")
 
@@ -1793,6 +1797,9 @@ class ConfirmPrompt(unittest.TestCase):
                 self.host, self.key = host, key
 
             def reachable(self):
+                return True
+
+            def wait_reachable(self):
                 return True
 
             def run(self, remote, check=True, timeout=600):
@@ -2388,6 +2395,88 @@ class ConvertStick(unittest.TestCase):
 
     def test_other_hub_only_loses_the_mark(self):
         self.assertEqual(self.run_it(False), [ik.OLD_STICK_CMD, f"rm -f {ik.HOLD_STICK_CONVERT}"])
+
+
+class WaitReachable(unittest.TestCase):
+    """Startup SSH wait in main() retries link failures while the Hub boots, and stops at once on refusals"""
+
+    def _hub(self, results):
+        hub = ik.Hub("192.0.2.1", None)
+        it = iter(results)
+        calls = []
+
+        def run(cmd, timeout=600, login_wait=None):
+            calls.append((cmd, timeout, login_wait))
+            item = next(it)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
+        hub.session.run = run
+        return hub, calls
+
+    def test_retries_link_failures_until_ssh_is_up(self):
+        import io
+        from unittest import mock
+        hub, calls = self._hub([
+            subprocess.CompletedProcess("true", 255, "", "ssh: connect to host 192.0.2.1 port 22: Connection refused"),
+            subprocess.CompletedProcess("true", 255, "", "ssh: connect to host 192.0.2.1 port 22: Connection timed out"),
+            subprocess.CompletedProcess("true", 0, "", ""),
+        ])
+        with mock.patch.object(ik.ssh_session, "RETRY_PAUSE", 0.01), mock.patch("sys.stderr", io.StringIO()):
+            self.assertTrue(hub.wait_reachable(wait=10))
+        self.assertEqual(len(calls), 3)
+
+    def test_retries_timeout_expired_until_ssh_is_up(self):
+        import io
+        from unittest import mock
+        hub, calls = self._hub([
+            subprocess.TimeoutExpired("true", 20),
+            subprocess.CompletedProcess("true", 0, "", ""),
+        ])
+        with mock.patch.object(ik.ssh_session, "RETRY_PAUSE", 0.01), mock.patch("sys.stderr", io.StringIO()):
+            self.assertTrue(hub.wait_reachable(wait=10))
+        self.assertEqual(len(calls), 2)
+
+    def test_auth_refusal_stops_at_once(self):
+        import io
+        from unittest import mock
+        hub, calls = self._hub([
+            subprocess.CompletedProcess("true", 255, "", "root@192.0.2.1: Permission denied (publickey)."),
+        ])
+        with mock.patch.object(ik.ssh_session, "RETRY_PAUSE", 0.01), mock.patch("sys.stderr", io.StringIO()):
+            self.assertFalse(hub.wait_reachable(wait=10))
+        self.assertEqual(len(calls), 1)
+
+    def test_host_key_failure_stops_at_once(self):
+        import io
+        from unittest import mock
+        err = "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!"
+        hub, calls = self._hub([
+            subprocess.CompletedProcess("true", 255, "", err),
+        ])
+        with mock.patch.object(ik.ssh_session, "RETRY_PAUSE", 0.01), \
+             mock.patch.object(ik.ssh_hostkeys, "report_failure") as report, \
+             mock.patch("sys.stderr", io.StringIO()):
+            self.assertFalse(hub.wait_reachable(wait=10))
+        self.assertEqual(len(calls), 1)
+        report.assert_called_once_with(err, "192.0.2.1")
+
+    def test_gives_up_when_limit_expires(self):
+        import io
+        from unittest import mock
+        refused = subprocess.CompletedProcess("true", 255, "", "Connection refused")
+        hub = ik.Hub("192.0.2.1", None)
+        calls = []
+
+        def run(cmd, timeout=600, login_wait=None):
+            calls.append(cmd)
+            return refused
+
+        hub.session.run = run
+        with mock.patch.object(ik.ssh_session, "RETRY_PAUSE", 0.01), mock.patch("sys.stderr", io.StringIO()):
+            self.assertFalse(hub.wait_reachable(wait=0.05))
+        self.assertGreaterEqual(len(calls), 2)
 
 
 if __name__ == "__main__":

@@ -9,11 +9,11 @@
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import TextField from '../../../lib/components/TextField.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import type { ResizedIcon } from '../../../lib/icons/custom-icon';
   import { deviceIconPaths } from '../../../lib/icons/item-icons';
   import type { Device, InstalledPlugin } from '../../../lib/services/types';
   import { deviceIconChoices, deviceIconName, drawDeviceIcon } from '../device-icons';
   import { COMBINED_TRANSPORTS, combinedTransportLabel, transportBadge } from '../devices';
-  import type { HubHttpClient } from '../../../lib/services/http';
   import CardPictureField from './CardPictureField.svelte';
   import type { DeviceForm, DeviceKinds } from './device-form';
 
@@ -33,7 +33,8 @@
     onconvert: () => void;
     /** The Hub keeps a card picture for the device (capability `device_card_picture`). */
     cardPictures?: boolean;
-    http?: Pick<HubHttpClient, 'post'>;
+    /** A card picture chosen and not yet saved: Save uploads it. */
+    cardPending?: ResizedIcon | null;
   }
 
   let {
@@ -44,7 +45,7 @@
     dirty,
     onconvert,
     cardPictures = false,
-    http,
+    cardPending = $bindable(null),
   }: Props = $props();
 
   let choosingIcon = $state(false);
@@ -103,10 +104,10 @@
 
   {#if cardPictures}
     <CardPictureField
-      deviceId={device.id}
       value={form.cardPicture}
       onchange={(file) => (form.cardPicture = file)}
-      {http}
+      pending={cardPending}
+      onpick={(picture) => (cardPending = picture)}
     />
   {/if}
 

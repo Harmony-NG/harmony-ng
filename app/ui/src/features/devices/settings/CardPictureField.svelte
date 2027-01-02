@@ -3,41 +3,36 @@
   import HubImage from '../../../lib/components/HubImage.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import {
-    cardPictureUrl,
-    resizeCardPicture,
-    uploadCardPicture,
-  } from '../../../lib/icons/card-picture';
-  import { decodeImage } from '../../../lib/icons/custom-icon';
-  import { appHubHttp } from '../../../lib/services/app-hub';
-  import type { HubHttpClient } from '../../../lib/services/http';
-  import { errorMessage } from '../../../lib/util/errors';
+  import { cardPictureUrl, resizeCardPicture } from '../../../lib/icons/card-picture';
+  import { decodeImage, type ResizedIcon } from '../../../lib/icons/custom-icon';
 
   /**
    * The device's card picture (docs/API.md 1.8 and 3.2): a picture of the device for its card on
-   * the Remote screen, in place of the drawing of its kind. Chosen from a file, resized here and
-   * uploaded at once as `card_<id>.png`: a device without one names it once its settings are
-   * saved, one that has it shows the new picture at once. Remove takes effect on Save, when the
-   * Hub deletes the file.
+   * the Remote screen, in place of the drawing of its kind. Chosen from a file and resized here;
+   * Save uploads it (as `card_<id>.png`) and names it, so leaving without saving leaves nothing on
+   * the Hub. Remove takes effect on Save too, when the Hub deletes the file.
    */
   interface Props {
-    deviceId: string;
     /** The file name the form holds, `''` for none. */
     value: string;
     onchange: (file: string) => void;
-    http?: Pick<HubHttpClient, 'post'>;
+    /** A picture chosen here and not yet saved. */
+    pending: ResizedIcon | null;
+    onpick: (picture: ResizedIcon | null) => void;
   }
 
-  let { deviceId, value, onchange, http = appHubHttp }: Props = $props();
+  let { value, onchange, pending, onpick }: Props = $props();
 
-  let uploading = $state(false);
+  let reading = $state(false);
   let problem = $state('');
   let fileInput = $state<HTMLInputElement>();
+  /** The stored file that did not load (deleted, or a configuration from another Hub). */
+  let failed = $state('');
 
   async function chosen(file: File | undefined): Promise<void> {
     if (!file) return;
     problem = '';
-    uploading = true;
+    reading = true;
     try {
       let image: HTMLImageElement;
       try {
@@ -47,26 +42,37 @@
         return;
       }
       const picture = resizeCardPicture(image);
-      if (!picture) {
-        problem = t('device_settings.card_picture_too_large');
-        return;
-      }
-      onchange(await uploadCardPicture(http, deviceId, picture));
-    } catch (error) {
-      problem = t('icons.upload_error', { error: errorMessage(error) });
+      if (!picture) problem = t('device_settings.card_picture_too_large');
+      else onpick(picture);
     } finally {
-      uploading = false;
+      reading = false;
       if (fileInput) fileInput.value = '';
     }
   }
+
+  function remove(): void {
+    onpick(null);
+    onchange('');
+  }
+
+  const shown = $derived(!!pending || (!!value && failed !== value));
 </script>
 
 <div class="card-picture">
   <SectionLabel label={t('device_settings.card_picture')} id="ds-card-picture" level={3} />
   <p class="help">{t('device_settings.card_picture_help')}</p>
-  {#if value}
+  {#if pending}
     <div class="preview">
-      <HubImage src={cardPictureUrl(value)} alt={t('device_settings.card_picture')} size={96} />
+      <img src={pending.dataUrl} alt={t('device_settings.card_picture')} height="96" />
+    </div>
+  {:else if value && failed !== value}
+    <div class="preview">
+      <HubImage
+        src={cardPictureUrl(value)}
+        alt={t('device_settings.card_picture')}
+        size={96}
+        onerror={() => (failed = value)}
+      />
     </div>
   {/if}
   <div class="actions">
@@ -77,11 +83,11 @@
       hidden
       onchange={(event) => chosen(event.currentTarget.files?.[0])}
     />
-    <Button variant="outlined" disabled={uploading} onclick={() => fileInput?.click()}>
-      {value ? t('device_settings.card_picture_replace') : t('device_settings.card_picture_choose')}
+    <Button variant="outlined" disabled={reading} onclick={() => fileInput?.click()}>
+      {shown ? t('device_settings.card_picture_replace') : t('device_settings.card_picture_choose')}
     </Button>
-    {#if value}
-      <Button variant="text" disabled={uploading} onclick={() => onchange('')}>
+    {#if value || pending}
+      <Button variant="text" disabled={reading} onclick={remove}>
         {t('device_settings.card_picture_remove')}
       </Button>
     {/if}
@@ -100,6 +106,7 @@
     margin-bottom: var(--space-2);
   }
 
+  .preview img,
   .preview :global(img) {
     width: auto;
     height: 96px;

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '../../lib/i18n/index.svelte';
@@ -146,6 +146,17 @@ describe('RemoteScreen', () => {
     const player = screen.getByRole('link', { name: /^Media Player\b/ });
     expect(player.querySelector('img')).toBeNull();
     expect(player.querySelector('svg')).not.toBeNull();
+  });
+
+  it('shows the drawing again when the card picture does not load (its file is gone)', async () => {
+    const devices = structuredClone(inventoryFixture.devices);
+    Object.assign(devices[0], { cardPicture: 'card_2001.png' });
+    setup({ devices });
+
+    const card = await screen.findByRole('link', { name: /^TV\b/ });
+    await fireEvent.error(card.querySelector('img')!);
+    expect(card.querySelector('img')).toBeNull();
+    expect(card.querySelector('svg')).not.toBeNull();
   });
 
   it('has Edit remotes beside the title under the activity bar, after the devices on a phone', async () => {

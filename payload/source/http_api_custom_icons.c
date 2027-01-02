@@ -598,28 +598,24 @@ int http_api_custom_icons_handle(int client_fd, const char *method, const char *
             return 1;
         }
 
-        char path_buf[256];
-        snprintf(path_buf, sizeof(path_buf), "/data/harmony/custom_icons/%s", fn);
-        if (unlink(path_buf) == 0) {
-            snprintf(path_buf, sizeof(path_buf), "/cache/www/assets/icons/%s", fn);
-            unlink(path_buf);
-            snprintf(path_buf, sizeof(path_buf), HARMONY_TMP_WWW "/assets/icons/%s", fn);
-            unlink(path_buf);
-        }
+        int removed = custom_icon_remove(fn);
 
         /* The same icon under its older name: "<id>.png" for an icon deleted by id and type (older
          * firmware saved it so), "<name>.png" for "custom_<name>.png" (the icon registry takes
          * both). The part after the first '_' of any other name can be a different icon:
-         * deleting "activity_watch_tv.png" by file name removed "watch_tv.png". */
+         * deleting "activity_watch_tv.png" by file name removed "watch_tv.png". A card picture
+         * never had an older name: "<id>.png" is another device's or activity's icon. */
         char legacy[64] = {0};
-        if (id_val[0]) snprintf(legacy, sizeof(legacy), "%s.png", id_val);
+        if (strncmp(fn, "card_", 5) == 0) { /* none */ }
+        else if (id_val[0]) snprintf(legacy, sizeof(legacy), "%s.png", id_val);
         else if (strncmp(fn, "custom_", 7) == 0) snprintf(legacy, sizeof(legacy), "%s", fn + 7);
         if (legacy[0] && strcmp(legacy, fn) != 0 && custom_icon_name_ok(legacy)) {
+            char path_buf[256];
             snprintf(path_buf, sizeof(path_buf), "/data/harmony/custom_icons/%s", legacy);
             unlink(path_buf);
         }
 
-        static_cache_flush();
+        if (!removed) static_cache_flush();   /* custom_icon_remove flushed it when it removed one */
         cJSON *res = cJSON_CreateObject();
         cJSON_AddBoolToObject(res, "ok", 1);
         cJSON_AddStringToObject(res, "deleted", fn);

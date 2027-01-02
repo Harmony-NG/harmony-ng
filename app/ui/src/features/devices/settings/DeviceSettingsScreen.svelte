@@ -16,10 +16,12 @@
   import Suggestion from '../../../lib/components/Suggestion.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
+  import { uploadCardPicture } from '../../../lib/icons/card-picture';
+  import type { ResizedIcon } from '../../../lib/icons/custom-icon';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
-  import { saveDevice } from '../../../lib/services/devices';
+  import { saveDevice, type DeviceChanges } from '../../../lib/services/devices';
   import { getHub, type HubStore } from '../../../lib/services/hub.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { InventoryStore } from '../../../lib/services/inventory.svelte';
@@ -92,10 +94,12 @@
   /** The Hub's refusal of the inputs saved, shown while the rows stay as they were sent. */
   let inputsRefusal = $state.raw<{ row?: number; text: string; rows: string } | null>(null);
   let pluginReads = 0;
+  /** A card picture chosen and not yet saved: Save uploads it, then names it (docs/API.md 1.8). */
+  let cardPending = $state.raw<ResizedIcon | null>(null);
 
   const kinds = $derived(base && deviceKinds(base));
   const changes = $derived(base && form ? formChanges(base, form, inventory.devices) : {});
-  const dirty = $derived(Object.keys(changes).length > 0);
+  const dirty = $derived(Object.keys(changes).length > 0 || cardPending !== null);
   const problem = $derived(base && form ? formProblem(base, form) : null);
   // A push to the remotes carries this device's settings: it waits for them to be saved.
   guardUnsavedChanges(() => dirty, { holdsPush: true, saving: () => saving });
@@ -103,6 +107,7 @@
   function show(next: Device): void {
     base = next;
     form = deviceForm(next);
+    cardPending = null;
     changedElsewhere = false;
   }
 
@@ -137,9 +142,17 @@
   async function save(): Promise<void> {
     if (!base || !dirty || problem) return;
     saving = true;
-    let repair: boolean;
+    let repair = false;
+    let sent: DeviceChanges = changes;
     try {
-      repair = (await saveDevice(http, base.id, changes)).repair;
+      // The picture is uploaded only now: leaving without saving leaves no file on the Hub.
+      if (cardPending) {
+        const file = await uploadCardPicture(http, base.id, cardPending);
+        sent = { ...changes, cardPicture: file };
+        if (file === (base.cardPicture ?? '')) delete sent.cardPicture;
+        cardPending = null;
+      }
+      if (Object.keys(sent).length) repair = (await saveDevice(http, base.id, sent)).repair;
     } catch (error) {
       saving = false;
       // A list the Hub refused (400, docs/API.md 3.2): on the row it names, nothing was saved.
@@ -155,7 +168,6 @@
     // The Hub is the source of truth: the form shows what it stored. A failed read leaves the
     // list as it was before the save: the form keeps what was saved, now the device's own, so the
     // next read takes the stored device in silently.
-    const sent = changes;
     await inventory.load();
     saving = false;
     const stored = inventory.device(id);
@@ -220,7 +232,7 @@
         {dirty}
         onconvert={() => (converting = true)}
         cardPictures={hub.snapshot?.hub.capabilities.includes('device_card_picture') ?? false}
-        {http}
+        bind:cardPending
       />
 
       <PowerSection

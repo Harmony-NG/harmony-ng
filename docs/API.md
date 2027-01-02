@@ -619,10 +619,12 @@ the same name is replaced and does not count).
 picture the web app shows on the device's card on its Remote screen, in place of a drawing of the kind of
 device. It is stored as `card_<id>.png` under the same limits, served with `Cache-Control: no-cache`
 like the other uploaded pictures, and not sent to the remotes, which never show it. The device names it
-in its `cardPicture` (3.2); its small icon (`icon`) stays as it is.
+in its `cardPicture` (3.2); its small icon (`icon`) stays as it is. The web app uploads it when the
+device's settings are saved, not when the picture is chosen, so leaving the page leaves no file behind.
 
 #### `DELETE /api/custom-icons?filename=<file>` (or `?type=<type>&id=<id>`)
-Deletes an uploaded icon. Reply `{"ok": true, "deleted": "<file>"}`.
+Deletes an uploaded icon. Reply `{"ok": true, "deleted": "<file>"}`. It does not change a device
+whose `cardPicture` names the file: the web app then shows the drawing of its kind.
 
 #### `GET /api/custom-icons/proxy-fetch?url=<http or https URL>`
 Admin only. The Hub downloads the image at that URL itself and returns it as `image/png`, so the

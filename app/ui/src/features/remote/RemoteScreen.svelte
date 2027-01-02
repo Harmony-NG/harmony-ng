@@ -63,6 +63,11 @@
   const isAdmin = $derived(session.role === 'admin');
   const barred = activityBarWindow();
   const uid = $props.id();
+  /**
+   * The card pictures that did not load, by device: the card shows its drawing instead. Keyed
+   * by file name, so a new picture is tried again.
+   */
+  const brokenCards = $state<Record<string, string>>({});
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each activity; read again when the devices change on the Hub. The screen
@@ -179,10 +184,15 @@
           {#each visible as device (device.id)}
             <li>
               <a href={'#' + fillPattern('/devices/:id', { id: device.id })}>
-                {#if device.cardPicture}
-                  <!-- its own picture (docs/API.md 3.2), else a drawing of its kind -->
+                {#if device.cardPicture && brokenCards[device.id] !== device.cardPicture}
+                  <!-- its own picture (docs/API.md 3.2), else (none, or its file is gone) a drawing of its kind -->
                   <div class="mini picture">
-                    <HubImage src={cardPictureUrl(device.cardPicture)} alt="" size={96} />
+                    <HubImage
+                      src={cardPictureUrl(device.cardPicture)}
+                      alt=""
+                      size={96}
+                      onerror={() => (brokenCards[device.id] = device.cardPicture ?? '')}
+                    />
                   </div>
                 {:else}
                   <div class="mini"><EquipmentArt kind={equipmentKind(device)} /></div>

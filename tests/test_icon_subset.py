@@ -51,6 +51,10 @@ class IconSubsetTests(unittest.TestCase):
         # Dynamic prefixes are excluded from user-facing count
         self.assertNotEqual(icon_subset.count_stock_stems(stems), len(stems))
 
+    def test_uploaded_pictures_are_not_counted_as_stock_icons(self):
+        stems = ["movie", "device_3", "activity_4", "custom_tv", "card_5"]
+        self.assertEqual(icon_subset.count_stock_stems(stems), 1)
+
     def test_collect_stems_from_json_keys_and_values(self):
         stems = icon_subset.collect_stems_from_json([
             '{"devices":[{"icon":"heos.png","name":"heos"}],"tv.png":1,"label":"not an image"}',

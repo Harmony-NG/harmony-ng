@@ -10,6 +10,7 @@ in dry run:
   refused with 400 and changes nothing;
 - a Home Assistant device takes cardPicture too (12.3: a save of one takes the Hub's own fields);
 - a cardPicture that devices.json holds with a bad name is dropped when the file is loaded;
+- DELETE /api/custom-icons?type=card&id=N removes card_N.png and not the older icon name N.png;
 - device-delete removes the device's card picture, but not one another device still shows.
 """
 
@@ -140,6 +141,19 @@ def main():
               "and refuses a bad name with 400", (st, r))
         st, r = save("54", cardPicture=None)
         check(st == 200 and "cardPicture" not in (dev("54") or {}), "null removes it there too", (st, r))
+
+        # DELETE by type and id: a card picture has no older "<id>.png" name, which is another icon
+        with open(os.path.join(custom, "60.png"), "wb") as f:
+            f.write(PNG)
+        upload("60")
+        conn = http.client.HTTPConnection(hub.host, hub.port, timeout=10)
+        conn.request("DELETE", "/api/custom-icons?type=card&id=60")
+        st = conn.getresponse().status
+        conn.close()
+        check(st == 200 and not os.path.exists(os.path.join(custom, "card_60.png"))
+              and os.path.exists(os.path.join(custom, "60.png")),
+              "DELETE type=card removes card_60.png and leaves the icon 60.png", (st, os.listdir(custom)))
+        os.unlink(os.path.join(custom, "60.png"))
 
         # device-delete
         upload("50")

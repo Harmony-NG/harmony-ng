@@ -120,8 +120,6 @@ static void learned_stats(const char *raw, int *pulses, unsigned long *total_us,
     if (*pulses > 0 && *frames == 0) *frames = 1;
 }
 
-/* A timing field of the device save body as an int: a JSON number or a numeric string.
- * Returns 0 for any other type (null, bool, array, object), whose valuestring is NULL. */
 /* Removes a card picture (API.md 3.2) the devices no longer name. Called with the config lock held,
  * after the save, so no save in between can name it again. */
 static void card_picture_drop_unused(const char *file) {
@@ -138,6 +136,8 @@ static void card_picture_drop_unused(const char *file) {
     if (root && !named) custom_icon_remove(file);
 }
 
+/* A timing field of the device save body as an int: a JSON number or a numeric string.
+ * Returns 0 for any other type (null, bool, array, object), whose valuestring is NULL. */
 static int device_int_field(const cJSON *j, int *out) {
     if (cJSON_IsNumber(j)) {
         double d = j->valuedouble;

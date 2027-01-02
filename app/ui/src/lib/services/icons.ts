@@ -25,6 +25,8 @@ export async function getIconNames(http: Pick<HubHttpClient, 'get'>): Promise<st
 
 function customIcon(value: unknown): CustomIcon | null {
   if (!isRecord(value) || typeof value.filename !== 'string' || !value.filename) return null;
+  // A device's card picture (docs/API.md 1.8) is for its card on the Remote screen, not an icon.
+  if (value.type === 'card' || value.filename.startsWith('card_')) return null;
   return {
     filename: value.filename,
     url: typeof value.url === 'string' ? value.url : `/assets/icons/${value.filename}`,

@@ -522,16 +522,20 @@ static void rf_ota_effective_channel(ota_channel_t *ch) {
     if (ota_channel_is_dev(ch) && ota_dev_keys_built_in() <= 0) ota_channel_set_stable(ch);
 }
 
-static bool rf_ota_file_sha256(const char *path, uint8_t digest[32]) {
+static bool rf_ota_file_sha256(const char *path, uint8_t digest[32], size_t *size_out) {
     FILE *f = fopen(path, "rb");
     if (!f) return false;
     sha256_ctx_t c;
     sha256_init(&c);
     uint8_t buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) sha256_update(&c, buf, n);
+    size_t n, total = 0;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        sha256_update(&c, buf, n);
+        total += n;
+    }
     fclose(f);
     sha256_final(digest, &c);
+    if (size_out) *size_out = total;
     return true;
 }
 
@@ -574,7 +578,7 @@ void rf_ota_record_image_channel(const char *record_path, const uint8_t digest[3
  * it is not usable. */
 bool rf_ota_retained_image_usable(const char *image_path, const char *record_path, char *why, size_t why_sz) {
     uint8_t digest[32];
-    if (!rf_ota_file_sha256(image_path, digest)) return true; /* nothing retained */
+    if (!rf_ota_file_sha256(image_path, digest, NULL)) return true; /* nothing retained */
     ota_channel_t cur;
     rf_ota_effective_channel(&cur);
     char rec[OTA_BRANCH_MAX + 96] = "";
@@ -1149,23 +1153,6 @@ static size_t manifest_file_size(const char *manifest, const char *rel) {
     return out;
 }
 
-static bool sha256_of_file(const char *path, uint8_t digest[32], size_t *size_out) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return false;
-    sha256_ctx_t sha;
-    uint8_t buf[4096];
-    size_t n, total = 0;
-    sha256_init(&sha);
-    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
-        sha256_update(&sha, buf, n);
-        total += n;
-    }
-    fclose(f);
-    sha256_final(digest, &sha);
-    if (size_out) *size_out = total;
-    return true;
-}
-
 static int rf_ota_fetch_to(const char *rel_arm_name, const char *path) {
     char repo[256] = {0};
     get_ota_repo_source(repo, sizeof(repo));
@@ -1261,7 +1248,7 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
             if (k_sys_parts[i].required) {
                 free(mbuf);
                 unlink(mf);
-                snprintf(err, err_sz, "manifest missing %s", rel);
+                snprintf(err, err_sz, "manifest missing %.96s", rel);
                 ota_set_status(-1, false, err);
                 return 1;
             }
@@ -1281,7 +1268,7 @@ static int try_system_ota_parts(uint8_t slot, char *err, size_t err_sz) {
         }
         uint8_t digest[32];
         size_t fsz = 0;
-        if (!sha256_of_file(path, digest, &fsz) ||
+        if (!rf_ota_file_sha256(path, digest, &fsz) ||
             !rf_ota_verify_manifest_for_digest(mbuf, rel, digest, err, err_sz)) {
             unlink(path);
             free(mbuf);

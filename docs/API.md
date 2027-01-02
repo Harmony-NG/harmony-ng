@@ -1561,6 +1561,7 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
         "defaultInterDeviceDelay": 500,
         "powerOnDelay": 1500,
         "isPowerAlwaysOn": false,
+        "keepUntilOff": true,
         "powerOnSequence": [],
         "powerOffSequence": [],
         "commands": [
@@ -1693,6 +1694,18 @@ answer carries it. A `deviceId` given for a new device that is one of `haRetired
 (`400`): such an id names no other device (12.2). A new device is stored before the `HomeAssistant` devices (12.3). A new device without `controlPort` gets `127` (every output), without `type`
 gets `"Generic"`, and without `name` is named after its id. `powerOnDelay` is 0 to 120000 ms
 (default 1500; a larger value is lowered to 120000).
+
+Use **Stay on until All Off** to keep a device powered across activity changes.
+For example, send `{"deviceId":"70321456","keepUntilOff":true}` to `POST /api/device-save`.
+Once an activity uses the device, switching to an activity that omits it leaves it on.
+Returning to an activity that uses it avoids another power-on. All Off still powers it
+down (4.4). Enabling this setting alone never turns on the device. `isPowerAlwaysOn`
+takes precedence and skips automatic power commands even at All Off.
+
+Send `false` to disable `keepUntilOff`. Omit it on an edit to keep the current setting.
+A missing field in the inventory means disabled. This option does not apply to
+`HomeAssistant` catalog devices. The app includes the boolean in a single-device JSON
+file (schema 1) when present. The file omits device power sequences.
 
 `"mqttEnabled": true` (or `type` `MQTT`) makes the device an MQTT-type device (8.1): it has no
 `controlPort`, its commands are stored without `port` and `repeats`, and they go out as MQTT pulses
@@ -2769,6 +2782,7 @@ Capability `activity_restart` (1.2). Open to the `user` role, as a start (11.5).
 ### 4.4 Stop Activity / Power Off
 #### `POST /api/poweroff` or `POST /api/activity-stop`
 Executes exit sequences for running devices and transitions to idle (`-1`).
+This includes devices kept on by `keepUntilOff` (3.2) during earlier activity switches.
 - **Request Body**:
   ```json
   {

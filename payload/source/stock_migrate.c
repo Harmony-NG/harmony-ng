@@ -1005,7 +1005,6 @@ static cJSON *convert_device(const cJSON *item, const char *id, const char *name
     if (cJSON_IsTrue(between) || jint(between, 0) == 1) put_bool(dev, "keepUntilOff", 1);
     put_str(dev, "bdaddr", jstr(d, "BTAddress"));
     put_str(dev, "btHost", jstr(d, "BTAddress"));
-    put_num(dev, "btAutoReconnect", is_bt ? 1 : -1);
     put_num(dev, "btReconnectDurationSec", 0);
     put_num(dev, "btReconnectDelaySec", -1);
     put_str(dev, "btTriggerDeviceId", "");

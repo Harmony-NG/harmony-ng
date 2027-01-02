@@ -242,6 +242,17 @@ static struct {
 } s_kids[MAX_CHILDREN];
 static unsigned s_events_wanted; /* the events of all running plugins (atomic) */
 static pthread_mutex_t s_kids_lock = PTHREAD_MUTEX_INITIALIZER;
+static plugin_mgr_stop_fn s_stop_handler = NULL;
+
+void plugin_mgr_set_stop_handler(plugin_mgr_stop_fn fn) {
+    __atomic_store_n(&s_stop_handler, fn, __ATOMIC_RELEASE);
+}
+
+static void notify_plugin_stopped(const char *plugin_id) {
+    if (!plugin_id || !plugin_id[0]) return;
+    plugin_mgr_stop_fn fn = __atomic_load_n(&s_stop_handler, __ATOMIC_ACQUIRE);
+    if (fn) fn(plugin_id);
+}
 
 /* In-memory plugin metadata cache so key-path lookups (on_demand, enabled) never read flash.
  * Refreshed on init, install/update, enable/disable, and uninstall. Leaf lock only. (MAX_PLUGIN_META, harmony_limits.h) */
@@ -592,10 +603,15 @@ static int kid_alive_locked(int i) {
 
 static pid_t running_pid(const char *plugin_id) {
     pid_t pid = 0;
+    int died = 0;
     pthread_mutex_lock(&s_kids_lock);
     int i = kid_find_locked(plugin_id);
-    if (i >= 0 && kid_alive_locked(i)) pid = s_kids[i].pid;
+    if (i >= 0) {
+        if (kid_alive_locked(i)) pid = s_kids[i].pid;
+        else died = 1;
+    }
     pthread_mutex_unlock(&s_kids_lock);
+    if (died) notify_plugin_stopped(plugin_id);
     return pid;
 }
 
@@ -728,11 +744,16 @@ int plugin_mgr_is_running(const char *plugin_id) {
 
 int plugin_mgr_takes_apps(const char *plugin_id) {
     int takes = 0;
+    int died = 0;
     if (!is_safe_plugin_id(plugin_id)) return 0;
     pthread_mutex_lock(&s_kids_lock);
     int i = kid_find_locked(plugin_id);
-    if (i >= 0 && kid_alive_locked(i)) takes = s_kids[i].apps;
+    if (i >= 0) {
+        if (kid_alive_locked(i)) takes = s_kids[i].apps;
+        else died = 1;
+    }
     pthread_mutex_unlock(&s_kids_lock);
+    if (died) notify_plugin_stopped(plugin_id);
     return takes;
 }
 
@@ -1819,6 +1840,11 @@ static int do_start(const char *plugin_id) {
         free(envp);
         return 0; /* already running */
     }
+    if (slot >= 0) {
+        pthread_mutex_unlock(&s_kids_lock);
+        notify_plugin_stopped(plugin_id);
+        pthread_mutex_lock(&s_kids_lock);
+    }
     for (slot = 0; slot < MAX_CHILDREN && s_kids[slot].pid > 0; slot++) {}
     int ack[2];
     if (slot >= MAX_CHILDREN || launch_pipe(ack)) {
@@ -1934,6 +1960,7 @@ static int do_stop(const char *plugin_id) {
      * this group got their SIGTERM above and finish their EXIT trap. */
     sweep_leftovers(plugin_id, group);
     unlink(sock_path);
+    notify_plugin_stopped(plugin_id);
     return 0;
 }
 
@@ -2401,6 +2428,7 @@ void plugin_mgr_shutdown(void) {
         char sock_path[128];
         snprintf(sock_path, sizeof(sock_path), "%s/%s.sock", HARMONY_PLUGINS_RUN_DIR, ids[i]);
         unlink(sock_path);
+        notify_plugin_stopped(ids[i]);
     }
 }
 

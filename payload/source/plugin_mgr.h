@@ -70,6 +70,11 @@ int plugin_mgr_output_plugin_state(const char *plugin_id);
 /* Stop every plugin this process started (SIGTERM to its process group, SIGKILL after 1 s) */
 void plugin_mgr_shutdown(void);
 
+/* Optional hook invoked (without s_kids_lock held) whenever a plugin stops or is reaped, so
+ * subsystems like MQTT subscribe-forward IPC can release its subscriptions. */
+typedef void (*plugin_mgr_stop_fn)(const char *plugin_id);
+void plugin_mgr_set_stop_handler(plugin_mgr_stop_fn fn);
+
 /* Periodic watchdog: reaps exited plugins (waitpid on their pid) and restarts enabled ones */
 void plugin_mgr_watchdog_tick(void);
 

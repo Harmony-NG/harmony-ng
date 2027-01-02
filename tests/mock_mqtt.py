@@ -249,8 +249,7 @@ class _Client:
                 elif ptype == 0x80:
                     self._subscribe(data)
                 elif ptype == 0xA0:
-                    pid = data[:2]
-                    self.send(b"\xB0\x02" + pid)
+                    self._unsubscribe(data)
                 elif ptype == 0xC0:
                     self.send(b"\xD0\x00")
                 elif ptype == 0xE0:
@@ -331,6 +330,19 @@ class _Client:
                 if topic_matches(sub, topic):
                     self.publish_to(topic, payload, True)
                     break
+
+    def _unsubscribe(self, data):
+        pid = data[:2]
+        pos = 2
+        with self.broker.lock:
+            while pos + 2 <= len(data):
+                tl = struct.unpack("!H", data[pos:pos + 2])[0]
+                topic = data[pos + 2:pos + 2 + tl].decode("utf-8", "replace")
+                pos += 2 + tl
+                self.subs = [s for s in self.subs if s != topic]
+                self.sub_qos.pop(topic, None)
+                self.broker._event("unsubscribe", self.client_id, topic)
+        self.send(b"\xB0\x02" + pid)
 
     def close(self):
         was_connected = self.connected

@@ -590,6 +590,157 @@ def main():
             time.sleep(0.3)
             bad_pubs = [tp for (tp, pl, rt, q) in broker.log if tp == BASE + "/cmd"]
             check(not bad_pubs, "plugin IPC refuses Hub-subscribed topic", str(bad_pubs))
+
+            print("[-] 5.6c Plugin MQTT subscribe-forward IPC")
+            st_cap, status_body = hub.http_get("/api/status")
+            caps = (status_body or {}).get("capabilities", []) if isinstance(status_body, dict) else []
+            check(st_cap == 200 and "plugin_mqtt_subscribe" in caps,
+                  "status advertises plugin_mqtt_subscribe capability", str(caps))
+
+            def make_plugin_sock(pid):
+                p = os.path.join(PLUGIN_RUN_DIR, pid + ".sock")
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+                s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                s.bind(p)
+                s.settimeout(0.2)
+                return s, p
+
+            def recv_ev(s, timeout=3.0, pred=None):
+                end = time.monotonic() + timeout
+                while time.monotonic() < end:
+                    try:
+                        raw = s.recv(8192)
+                    except socket.timeout:
+                        continue
+                    msg = jload(raw)
+                    if isinstance(msg, dict) and msg.get("event") == "mqtt_message":
+                        if pred is None or pred(msg.get("data") or {}):
+                            return msg
+                return None
+
+            p1_sock, p1_path = make_plugin_sock("sub-test-a")
+            p2_sock, p2_path = make_plugin_sock("sub-test-b")
+            try:
+                pub_ext = MockClient("127.0.0.1", broker.port, "z2m_pub")
+                pub_ext.publish("zigbee2mqtt/lamp1", '{"state":"ON","brightness":128}', retain=True, qos=1)
+                pub_ext.publish("zigbee2mqtt/bridge/state", "online", retain=True, qos=1)
+                time.sleep(0.2)
+
+                # Subscribe p1 to lamp1 and bridge/state; expect retained replays
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_subscribe", "reporter": "sub-test-a", "topic": "zigbee2mqtt/lamp1",
+                }).encode("utf-8"), hub_sock)
+                ev1 = recv_ev(p1_sock, 5.0, lambda d: d.get("topic") == "zigbee2mqtt/lamp1")
+                check(ev1 is not None and ev1["data"].get("retained") is True
+                      and jload(ev1["data"]["payload"].encode("utf-8")) == {"state": "ON", "brightness": 128},
+                      "mqtt_subscribe replays retained message with retained=true", str(ev1))
+
+                # Second plugin subscribes to same topic; both get live updates
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_subscribe", "reporter": "sub-test-b", "topic": "zigbee2mqtt/lamp1",
+                }).encode("utf-8"), hub_sock)
+                time.sleep(0.2)
+                pub_ext.publish("zigbee2mqtt/lamp1", '{"state":"OFF"}', retain=False, qos=1)
+                ev1_live = recv_ev(p1_sock, 5.0, lambda d: d.get("topic") == "zigbee2mqtt/lamp1" and d.get("retained") is False)
+                ev2_live = recv_ev(p2_sock, 5.0, lambda d: d.get("topic") == "zigbee2mqtt/lamp1" and d.get("retained") is False)
+                check(ev1_live is not None and ev2_live is not None
+                      and ev1_live["data"]["payload"] == '{"state":"OFF"}'
+                      and ev2_live["data"]["payload"] == '{"state":"OFF"}',
+                      "two plugins sharing a topic both receive live messages", str((ev1_live, ev2_live)))
+
+                # mqtt_publish to a plugin-subscribed topic MUST still be allowed
+                broker.log.clear()
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_publish", "reporter": "sub-test-a",
+                    "topic": "zigbee2mqtt/lamp1", "payload": '{"echo":1}',
+                }).encode("utf-8"), hub_sock)
+                ev_echo = recv_ev(p1_sock, 5.0, lambda d: d.get("payload") == '{"echo":1}')
+                check(ev_echo is not None, "mqtt_publish to a plugin-subscribed topic is allowed")
+
+                # Unsubscribe p1 keeps p2 receiving
+                mark_u = broker.event_mark()
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_unsubscribe", "reporter": "sub-test-a", "topic": "zigbee2mqtt/lamp1",
+                }).encode("utf-8"), hub_sock)
+                time.sleep(0.2)
+                pub_ext.publish("zigbee2mqtt/lamp1", '{"state":"ON"}', retain=False, qos=1)
+                check(recv_ev(p2_sock, 5.0, lambda d: d.get("payload") == '{"state":"ON"}') is not None,
+                      "unsubscribing one plugin keeps the other subscribed")
+                check(recv_ev(p1_sock, 0.4) is None,
+                      "unsubscribed plugin stops receiving messages")
+                unsubs1 = [e for e in broker.since_events(mark_u) if e[1] == "unsubscribe" and e[3] == "zigbee2mqtt/lamp1"]
+                check(not unsubs1, "shared topic stays subscribed at broker while another plugin uses it", str(unsubs1))
+
+                # Unsubscribe p2 sends broker UNSUBSCRIBE and stops delivery
+                mark_u2 = broker.event_mark()
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_unsubscribe_all", "reporter": "sub-test-b",
+                }).encode("utf-8"), hub_sock)
+                deadline_u = time.monotonic() + 5.0
+                unsubs2 = []
+                while time.monotonic() < deadline_u and not unsubs2:
+                    unsubs2 = [e for e in broker.since_events(mark_u2) if e[1] == "unsubscribe" and e[3] == "zigbee2mqtt/lamp1"]
+                    if not unsubs2:
+                        time.sleep(0.05)
+                check(bool(unsubs2), "last plugin unsubscribe sends MQTT UNSUBSCRIBE to broker", str(unsubs2))
+
+                # Refuses Hub-owned topics and wildcards
+                mark_bad = broker.event_mark()
+                for bad_t in (BASE + "/cmd", BASE + "/command/1/PowerOn", "harmony/ir/pronto", "zigbee2mqtt/+", "zigbee2mqtt/#"):
+                    ipc_sock.sendto(json.dumps({
+                        "action": "mqtt_subscribe", "reporter": "sub-test-a", "topic": bad_t,
+                    }).encode("utf-8"), hub_sock)
+                time.sleep(0.3)
+                bad_subs = [e for e in broker.since_events(mark_bad) if e[1] == "subscribe"]
+                check(not bad_subs, "refuses Hub-owned and wildcard subscribe topics", str(bad_subs))
+
+                # Re-subscribes across MQTT settings save; drops collisions with new baseTopic
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_subscribe", "reporter": "sub-test-a", "topic": "zigbee2mqtt/lamp2",
+                }).encode("utf-8"), hub_sock)
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_subscribe", "reporter": "sub-test-a", "topic": "newbase/cmd",
+                }).encode("utf-8"), hub_sock)
+                time.sleep(0.2)
+                mark_sv = broker.event_mark()
+                hub.http_post("/api/mqtt-save", {"baseTopic": "newbase", "haDiscovery": False})
+                check(broker.wait_hub_ready(mark_sv, topic="/cmd", timeout=10.0) is not None,
+                      "Hub reconnects after mqtt-save to newbase")
+                pub_ext.publish("zigbee2mqtt/lamp2", '{"state":"ON","v":2}', retain=False, qos=1)
+                ev_after = recv_ev(p1_sock, 5.0, lambda d: d.get("topic") == "zigbee2mqtt/lamp2")
+                check(ev_after is not None and ev_after["data"]["payload"] == '{"state":"ON","v":2}',
+                      "plugin subscription restored after mqtt-save", str(ev_after))
+                pub_ext.publish("newbase/cmd", '{"action":"ping"}', retain=False, qos=1)
+                check(recv_ev(p1_sock, 0.4, lambda d: d.get("topic") == "newbase/cmd") is None,
+                      "plugin subscription dropped when new Hub baseTopic takes ownership")
+                # Restore original baseTopic for the rest of test_mqtt_v2.py
+                ipc_sock.sendto(json.dumps({"action": "mqtt_unsubscribe_all", "reporter": "sub-test-a"}).encode("utf-8"), hub_sock)
+                mark_rs = broker.event_mark()
+                hub.http_post("/api/mqtt-save", {"baseTopic": BASE, "haDiscovery": True})
+                check(broker.wait_hub_ready(mark_rs, topic="/cmd", timeout=10.0) is not None,
+                      "Hub reconnects with restored baseTopic")
+
+                # Embedded NUL payload is skipped safely (no crash, no truncated forward)
+                ipc_sock.sendto(json.dumps({
+                    "action": "mqtt_subscribe", "reporter": "sub-test-a", "topic": "zigbee2mqtt/bin",
+                }).encode("utf-8"), hub_sock)
+                time.sleep(0.2)
+                pub_ext.publish("zigbee2mqtt/bin", b"abc\x00def", retain=False, qos=1)
+                check(recv_ev(p1_sock, 0.4, lambda d: d.get("topic") == "zigbee2mqtt/bin") is None,
+                      "binary payload with embedded NUL is skipped")
+                ipc_sock.sendto(json.dumps({"action": "mqtt_unsubscribe_all", "reporter": "sub-test-a"}).encode("utf-8"), hub_sock)
+                pub_ext.close()
+            finally:
+                for s, p in ((p1_sock, p1_path), (p2_sock, p2_path)):
+                    s.close()
+                    try:
+                        os.unlink(p)
+                    except OSError:
+                        pass
+
             ipc_sock.close()
             sub_ext.close()
 

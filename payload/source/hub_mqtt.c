@@ -17,6 +17,7 @@
 #include "hub_mqtt.h"
 #include "hub_mqtt_topics.h"
 #include "plugin_ipc.h"
+#include "plugin_mgr.h"
 #include "config_sanitize.h"
 #include "hub_events.h"
 #include "hub_cmd.h"
@@ -61,6 +62,10 @@ static void publish_ha_bridge_state(void);
 #include <time.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <fcntl.h>
+#include <errno.h>
 
 #include "harmony_limits.h"
 #define MQTT_V2_MARKER "/data/harmony/mqtt_v2_migrated"
@@ -1645,6 +1650,271 @@ static int daemon_mqtt_ipc_handler(const char *reporter, const cmd_mqtt_opts_t *
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* Plugin MQTT subscribe-forward IPC (capability "plugin_mqtt_subscribe")                      */
+
+#define PLUGIN_MQTT_SUB_MAX_TOTAL 96
+#define PLUGIN_MQTT_SUB_MAX_PER_PLUGIN 48
+
+typedef struct {
+    char reporter[64];
+    char topic[CMD_MQTT_TOPIC_MAX + 1];
+} plugin_mqtt_sub_t;
+
+static pthread_mutex_t g_psub_lock = PTHREAD_MUTEX_INITIALIZER;
+static plugin_mqtt_sub_t *g_psub_tbl[PLUGIN_MQTT_SUB_MAX_TOTAL]; /* heap-allocated only when used */
+static int g_psub_sock = -1;
+
+static long long mqtt_mono_ms(void);
+
+static void psub_warn_throttled(const char *reporter, const char *why) {
+    static struct {
+        char id[64];
+        long long ms;
+    } warned[16];
+    long long now = mqtt_mono_ms();
+    int k = 0;
+    for (int i = 0; i < 16; i++) {
+        if (strcmp(warned[i].id, reporter) == 0) { k = i; break; }
+        if (warned[i].ms < warned[k].ms) k = i;
+    }
+    if (strcmp(warned[k].id, reporter) != 0 || !warned[k].ms || now - warned[k].ms >= 60000) {
+        HUB_LOG_WARN("Plugin '%s' mqtt_message skipped: %s", reporter, why);
+        snprintf(warned[k].id, sizeof(warned[k].id), "%s", reporter);
+        warned[k].ms = now ? now : 1;
+    }
+}
+
+static void on_plugin_mqtt_msg(const char *topic, const char *payload, size_t payload_len, void *user_data) {
+    (void)user_data;
+    if (!topic || !topic[0]) return;
+    if (payload && payload_len > 0 && memchr(payload, '\0', payload_len) != NULL) {
+        psub_warn_throttled("mqtt", "binary payload with NUL byte not forwarded");
+        return;
+    }
+
+    char (*reporters)[64] = NULL;
+    int nrep = 0;
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        if (g_psub_tbl[i] && strcmp(g_psub_tbl[i]->topic, topic) == 0) nrep++;
+    }
+    if (nrep > 0) {
+        reporters = (char (*)[64])calloc((size_t)nrep, sizeof(*reporters));
+        if (reporters) {
+            int k = 0;
+            for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL && k < nrep; i++) {
+                if (g_psub_tbl[i] && strcmp(g_psub_tbl[i]->topic, topic) == 0) {
+                    snprintf(reporters[k++], sizeof(*reporters), "%s", g_psub_tbl[i]->reporter);
+                }
+            }
+            nrep = k;
+        } else {
+            nrep = 0;
+        }
+    }
+    pthread_mutex_unlock(&g_psub_lock);
+    if (nrep == 0) return;
+
+    cJSON *ev = cJSON_CreateObject();
+    cJSON *data = cJSON_CreateObject();
+    if (!ev || !data) {
+        cJSON_Delete(ev);
+        cJSON_Delete(data);
+        free(reporters);
+        return;
+    }
+    cJSON_AddStringToObject(ev, "event", "mqtt_message");
+    cJSON_AddStringToObject(data, "topic", topic);
+    cJSON_AddStringToObject(data, "payload", payload ? payload : "");
+    cJSON_AddBoolToObject(data, "retained", mqtt_message_retained() ? 1 : 0);
+    cJSON_AddItemToObject(ev, "data", data);
+    char *msg = cJSON_PrintUnformatted(ev);
+    cJSON_Delete(ev);
+    if (!msg) {
+        free(reporters);
+        return;
+    }
+
+    size_t mlen = strlen(msg);
+    if (mlen > PLUGIN_IPC_MAX_DGRAM) {
+        free(msg);
+        psub_warn_throttled(reporters[0], "serialized mqtt_message exceeds 8192 bytes");
+        free(reporters);
+        return;
+    }
+
+    pthread_mutex_lock(&g_psub_lock);
+    if (g_psub_sock < 0) {
+        g_psub_sock = socket(AF_UNIX, SOCK_DGRAM, 0);
+        if (g_psub_sock >= 0) {
+            int fl = fcntl(g_psub_sock, F_GETFL, 0);
+            if (fl >= 0) fcntl(g_psub_sock, F_SETFL, fl | O_NONBLOCK);
+            fcntl(g_psub_sock, F_SETFD, FD_CLOEXEC);
+        }
+    }
+    int fd = g_psub_sock;
+    pthread_mutex_unlock(&g_psub_lock);
+    if (fd >= 0) {
+        for (int i = 0; i < nrep; i++) {
+            char sock_path[128];
+            int sn = snprintf(sock_path, sizeof(sock_path), HARMONY_PLUGINS_RUN_DIR "/%s.sock", reporters[i]);
+            struct sockaddr_un sun;
+            if (sn <= 0 || (size_t)sn >= sizeof(sun.sun_path)) continue;
+            memset(&sun, 0, sizeof(sun));
+            sun.sun_family = AF_UNIX;
+            memcpy(sun.sun_path, sock_path, (size_t)sn + 1);
+            (void)sendto(fd, msg, mlen, MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun));
+        }
+    }
+    free(msg);
+    free(reporters);
+}
+
+static int daemon_mqtt_sub_handler(const char *reporter, const char *topic) {
+    if (!reporter || !topic || !topic[0] || strlen(topic) > CMD_MQTT_TOPIC_MAX) return -1;
+    if (mqtt_topic_subscribed(topic)) return -3;
+
+    int need_broker_sub = 0;
+    int topic_refs = 0;
+    int plugin_refs = 0;
+    int free_slot = -1;
+
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        if (!g_psub_tbl[i]) {
+            if (free_slot < 0) free_slot = i;
+            continue;
+        }
+        if (strcmp(g_psub_tbl[i]->topic, topic) == 0) {
+            if (strcmp(g_psub_tbl[i]->reporter, reporter) == 0) {
+                pthread_mutex_unlock(&g_psub_lock);
+                return 0; /* already subscribed */
+            }
+            topic_refs++;
+        }
+        if (strcmp(g_psub_tbl[i]->reporter, reporter) == 0) plugin_refs++;
+    }
+    if (free_slot < 0 || plugin_refs >= PLUGIN_MQTT_SUB_MAX_PER_PLUGIN) {
+        pthread_mutex_unlock(&g_psub_lock);
+        return -2;
+    }
+    plugin_mqtt_sub_t *entry = (plugin_mqtt_sub_t *)calloc(1, sizeof(*entry));
+    if (!entry) {
+        pthread_mutex_unlock(&g_psub_lock);
+        return -1;
+    }
+    snprintf(entry->reporter, sizeof(entry->reporter), "%s", reporter);
+    snprintf(entry->topic, sizeof(entry->topic), "%s", topic);
+    g_psub_tbl[free_slot] = entry;
+    need_broker_sub = (topic_refs == 0);
+    pthread_mutex_unlock(&g_psub_lock);
+
+    if (need_broker_sub) {
+        int rc = mqtt_plugin_subscribe(topic, on_plugin_mqtt_msg, NULL);
+        if (rc != 0) {
+            pthread_mutex_lock(&g_psub_lock);
+            if (g_psub_tbl[free_slot] == entry) {
+                free(g_psub_tbl[free_slot]);
+                g_psub_tbl[free_slot] = NULL;
+            }
+            pthread_mutex_unlock(&g_psub_lock);
+            return rc;
+        }
+    }
+    return 0;
+}
+
+static int daemon_mqtt_unsub_handler(const char *reporter, const char *topic) {
+    if (!reporter || !topic || !topic[0]) return -1;
+    int removed = 0;
+    int remaining = 0;
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        if (!g_psub_tbl[i]) continue;
+        if (strcmp(g_psub_tbl[i]->topic, topic) != 0) continue;
+        if (strcmp(g_psub_tbl[i]->reporter, reporter) == 0) {
+            free(g_psub_tbl[i]);
+            g_psub_tbl[i] = NULL;
+            removed = 1;
+        } else {
+            remaining++;
+        }
+    }
+    pthread_mutex_unlock(&g_psub_lock);
+    if (removed && remaining == 0) return mqtt_plugin_unsubscribe(topic);
+    return 0;
+}
+
+static void daemon_mqtt_unsub_all_handler(const char *reporter) {
+    if (!reporter || !reporter[0]) return;
+    char (*to_unsub)[CMD_MQTT_TOPIC_MAX + 1] =
+        (char (*)[CMD_MQTT_TOPIC_MAX + 1])calloc(PLUGIN_MQTT_SUB_MAX_PER_PLUGIN, sizeof(*to_unsub));
+    int n_unsub = 0;
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        if (!g_psub_tbl[i] || strcmp(g_psub_tbl[i]->reporter, reporter) != 0) continue;
+        char topic[CMD_MQTT_TOPIC_MAX + 1];
+        snprintf(topic, sizeof(topic), "%s", g_psub_tbl[i]->topic);
+        free(g_psub_tbl[i]);
+        g_psub_tbl[i] = NULL;
+        int still_used = 0;
+        for (int j = 0; j < PLUGIN_MQTT_SUB_MAX_TOTAL; j++) {
+            if (g_psub_tbl[j] && strcmp(g_psub_tbl[j]->topic, topic) == 0) {
+                still_used = 1;
+                break;
+            }
+        }
+        if (!still_used && to_unsub && n_unsub < PLUGIN_MQTT_SUB_MAX_PER_PLUGIN) {
+            snprintf(to_unsub[n_unsub++], sizeof(*to_unsub), "%s", topic);
+        }
+    }
+    pthread_mutex_unlock(&g_psub_lock);
+    for (int i = 0; i < n_unsub; i++) mqtt_plugin_unsubscribe(to_unsub[i]);
+    free(to_unsub);
+}
+
+static void resubscribe_plugin_topics(void) {
+    char (*unique)[CMD_MQTT_TOPIC_MAX + 1] =
+        (char (*)[CMD_MQTT_TOPIC_MAX + 1])calloc(PLUGIN_MQTT_SUB_MAX_TOTAL, sizeof(*unique));
+    int n_uniq = 0;
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        if (!g_psub_tbl[i]) continue;
+        if (mqtt_topic_subscribed(g_psub_tbl[i]->topic)) {
+            HUB_LOG_WARN("Plugin '%s' MQTT subscription dropped: topic now owned by Hub",
+                         g_psub_tbl[i]->reporter);
+            free(g_psub_tbl[i]);
+            g_psub_tbl[i] = NULL;
+            continue;
+        }
+        if (!unique) continue;
+        int seen = 0;
+        for (int k = 0; k < n_uniq; k++) {
+            if (strcmp(unique[k], g_psub_tbl[i]->topic) == 0) { seen = 1; break; }
+        }
+        if (!seen) snprintf(unique[n_uniq++], sizeof(*unique), "%s", g_psub_tbl[i]->topic);
+    }
+    pthread_mutex_unlock(&g_psub_lock);
+    for (int k = 0; k < n_uniq; k++) {
+        mqtt_plugin_subscribe(unique[k], on_plugin_mqtt_msg, NULL);
+    }
+    free(unique);
+}
+
+static void clear_all_plugin_subs(void) {
+    pthread_mutex_lock(&g_psub_lock);
+    for (int i = 0; i < PLUGIN_MQTT_SUB_MAX_TOTAL; i++) {
+        free(g_psub_tbl[i]);
+        g_psub_tbl[i] = NULL;
+    }
+    if (g_psub_sock >= 0) {
+        close(g_psub_sock);
+        g_psub_sock = -1;
+    }
+    pthread_mutex_unlock(&g_psub_lock);
+}
+
+/* ------------------------------------------------------------------------------------------ */
 /* Bus sink and (re)connect                                                                    */
 
 static void publish_hub_object(void) {
@@ -1912,6 +2182,9 @@ int hub_mqtt_init(void) {
     hub_events_subscribe(mqtt_event_sink, NULL);
     hw_set_mqtt_button_handler(daemon_mqtt_button_handler);
     plugin_ipc_set_mqtt_handler(daemon_mqtt_ipc_handler);
+    plugin_ipc_set_mqtt_sub_handlers(daemon_mqtt_sub_handler, daemon_mqtt_unsub_handler,
+                                     daemon_mqtt_unsub_all_handler);
+    plugin_mgr_set_stop_handler(daemon_mqtt_unsub_all_handler);
     g_mqtt_enabled = load_mqtt_config();
     emit_mqtt_status();
     if (!g_mqtt_enabled) {
@@ -1954,6 +2227,7 @@ static void sync_mqtt_now(void) {
     mqtt_set_lwt(g_status_topic, "offline", 1);
     mqtt_set_birth(g_status_topic, "online", 1);
     subscribe_cmd_topics(); /* mqtt_init cleared them; the base topic may have changed */
+    resubscribe_plugin_topics(); /* drop collisions with new baseTopic, restore the rest */
     g_mqtt_retry_interval = 5;
     g_last_mqtt_retry = 0;
     g_mqtt_short_sessions = 0;
@@ -2022,6 +2296,9 @@ void hub_mqtt_shutdown(void) {
         g_pulse_queue[i].active = 0;
     }
     pthread_mutex_unlock(&g_pulse_lock);
+    plugin_mgr_set_stop_handler(NULL);
+    plugin_ipc_set_mqtt_sub_handlers(NULL, NULL, NULL);
     plugin_ipc_set_mqtt_handler(NULL);
+    clear_all_plugin_subs();
     if (g_mqtt_enabled) mqtt_end_session();
 }
